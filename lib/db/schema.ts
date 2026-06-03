@@ -1,0 +1,296 @@
+import { pgTable, serial, text, timestamp, integer, boolean, jsonb, uuid } from 'drizzle-orm/pg-core';
+import { relations } from 'drizzle-orm';
+
+// 1. Organizations
+export const organizations = pgTable('organizations', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    slug: text('slug').unique(),
+    domain: text('domain'),
+    logoUrl: text('logo_url'),
+    plan: text('plan').default('pro').notNull(),
+    ownerId: uuid('owner_id'), // Will reference users.id, but omitted fk to prevent circular dep initially
+    maxSeats: integer('max_seats').default(10).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 1.5 Organization Members
+export const organizationMembers = pgTable('organization_members', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    userId: uuid('user_id').notNull(), // Will reference users.id
+    role: text('role').notNull().default('recruiter'), // 'owner', 'admin', 'recruiter', 'viewer'
+    permissions: jsonb('permissions'), // ["manage_team", "view_reports", "create_rooms"]
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 2. Users (Global user table for both Recruiters and Candidates if needed, mapping to Supabase Auth)
+export const users = pgTable('users', {
+    id: uuid('id').primaryKey(), // maps to auth.users.id
+    email: text('email').notNull().unique(),
+    fullName: text('full_name'),
+    role: text('role').notNull(), // 'recruiter', 'admin', 'candidate'
+    organizationId: uuid('organization_id').references(() => organizations.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 3. Recruiters (Metadata specific to recruiters)
+export const recruiters = pgTable('recruiters', {
+    id: uuid('id').primaryKey().references(() => users.id),
+    department: text('department'),
+    totalInterviewsConducted: integer('total_interviews_conducted').default(0),
+});
+
+// 4. Candidates
+export const candidates = pgTable('candidates', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    email: text('email').notNull(),
+    fullName: text('full_name').notNull(),
+    resumeUrl: text('resume_url'),
+    linkedIn: text('linkedin'),
+    github: text('github'),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 5. Interview Sessions
+export const interviewSessions = pgTable('interview_sessions', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    recruiterId: uuid('recruiter_id').references(() => recruiters.id),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    status: text('status').default('scheduled').notNull(), // 'scheduled', 'in_progress', 'completed', 'reviewed'
+    roleAppliedFor: text('role_applied_for').notNull(),
+    startedAt: timestamp('started_at'),
+    completedAt: timestamp('completed_at'),
+    overallScore: integer('overall_score'),
+    hiringDecision: text('hiring_decision'),
+});
+
+// 6. Candidate Memory States
+export const candidateMemoryStates = pgTable('candidate_memory_states', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    compressedState: text('compressed_state').notNull(),
+    iteration: integer('iteration').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 7. Behavioral Telemetry
+export const behavioralTelemetry = pgTable('behavioral_telemetry', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    timestamp: timestamp('timestamp').defaultNow().notNull(),
+    focusScore: integer('focus_score').notNull(),
+    stressLevel: text('stress_level').notNull(),
+    cheatingRisk: text('cheating_risk').notNull(),
+    readingSuspicion: boolean('reading_suspicion').default(false),
+    eyeContact: text('eye_contact'),
+    fatigueLevel: text('fatigue_level'),
+});
+
+// 8. Evaluation Reports
+export const evaluationReports = pgTable('evaluation_reports', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    question: text('question').notNull(),
+    answer: text('answer').notNull(),
+    technicalScore: integer('technical_score').notNull(),
+    communicationScore: integer('communication_score').notNull(),
+    architectureScore: integer('architecture_score').notNull(),
+    authenticityScore: integer('authenticity_score').notNull(),
+    suspiciousClaims: jsonb('suspicious_claims'), // Array of strings
+    strengths: jsonb('strengths'),
+    weaknesses: jsonb('weaknesses'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 9. Coding Submissions
+export const codingSubmissions = pgTable('coding_submissions', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    language: text('language').notNull(),
+    code: text('code').notNull(),
+    executionOutput: text('execution_output'),
+    timeComplexity: text('time_complexity'),
+    spaceComplexity: text('space_complexity'),
+    passedEdgeCases: boolean('passed_edge_cases'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 10. Replay Events
+export const replayEvents = pgTable('replay_events', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    eventType: text('event_type').notNull(), // 'tab_switch', 'cheating_warning', 'stress_spike', 'contradiction'
+    eventTimestamp: integer('event_timestamp').notNull(), // ms relative to interview start
+    metadata: jsonb('metadata'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 11. Benchmark Metrics
+export const benchmarkMetrics = pgTable('benchmark_metrics', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    roleCategory: text('role_category').notNull(),
+    avgTechnicalScore: integer('avg_technical_score').notNull(),
+    avgCommunicationScore: integer('avg_communication_score').notNull(),
+    percentileRanking: integer('percentile_ranking'), // Global vs local
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 12. Agent Consensus Logs
+export const agentConsensusLogs = pgTable('agent_consensus_logs', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    evaluationReportId: uuid('evaluation_report_id').references(() => evaluationReports.id),
+    techAgentNotes: text('tech_agent_notes'),
+    behavioralAgentNotes: text('behavioral_agent_notes'),
+    authAgentNotes: text('auth_agent_notes'),
+    recruiterAgentDecision: text('recruiter_agent_decision'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 13. Public Profiles (Candidates gamification)
+export const profiles = pgTable('profiles', {
+    id: uuid('id').primaryKey().references(() => users.id),
+    username: text('username').notNull().unique(),
+    xp: integer('xp').default(0).notNull(),
+    eloRank: integer('elo_rank').default(1000).notNull(),
+    currentStreak: integer('current_streak').default(0).notNull(),
+    longestStreak: integer('longest_streak').default(0).notNull(),
+    public: boolean('public').default(true).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 14. Enterprise Interview Rooms
+export const interviewRooms = pgTable('interview_rooms', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    createdBy: uuid('created_by').references(() => recruiters.id).notNull(),
+    name: text('name').notNull(),
+    roomCode: text('room_code').notNull().unique(),
+    status: text('status').default('active').notNull(), // 'active', 'paused', 'completed', 'archived'
+    templateId: text('template_id'),
+    roomConfig: jsonb('room_config'), // Full RoomConfig JSONB
+    maxCandidates: integer('max_candidates').default(20).notNull(),
+    expiresAt: timestamp('expires_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 14b. Room Templates
+export const roomTemplates = pgTable('room_templates', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    icon: text('icon').default('📋').notNull(),
+    roomConfig: jsonb('room_config').notNull(), // RoomConfig JSONB
+    createdBy: uuid('created_by').references(() => recruiters.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 14c. Room-Candidate Junction
+export const roomCandidates = pgTable('room_candidates', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    roomId: uuid('room_id').references(() => interviewRooms.id).notNull(),
+    candidateEmail: text('candidate_email').notNull(),
+    candidateName: text('candidate_name'),
+    status: text('status').default('invited').notNull(), // 'invited', 'joined', 'in_progress', 'completed', 'expired'
+    pipelineStatus: text('pipeline_status').default('applied').notNull(), // 'applied', 'screening', 'scheduled', 'interview_in_progress', 'technical_review', 'behavioral_review', 'team_review', 'shortlisted', 'offered', 'hired', 'rejected'
+    sessionId: uuid('session_id').references(() => interviewSessions.id),
+    overallScore: integer('overall_score'),
+    joinedAt: timestamp('joined_at'),
+    completedAt: timestamp('completed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 14d. Recruiter Team Members
+export const recruiterMembers = pgTable('recruiter_members', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    userId: uuid('user_id').references(() => users.id).notNull(),
+    role: text('role').default('recruiter').notNull(), // 'recruiter', 'senior_recruiter', 'hiring_manager', 'org_admin', 'super_admin'
+    permissions: jsonb('permissions'), // fine-grained permission overrides
+    invitedBy: uuid('invited_by').references(() => users.id),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+});
+
+// 14e. Recruiter Notes
+export const recruiterNotes = pgTable('recruiter_notes', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    candidateId: uuid('candidate_id').references(() => roomCandidates.id).notNull(),
+    authorId: uuid('author_id').references(() => users.id).notNull(),
+    content: text('content').notNull(),
+    tags: jsonb('tags'), // e.g. ["strong_tech", "flight_risk"]
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 15. Achievements & Badges
+export const achievements = pgTable('achievements', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    badgeType: text('badge_type').notNull(), // e.g., 'First Blood', 'Flawless Code', '10 Day Streak'
+    earnedAt: timestamp('earned_at').defaultNow().notNull(),
+});
+
+// 16. Leaderboard Stats (Global caching table)
+export const leaderboards = pgTable('leaderboards', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    season: text('season').notNull(),
+    tier: text('tier').default('Bronze').notNull(), // Bronze, Silver, Gold, Platinum, Diamond, Elite
+    rankPosition: integer('rank_position').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 17. Saved Reports
+export const savedReports = pgTable('saved_reports', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id),
+    reportPath: text('report_path'),
+    pdfBuffer: text('pdf_buffer'), // Base64 or path to bucket
+    metadata: jsonb('metadata'), // Extracted scores, etc.
+    generatedAt: timestamp('generated_at').defaultNow().notNull(),
+});
+
+// Relations
+export const sessionRelations = relations(interviewSessions, ({ one, many }) => ({
+    candidate: one(candidates, {
+        fields: [interviewSessions.candidateId],
+        references: [candidates.id],
+    }),
+    recruiter: one(recruiters, {
+        fields: [interviewSessions.recruiterId],
+        references: [recruiters.id],
+    }),
+    evaluations: many(evaluationReports),
+    telemetry: many(behavioralTelemetry),
+    events: many(replayEvents),
+}));
+
+export const candidateRelations = relations(candidates, ({ one, many }) => ({
+    profile: one(profiles, {
+        fields: [candidates.id],
+        references: [profiles.id],
+    }),
+    achievements: many(achievements),
+    leaderboards: many(leaderboards),
+}));
+
+export const roomRelations = relations(interviewRooms, ({ one }) => ({
+    organization: one(organizations, {
+        fields: [interviewRooms.organizationId],
+        references: [organizations.id],
+    }),
+    creator: one(recruiters, {
+        fields: [interviewRooms.createdBy],
+        references: [recruiters.id],
+    }),
+}));
