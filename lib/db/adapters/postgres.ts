@@ -143,7 +143,7 @@ class PostgresInterviewRepository implements IInterviewRepository {
   }
 
   async createCodingSubmission(data: Partial<CodingSubmissionData>): Promise<CodingSubmissionData> {
-    const res = await db.insert(schema.codingSubmissions).values(data as any).returning();
+    const res = await db.insert(schema.codingAttempts).values(data as any).returning();
     return res[0] as unknown as CodingSubmissionData;
   }
 }
@@ -365,6 +365,10 @@ class PostgresRoomRepository implements IRoomRepository {
 
   async archive(id: string): Promise<void> {
     await db.update(schema.interviewRooms).set({ status: 'archived' }).where(eq(schema.interviewRooms.id, id));
+  }
+
+  async delete(id: string): Promise<void> {
+    await db.delete(schema.interviewRooms).where(eq(schema.interviewRooms.id, id));
   }
 
   async getCandidates(roomId: string): Promise<RoomCandidateData[]> {

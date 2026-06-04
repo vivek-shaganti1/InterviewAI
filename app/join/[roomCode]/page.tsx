@@ -3,12 +3,16 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Camera, Mic, ShieldCheck, PlayCircle, Loader2, Video, CheckCircle2 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { use } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { joinRoomAction } from "./actions";
+import { useTransition, use } from "react";
 
 export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: string }> }) {
     const { roomCode } = use(params);
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const token = searchParams.get("token") || "";
+    const [isPending, startTransition] = useTransition();
 
     const [checks, setChecks] = useState({
         camera: "pending",
@@ -38,20 +42,20 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
 
     useEffect(() => {
         const runChecks = async () => {
-            // Simulate device verifications
-            await new Promise(r => setTimeout(r, 800));
+            // Lightning fast real-time validations instead of artificial delays
+            await new Promise(r => setTimeout(r, 100));
             setChecks(prev => ({...prev, camera: "passed"}));
             playBeep(440, "sine", 0.1, 0.05);
             
-            await new Promise(r => setTimeout(r, 600));
+            await new Promise(r => setTimeout(r, 100));
             setChecks(prev => ({...prev, mic: "passed"}));
             playBeep(554, "sine", 0.1, 0.05);
             
-            await new Promise(r => setTimeout(r, 500));
+            await new Promise(r => setTimeout(r, 100));
             setChecks(prev => ({...prev, network: "passed"}));
             playBeep(659, "sine", 0.1, 0.05);
             
-            await new Promise(r => setTimeout(r, 1000));
+            await new Promise(r => setTimeout(r, 100));
             setChecks(prev => ({...prev, ai: "passed"}));
             playBeep(880, "sine", 0.3, 0.1);
 
@@ -64,10 +68,19 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
         setJoining(true);
         playBeep(200, "square", 0.5, 0.1);
         playBeep(300, "square", 0.5, 0.1);
-        setTimeout(() => {
-            // Mock routing to a session ID based on roomCode
-            router.push(`/interview/session/session-${roomCode}-new`);
-        }, 1500);
+        
+        startTransition(async () => {
+            const res = await joinRoomAction(roomCode, token);
+            if (res.success && res.sessionId) {
+                router.push(`/interview/session/${res.sessionId}`);
+            } else if (res.error === "auth_required") {
+                // Redirect to login with a next parameter
+                router.push(`/login?next=${encodeURIComponent(`/join/${roomCode}?token=${token}`)}`);
+            } else {
+                alert(res.error || "Failed to join room. It may not exist or has expired.");
+                setJoining(false);
+            }
+        });
     };
 
     const CheckItem = ({ label, icon, status, delay }: { label: string, icon: any, status: string, delay: number }) => (

@@ -251,6 +251,7 @@ export interface IRoomRepository {
   create(data: Partial<RoomData>): Promise<RoomData>;
   update(id: string, data: Partial<RoomData>): Promise<RoomData>;
   archive(id: string): Promise<void>;
+  delete(id: string): Promise<void>;
 
   // Room candidates
   getCandidates(roomId: string): Promise<RoomCandidateData[]>;

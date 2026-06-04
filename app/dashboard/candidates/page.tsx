@@ -6,24 +6,25 @@ import { Users, Search, Filter, ShieldAlert, CheckCircle2, ChevronRight, XCircle
 import Link from "next/link";
 import { generateSeedData } from "@/lib/db/seed-local";
 
-const seed = generateSeedData();
-const MOCK_CANDIDATES = seed.roomCandidates.map(c => {
-    const room = seed.rooms.find(r => r.id === c.roomId);
-    return {
-        id: c.id,
-        name: c.candidateName || c.candidateEmail,
-        email: c.candidateEmail,
-        role: room?.roomConfig?.roleTitle || room?.name || "Unknown Role",
-        score: c.overallScore || 0,
-        status: c.status,
-        joinedAt: c.joinedAt,
-        completedAt: c.completedAt,
-        flag: (c.overallScore || 0) < 60 && c.status === 'completed' ? "High Cheating Risk" : null
-    };
-});
-
 export default function CandidatesPage() {
     const [searchQuery, setSearchQuery] = useState("");
+    const [isDemo, setIsDemo] = useState(true);
+
+    const seed = isDemo ? generateSeedData() : { roomCandidates: [], rooms: [] };
+    const MOCK_CANDIDATES = seed.roomCandidates.map(c => {
+        const room = seed.rooms.find(r => r.id === c.roomId);
+        return {
+            id: c.id,
+            name: c.candidateName || c.candidateEmail,
+            email: c.candidateEmail,
+            role: room?.roomConfig?.roleTitle || room?.name || "Unknown Role",
+            score: c.overallScore || 0,
+            status: c.status,
+            joinedAt: c.joinedAt,
+            completedAt: c.completedAt,
+            flag: (c.overallScore || 0) < 60 && c.status === 'completed' ? "High Cheating Risk" : null
+        };
+    });
 
     const filteredCandidates = MOCK_CANDIDATES.filter(c => 
         c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

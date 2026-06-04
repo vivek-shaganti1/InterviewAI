@@ -14,6 +14,10 @@ export async function createRoomAction(data: {
     questions: number;
     webcamRequired: boolean;
     codingEnabled: boolean;
+    codingDifficulty: "Easy" | "Medium" | "Hard" | "Mixed";
+    codingQuestions: number;
+    codingTime: number;
+    codingCategories: string[];
     strictness: number;
     cheatingSensitivity: number;
     interviewerPersona: string;
@@ -86,8 +90,11 @@ export async function createRoomAction(data: {
         authenticSensitivity: data.cheatingSensitivity * 10,
         interviewDuration: data.duration,
         questionCount: data.questions,
-        codingRoundsEnabled: data.codingEnabled,
-        codingRounds: data.codingEnabled ? 1 : 0,
+        enableCodingRound: data.codingEnabled,
+        numberOfCodingQuestions: data.codingEnabled ? data.codingQuestions : 0,
+        codingDifficulty: data.codingEnabled ? data.codingDifficulty : 'Mixed',
+        codingTimeLimit: data.codingEnabled ? data.codingTime : 30,
+        codingCategories: data.codingEnabled ? data.codingCategories : [],
         dsaFocus: data.weights.dsa,
         sysDesignFocus: data.weights.systemDesign,
         behavioralFocus: data.weights.behavioral,

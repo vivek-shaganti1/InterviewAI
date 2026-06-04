@@ -4,23 +4,26 @@ import { useState, useEffect, use } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Activity, ShieldAlert, CheckCircle2, MessageSquare, Terminal, Eye, BrainCircuit, HeartPulse, Clock, PlayCircle, Lock, Code } from "lucide-react";
 
-const MOCK_EVENTS = [
-    { time: "00:01", type: "system", msg: "Candidate joined room. Hardware verified." },
-    { time: "00:15", type: "state", msg: "Phase changed to WARMUP." },
-    { time: "01:22", type: "ai", msg: "Excellent explanation of React lifecycle." },
-    { time: "02:45", type: "telemetry", msg: "Eye contact dropped below 40%.", alert: true },
-    { time: "03:10", type: "state", msg: "Phase changed to TECHNICAL." },
-    { time: "05:05", type: "ai", msg: "Strong backend architecture reasoning." },
-    { time: "07:30", type: "telemetry", msg: "Suspicious reading behavior spike (Keyboard + Eye drift).", alert: true },
-    { time: "08:15", type: "code", msg: "Candidate opened Monaco Editor." },
-    { time: "10:20", type: "code", msg: "Code submission passed 12/12 edge cases." },
-    { time: "12:00", type: "ai", msg: "Overall confidence high. Recommended for Hire." },
-];
-
 export default function LiveCommandCenter({ params }: { params: Promise<{ sessionId: string }> }) {
     const { sessionId } = use(params);
     const [elapsed, setElapsed] = useState(0);
-    const [events, setEvents] = useState<typeof MOCK_EVENTS>([]);
+    const [isDemo, setIsDemo] = useState(true);
+
+    useEffect(() => {
+        setIsDemo(true);
+    }, []);
+
+    const mockEvents = isDemo ? [
+        { time: "00:01", type: "system", msg: "Connecting to candidate...", alert: false },
+        { time: "00:05", type: "system", msg: "Interview started. AI initializing context...", alert: false },
+        { time: "00:15", type: "ai", msg: "Candidate explaining previous experience at Google.", alert: false },
+        { time: "00:35", type: "ai", msg: "Deep dive into system design of distributed cache.", alert: false },
+        { time: "00:45", type: "system", msg: "High latency detected in candidate's video feed.", alert: true },
+        { time: "01:00", type: "ai", msg: "Candidate struggling with consistency models. Prompting for clarification.", alert: false },
+        { time: "01:20", type: "telemetry", msg: "Candidate looking away from screen frequently.", alert: true }
+    ] : [];
+
+    const [events, setEvents] = useState<typeof mockEvents>([]);
     
     // Live Stats
     const [confidence, setConfidence] = useState(85);
@@ -38,15 +41,15 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
     }, []);
 
     useEffect(() => {
-        if (elapsed > 0 && elapsed % 5 === 0 && events.length < MOCK_EVENTS.length) {
-            setEvents(prev => [MOCK_EVENTS[prev.length], ...prev]);
+        if (elapsed > 0 && elapsed % 5 === 0 && events.length < mockEvents.length) {
+            setEvents(prev => [mockEvents[prev.length], ...prev]);
             
             // Randomize stats to look "live"
             setFocus(prev => Math.min(100, Math.max(0, prev + (Math.random() > 0.5 ? 2 : -2))));
             setConfidence(prev => Math.min(100, Math.max(0, prev + (Math.random() > 0.5 ? 1 : -1))));
             
             // Spike cheating risk on specific events
-            if (MOCK_EVENTS[events.length]?.alert) {
+            if (mockEvents[events.length]?.alert) {
                 setCheating(75);
             } else {
                 setCheating(prev => Math.max(5, prev - 10));

@@ -4,17 +4,28 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, UserPlus, Shield, MoreVertical, Search, CheckCircle2, Mail } from 'lucide-react';
 
-const MOCK_TEAM = [
-  { id: '1', name: 'Sarah Connor', email: 'sarah@skynet.com', role: 'owner', status: 'active', joinedAt: '2023-10-12' },
-  { id: '2', name: 'John Doe', email: 'john@skynet.com', role: 'admin', status: 'active', joinedAt: '2024-01-05' },
-  { id: '3', name: 'Jane Smith', email: 'jane@skynet.com', role: 'recruiter', status: 'pending', joinedAt: '2024-03-20' },
-];
+import { useEffect } from 'react';
+import { generateSeedData } from '@/lib/db/seed-local';
 
 export default function TeamManagementPage() {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('recruiter');
   const [inviteStatus, setInviteStatus] = useState<'idle'|'loading'|'success'>('idle');
+  const [isDemo, setIsDemo] = useState(true);
+
+  useEffect(() => {
+    setIsDemo(true);
+  }, []);
+
+  const teamMembers = isDemo ? generateSeedData().recruiterMembers.map(m => ({
+    id: m.id,
+    name: m.userName || m.userEmail || 'Unknown',
+    email: m.userEmail || '',
+    role: m.role,
+    status: 'active', // mock data is active
+    joinedAt: m.joinedAt.toISOString(),
+  })) : [];
 
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,8 +36,8 @@ export default function TeamManagementPage() {
         setIsInviteModalOpen(false);
         setInviteStatus('idle');
         setInviteEmail('');
-      }, 600); // reduced from 2000
-    }, 400); // reduced from 1500
+      }, 2000);
+    }, 1500);
   };
 
   return (
@@ -114,11 +125,18 @@ export default function TeamManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-fg/5">
-                {MOCK_TEAM.map((member) => (
+                {teamMembers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-8 text-center text-brand-fg/30 font-bold">
+                      No team members found.
+                    </td>
+                  </tr>
+                )}
+                {teamMembers.map((member) => (
                   <tr key={member.id} className="hover:bg-brand-fg/[0.02] transition-colors">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-accent-green/20 text-accent-green flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-full bg-accent-green/20 text-accent-green flex items-center justify-center font-bold text-xs uppercase">
                           {member.name.charAt(0)}
                         </div>
                         <div>
@@ -129,11 +147,11 @@ export default function TeamManagementPage() {
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                        member.role === 'owner' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
+                        member.role === 'owner' || member.role === 'org_admin' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
                         member.role === 'admin' ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20' :
                         'bg-brand-fg/5 text-brand-fg/70 border border-brand-fg/10'
                       }`}>
-                        {member.role}
+                        {member.role.replace('_', ' ')}
                       </span>
                     </td>
                     <td className="px-6 py-4">

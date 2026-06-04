@@ -53,6 +53,26 @@ export const candidates = pgTable('candidates', {
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// 4.5 Candidate Resume Intelligence
+export const candidateResumes = pgTable('candidate_resumes', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    sessionId: uuid('session_id'), // Optional, as resume might be uploaded pre-session
+    rawText: text('raw_text').notNull(),
+    skills: jsonb('skills'), // string[]
+    frameworks: jsonb('frameworks'), // string[]
+    languages: jsonb('languages'), // string[]
+    tools: jsonb('tools'), // string[]
+    projects: jsonb('projects'), // object[]
+    experience: jsonb('experience'), // object[]
+    education: jsonb('education'), // object[]
+    certifications: jsonb('certifications'), // string[]
+    achievements: jsonb('achievements'), // string[]
+    knowledgeGraph: jsonb('knowledge_graph'), // Array of { source, target, relationship }
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // 5. Interview Sessions
 export const interviewSessions = pgTable('interview_sessions', {
     id: uuid('id').primaryKey().defaultRandom(),
@@ -105,16 +125,37 @@ export const evaluationReports = pgTable('evaluation_reports', {
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// 9. Coding Submissions
-export const codingSubmissions = pgTable('coding_submissions', {
+// 9. Coding Questions (AI Coding Engine)
+export const codingQuestions = pgTable('coding_questions', {
     id: uuid('id').primaryKey().defaultRandom(),
     sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    questionText: text('question_text').notNull(),
+    category: text('category').notNull(),
+    difficulty: text('difficulty').notNull(), // 'Easy', 'Medium', 'Hard'
+    timeLimitMinutes: integer('time_limit_minutes'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 9.1 Coding Attempts
+export const codingAttempts = pgTable('coding_attempts', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    questionId: uuid('question_id').references(() => codingQuestions.id).notNull(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    sourceCode: text('source_code').notNull(),
     language: text('language').notNull(),
-    code: text('code').notNull(),
-    executionOutput: text('execution_output'),
-    timeComplexity: text('time_complexity'),
-    spaceComplexity: text('space_complexity'),
-    passedEdgeCases: boolean('passed_edge_cases'),
+    executionResult: jsonb('execution_result'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 9.2 Coding Reviews (AI Evaluation)
+export const codingReviews = pgTable('coding_reviews', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    attemptId: uuid('attempt_id').references(() => codingAttempts.id).notNull(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    aiReview: jsonb('ai_review'),
+    overallScore: integer('overall_score'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -260,6 +301,47 @@ export const savedReports = pgTable('saved_reports', {
     generatedAt: timestamp('generated_at').defaultNow().notNull(),
 });
 
+// 18. Candidate Invitations (Enterprise secure access)
+export const candidateInvitations = pgTable('candidate_invitations', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    roomId: uuid('room_id').references(() => interviewRooms.id).notNull(),
+    candidateEmail: text('candidate_email').notNull(),
+    candidateName: text('candidate_name').notNull(),
+    token: text('token').notNull().unique(), // Secure invite token
+    status: text('status').default('pending').notNull(), // 'pending', 'accepted', 'revoked', 'expired'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    expiresAt: timestamp('expires_at'),
+});
+
+// 19. Session Recordings
+export const sessionRecordings = pgTable('session_recordings', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    roomId: uuid('room_id').references(() => interviewRooms.id).notNull(),
+    recordingType: text('recording_type').notNull(), // 'video', 'audio', 'transcript', 'telemetry', 'code'
+    storageUrl: text('storage_url').notNull(),
+    timestamp: integer('timestamp'), // Relative to start time if applicable
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 20. Audit Trail
+export const auditTrail = pgTable('audit_trail', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id'),
+    candidateEmail: text('candidate_email'),
+    organizationId: uuid('organization_id'),
+    roomId: uuid('room_id'),
+    inviteId: uuid('invite_id'),
+    action: text('action').notNull(),
+    metadata: jsonb('metadata'),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // Relations
 export const sessionRelations = relations(interviewSessions, ({ one, many }) => ({
     candidate: one(candidates, {
@@ -273,6 +355,13 @@ export const sessionRelations = relations(interviewSessions, ({ one, many }) => 
     evaluations: many(evaluationReports),
     telemetry: many(behavioralTelemetry),
     events: many(replayEvents),
+    codingQuestions: many(codingQuestions),
+    codingAttempts: many(codingAttempts),
+    codingReviews: many(codingReviews),
+    hiringDecision: one(hiringDecisions, {
+        fields: [interviewSessions.id],
+        references: [hiringDecisions.sessionId],
+    }),
 }));
 
 export const candidateRelations = relations(candidates, ({ one, many }) => ({
@@ -282,9 +371,11 @@ export const candidateRelations = relations(candidates, ({ one, many }) => ({
     }),
     achievements: many(achievements),
     leaderboards: many(leaderboards),
+    codingAttempts: many(codingAttempts),
+    codingReviews: many(codingReviews),
 }));
 
-export const roomRelations = relations(interviewRooms, ({ one }) => ({
+export const roomRelations = relations(interviewRooms, ({ one, many }) => ({
     organization: one(organizations, {
         fields: [interviewRooms.organizationId],
         references: [organizations.id],
@@ -292,5 +383,107 @@ export const roomRelations = relations(interviewRooms, ({ one }) => ({
     creator: one(recruiters, {
         fields: [interviewRooms.createdBy],
         references: [recruiters.id],
+    }),
+    invitations: many(candidateInvitations),
+}));
+
+export const candidateInvitationRelations = relations(candidateInvitations, ({ one }) => ({
+    room: one(interviewRooms, {
+        fields: [candidateInvitations.roomId],
+        references: [interviewRooms.id],
+    }),
+    organization: one(organizations, {
+        fields: [candidateInvitations.organizationId],
+        references: [organizations.id],
+    }),
+}));
+
+export const sessionRecordingRelations = relations(sessionRecordings, ({ one }) => ({
+    session: one(interviewSessions, {
+        fields: [sessionRecordings.sessionId],
+        references: [interviewSessions.id],
+    }),
+    organization: one(organizations, {
+        fields: [sessionRecordings.organizationId],
+        references: [organizations.id],
+    }),
+    candidate: one(candidates, {
+        fields: [sessionRecordings.candidateId],
+        references: [candidates.id],
+    }),
+}));
+
+// 21. Hiring Decisions (Phase 7 - Unified Engine)
+export const hiringDecisions = pgTable('hiring_decisions', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    
+    // Core Decision
+    decision: text('decision').notNull(), // 'Strong Hire', 'Hire', 'Borderline', 'No Hire', 'Strong No Hire'
+    confidenceScore: integer('confidence_score').notNull(),
+    
+    // Explanations
+    whyPassed: text('why_passed'),
+    whyFailed: text('why_failed'),
+    majorStrengths: jsonb('major_strengths'), // string array
+    majorWeaknesses: jsonb('major_weaknesses'), // string array
+    riskFactors: jsonb('risk_factors'), // string array
+    growthPotential: text('growth_potential'),
+    
+    // Skill Breakdown
+    skillsBreakdown: jsonb('skills_breakdown'), // e.g. { frontend: 85, backend: 70, systemDesign: 90, etc. }
+    
+    // Confidence Engine Metrics
+    evidenceQuality: integer('evidence_quality'),
+    interviewCoverage: integer('interview_coverage'),
+    dataCompleteness: integer('data_completeness'),
+    
+    // Cheating / Suspicion
+    suspicionScore: integer('suspicion_score'),
+    cheatingImpactApplied: text('cheating_impact_applied'), // Note about how suspicion lowered score
+
+    // Exec Summary
+    executiveSummary: text('executive_summary').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const hiringDecisionRelations = relations(hiringDecisions, ({ one }) => ({
+    session: one(interviewSessions, {
+        fields: [hiringDecisions.sessionId],
+        references: [interviewSessions.id],
+    }),
+    candidate: one(candidates, {
+        fields: [hiringDecisions.candidateId],
+        references: [candidates.id],
+    }),
+    organization: one(organizations, {
+        fields: [hiringDecisions.organizationId],
+        references: [organizations.id],
+    }),
+}));
+
+export const emailLogs = pgTable("email_logs", {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").references(() => organizations.id),
+    candidateId: uuid("candidate_id").references(() => candidates.id),
+    emailType: text("email_type").notNull(), // 'invitation', 'verification', 'reminder', 'completion', 'notification'
+    recipient: text("recipient").notNull(),
+    deliveryStatus: text("delivery_status").notNull().default('pending'), // 'pending', 'delivered', 'failed'
+    providerId: text("provider_id"),
+    metadata: jsonb("metadata").default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const emailLogsRelations = relations(emailLogs, ({ one }) => ({
+    organization: one(organizations, {
+        fields: [emailLogs.organizationId],
+        references: [organizations.id],
+    }),
+    candidate: one(candidates, {
+        fields: [emailLogs.candidateId],
+        references: [candidates.id],
     }),
 }));

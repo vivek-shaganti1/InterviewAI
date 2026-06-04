@@ -16,17 +16,12 @@ Output valid JSON matching: { "technical_score": number(0-10), "architecture_sco
     try {
         const res = await groq.chat.completions.create({
             messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: userPrompt }],
-            model: "llama3-70b-8192", temperature: 0.1, response_format: { type: "json_object" },
+            model: "llama-3.3-70b-versatile", temperature: 0.1, response_format: { type: "json_object" },
         });
         return TechnicalAgentSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
     } catch (e) {
-        console.warn("GROQ ERROR, Mocking TechnicalAgent");
-        return {
-            technical_score: 8, architecture_score: 8, reasoning_score: 8,
-            feedback: "Strong technical answer with good depth.",
-            technical_strengths: ["Clear logic", "Good understanding"],
-            technical_weaknesses: ["Could be more detailed"]
-        };
+        console.error("TechnicalAgent Error:", e);
+        throw new Error("Failed to run Technical Agent");
     }
 }
 
@@ -40,17 +35,12 @@ Output valid JSON matching: { "communication_score": number(0-10), "leadership_s
     try {
         const res = await groq.chat.completions.create({
             messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: userPrompt }],
-            model: "llama3-70b-8192", temperature: 0.1, response_format: { type: "json_object" },
+            model: "llama-3.3-70b-versatile", temperature: 0.1, response_format: { type: "json_object" },
         });
         return BehavioralAgentSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
     } catch (e) {
-        console.warn("GROQ ERROR, Mocking BehavioralAgent");
-        return {
-            communication_score: 8, leadership_score: 8, ownership_score: 8,
-            feedback: "Excellent communication skills.",
-            behavioral_strengths: ["Confident", "Articulate"],
-            behavioral_weaknesses: ["Slightly brief"]
-        };
+        console.error("BehavioralAgent Error:", e);
+        throw new Error("Failed to run Behavioral Agent");
     }
 }
 
@@ -69,12 +59,8 @@ Output valid JSON matching: { "authenticity_score": number(0-100), "confidence_s
         });
         return AuthenticityAgentSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
     } catch (e) {
-        console.warn("GROQ ERROR, Mocking AuthenticityAgent");
-        return {
-            authenticity_score: 95, confidence_score: 9, hallucination_detected: false,
-            contradiction_detected: false, buzzword_abuse: false, fake_seniority_detected: false,
-            suspicious_claims: []
-        };
+        console.error("AuthenticityAgent Error:", e);
+        throw new Error("Failed to run Authenticity Agent");
     }
 }
 
@@ -92,12 +78,8 @@ Output valid JSON matching: { "hiring_confidence": number(0-100), "role_fit_scor
         });
         return RecruiterAgentSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
     } catch (e) {
-        console.warn("GROQ ERROR, Mocking RecruiterAgent");
-        return {
-            hiring_confidence: 85, role_fit_score: 8, growth_potential: 8,
-            recruiter_recommendation: "Hire" as "Strong Hire" | "Hire" | "Borderline" | "Weak Hire" | "Reject",
-            business_alignment: "Good fit for the team."
-        };
+        console.error("RecruiterAgent Error:", e);
+        throw new Error("Failed to run Recruiter Agent");
     }
 }
 
@@ -115,13 +97,7 @@ Output valid JSON matching: { "focus_score": number(0-100), "cheating_risk": "Lo
         });
         return TelemetryAgentSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
     } catch (e) {
-        console.warn("GROQ ERROR, Mocking TelemetryAgent");
-        return {
-            focus_score: 90, 
-            cheating_risk: "Low" as "Low" | "Medium" | "High", 
-            stress_level: "Low" as "Low" | "Medium" | "High",
-            confidence_trend: "Stable" as "Rising" | "Stable" | "Falling", 
-            behavioral_anomalies: []
-        };
+        console.error("TelemetryAgent Error:", e);
+        throw new Error("Failed to run Telemetry Agent");
     }
 }

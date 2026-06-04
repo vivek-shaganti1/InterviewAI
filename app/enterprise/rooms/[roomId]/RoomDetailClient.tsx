@@ -21,8 +21,12 @@ import {
   Target,
   TrendingUp,
   AlertTriangle,
+  Mail,
+  UserPlus,
+  Loader2
 } from "lucide-react";
 import { STRICTNESS_LABELS } from "@/lib/enterprise/room-config";
+import { inviteCandidateAction } from "../../actions/rooms";
 
 const STATUS_COLORS: Record<string, { label: string; color: string; bg: string; border: string }> = {
   invited: { label: "Invited", color: "text-blue-400", bg: "bg-blue-500/10", border: "border-blue-500/20" },
@@ -35,6 +39,26 @@ const STATUS_COLORS: Record<string, { label: string; color: string; bg: string; 
 export function RoomDetailClient({ room, candidates }: { room: any; candidates: any[] }) {
   const [copied, setCopied] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isInviting, setIsInviting] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteMessage, setInviteMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteLoading(true);
+    setInviteMessage(null);
+    const res = await inviteCandidateAction(room.id, inviteEmail, inviteName);
+    if (res.success) {
+      setInviteMessage({ type: 'success', text: `Invitation sent to ${inviteEmail}!` });
+      setInviteEmail("");
+      setInviteName("");
+    } else {
+      setInviteMessage({ type: 'error', text: res.error || "Failed to send invitation." });
+    }
+    setInviteLoading(false);
+  };
 
   if (!room) {
     return (
@@ -111,7 +135,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
           <ConfigPill icon={<Brain size={9} />} label={`Tech ${config.technicalFocus}%`} />
           <ConfigPill icon={<span className="text-[8px]">#</span>} label={`${config.questionCount} Qs`} />
           <ConfigPill icon={<Clock size={9} />} label={`${config.interviewDuration}min`} />
-          {config.codingRoundsEnabled && <ConfigPill icon={<Code size={9} />} label={`${config.codingRounds} coding`} />}
+          {config.enableCodingRound && <ConfigPill icon={<Code size={9} />} label={`${config.numberOfCodingQuestions} coding`} />}
           <ConfigPill icon={<Shield size={9} />} label={STRICTNESS_LABELS[config.telemetryStrictness as keyof typeof STRICTNESS_LABELS]?.label || config.telemetryStrictness} />
           <ConfigPill icon={<Eye size={9} />} label={`Auth ${config.authenticSensitivity}%`} />
         </motion.div>
@@ -257,6 +281,60 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
               <div className="text-[10px] text-brand-fg/15 mt-1">Click &quot;Compare&quot; on any completed candidate to start</div>
             </div>
           )}
+
+          {/* Invite Candidates */}
+          <div className="glass-panel rounded-2xl border border-brand-fg/5 dark:border-white/5 p-4 space-y-4">
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-brand-fg/25">Invite Candidates</h3>
+            {!isInviting ? (
+              <button 
+                onClick={() => setIsInviting(true)}
+                className="w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold bg-accent-green text-black hover:bg-accent-green/90 transition shadow-[0_0_15px_rgba(34,197,94,0.3)]"
+              >
+                <UserPlus size={14} /> Send Invitation
+              </button>
+            ) : (
+              <form onSubmit={handleInvite} className="space-y-3">
+                <input 
+                  type="text"
+                  placeholder="Candidate Name"
+                  required
+                  value={inviteName}
+                  onChange={e => setInviteName(e.target.value)}
+                  className="w-full bg-brand-bg/50 border border-brand-fg/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-green"
+                />
+                <input 
+                  type="email"
+                  placeholder="candidate@example.com"
+                  required
+                  value={inviteEmail}
+                  onChange={e => setInviteEmail(e.target.value)}
+                  className="w-full bg-brand-bg/50 border border-brand-fg/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-green"
+                />
+                {inviteMessage && (
+                  <div className={`text-[10px] font-bold p-2 rounded-lg ${inviteMessage.type === 'success' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                    {inviteMessage.text}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button 
+                    type="button"
+                    onClick={() => setIsInviting(false)}
+                    className="flex-1 px-3 py-2 text-xs font-bold rounded-xl border border-brand-fg/10 text-brand-fg/50 hover:bg-brand-fg/5 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={inviteLoading}
+                    className="flex-[2] flex justify-center items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-accent-green text-black hover:bg-accent-green/90 transition"
+                  >
+                    {inviteLoading ? <Loader2 size={12} className="animate-spin" /> : <Mail size={12} />}
+                    Send Invite
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           {/* Room Actions */}
           <div className="glass-panel rounded-2xl border border-brand-fg/5 dark:border-white/5 p-4 space-y-2">

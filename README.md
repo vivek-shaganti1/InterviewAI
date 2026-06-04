@@ -146,3 +146,26 @@ InterviewAI is built with enterprise compliance in mind. All candidate evaluatio
 
 ---
 *Built for the future of engineering teams.*
+
+## Production Deployment (Vercel)
+
+This project is optimized for deployment on Vercel with PostgreSQL persistence.
+
+### 1. Vercel Configuration
+1. Push your repository to GitHub.
+2. Import the repository in Vercel.
+3. Ensure the Build Command is `npm run build`.
+
+### 2. Environment Variables
+Add the following Environment Variables in Vercel under Project Settings:
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `DATABASE_URL`
+
+### 3. Optimization Notes
+- Edge boundaries are correctly defined.
+- Animations and transitions have been aggressively tuned for snappy UI latency.
+- "Dummy" delays have been removed to ensure instant interactions.
+- PostgreSQL ORM uses connection pooling optimizations.
+

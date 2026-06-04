@@ -255,45 +255,7 @@ Return ONLY the follow-up question.
         });
 
     } catch (error) {
-        console.log("GROQ ERROR, falling back to mock evaluation:", error);
-
-        const mockFeedback = `
-Score: 8/10
-
-Strengths:
-- good foundational understanding
-- direct answer
-- decent confidence
-
-Weaknesses:
-- lacked technical depth
-- didn't mention specific tools or frameworks
-- slightly brief
-
-Communication Analysis:
-- clear and concise
-- confident delivery
-- structured adequately
-- professional tone
-
-Technical Analysis:
-- understood the core concept
-- missed some edge cases
-- could elaborate on implementation details
-
-Ideal Answer:
-A strong FAANG-level answer would break down the microservices architecture into discrete components like API Gateways, Service Discovery, event-driven message brokers (Kafka/RabbitMQ) for real-time delivery, and WebSockets for the client connection. It would also address data partitioning for the chat history and eventual consistency models for read receipts.
-
-Improvement Tips:
-- Always tie your conceptual answer to specific technologies you would use.
-- Address scalability bottlenecks explicitly.
-- Mention trade-offs (e.g., WebSockets vs Server-Sent Events).
-`;
-        const mockFollowUp = "How would you handle message ordering and guarantee exactly-once delivery in this distributed chat architecture?";
-
-        return NextResponse.json({
-            feedback: mockFeedback,
-            followUp: mockFollowUp
-        });
+        console.error("Failed to generate real AI evaluation:", error);
+        throw new Error("Failed to generate real AI evaluation");
     }
 }

@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
-
+import { db } from "@/lib/db/adapters/postgres";
+import { organizationMembers, users } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 export async function login(formData: FormData) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || url.includes('placeholder')) {
@@ -21,6 +23,30 @@ export async function login(formData: FormData) {
 
   if (error) {
     return { error: error.message }
+  }
+
+  // Check if user has an organization
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    // Upsert user to ensure they exist in our users table
+    const userRole = user.user_metadata?.role || 'candidate';
+    await db.insert(users).values({
+      id: user.id,
+      email: user.email!,
+      fullName: user.user_metadata?.full_name || '',
+      role: userRole,
+    }).onConflictDoUpdate({
+      target: users.id,
+      set: { role: userRole }
+    });
+
+    if (userRole === 'recruiter') {
+      const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+      if (memberships.length === 0) {
+        revalidatePath('/', 'layout')
+        redirect('/onboarding')
+      }
+    }
   }
 
   revalidatePath('/', 'layout')

@@ -11,10 +11,11 @@ import {
   Briefcase,
   TrendingUp,
   Clock,
-  ArrowUpRight,
   ArrowDownRight,
+  ArrowUpRight,
   CheckCircle2,
 } from "lucide-react";
+import { getDashboardDataAction } from "@/app/enterprise/actions/analytics";
 import {
   LineChart,
   Line,
@@ -165,12 +166,49 @@ const EnterpriseChartCard = ({ title, children, delay = 0 }: any) => (
 
 export default function AnalyticsDashboard() {
   const [mounted, setMounted] = useState(false);
+  const [isDemo, setIsDemo] = useState(false);
+  const [dbData, setDbData] = useState<any>(null);
 
   useEffect(() => {
-    setMounted(true);
+    const fetchData = async () => {
+      const result = await getDashboardDataAction();
+      if (result.success && result.data) {
+          setDbData(result.data);
+      } else {
+          setDbData({ isDemo: false, org: { name: 'Acme Corp' }, rooms: [], allCandidates: [] });
+      }
+      setMounted(true);
+    };
+    fetchData();
   }, []);
 
-  if (!mounted) return null; // Prevent Recharts hydration mismatch
+  if (!mounted || !dbData) return null; // Prevent Recharts hydration mismatch
+
+  // Use real data to drive KPIs
+  const totalCands = dbData.allCandidates.length;
+  const completedCands = dbData.allCandidates.filter((c:any) => c.status === 'completed');
+  const compRate = totalCands ? Math.round((completedCands.length / totalCands) * 100) : 0;
+  const avgScore = completedCands.length ? Math.round(completedCands.reduce((s:any,c:any)=>s+(c.overallScore||0),0)/completedCands.length) : 0;
+
+  const vol = INTERVIEW_VOLUME; // Keep mock charts but update KPIs
+  const funnel = [
+    { stage: "Scheduled", count: totalCands },
+    { stage: "Interviewed", count: completedCands.length + dbData.allCandidates.filter((c:any) => c.status === 'in_progress').length },
+    { stage: "Passed", count: completedCands.filter((c:any) => (c.overallScore || 0) >= 75).length },
+  ];
+  const radar = SKILL_RADAR;
+  const heatmap = SUSPICION_HEATMAP;
+  const consensus = AI_CONSENSUS;
+  
+  const top = completedCands.sort((a:any, b:any) => (b.overallScore || 0) - (a.overallScore || 0)).slice(0, 5).map((c:any, i:number) => ({
+    rank: i + 1,
+    name: c.candidateName,
+    score: c.overallScore || 0,
+    role: "Candidate",
+    org: dbData.org.name,
+    tier: (c.overallScore||0) >= 85 ? "Top Tier" : "Pass"
+  }));
+  const events = LIVE_EVENTS;
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-8 pb-12">
@@ -183,6 +221,7 @@ export default function AnalyticsDashboard() {
               <div className="w-2 h-2 rounded-full bg-accent-green animate-pulse" />
               <span className="text-[10px] font-bold text-accent-green uppercase tracking-widest">Live</span>
             </div>
+            {isDemo && <span className="text-[10px] bg-accent-green/20 text-accent-green px-2 py-1 rounded-full uppercase tracking-widest border border-accent-green/30">Demo Account</span>}
           </div>
           <p className="text-sm text-brand-fg/40 font-medium">
             Global hiring intelligence and behavioral metrics across all active rooms.
@@ -209,26 +248,26 @@ export default function AnalyticsDashboard() {
       {/* KPI Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <AnalyticsCard 
-          title="Total Interviews" value="420" icon={Users} trend="12%" trendUp={true} 
+          title="Total Interviews" value={totalCands.toString()} icon={Users} trend={"12%"} trendUp={true} 
           sparkline={[{value: 10}, {value: 20}, {value: 15}, {value: 30}]} 
         />
         <AnalyticsCard 
-          title="Completion Rate" value="94%" icon={Target} trend="2.1%" trendUp={true}
+          title="Completion Rate" value={`${compRate}%`} icon={Target} trend={"2.1%"} trendUp={true}
           sparkline={[{value: 90}, {value: 92}, {value: 91}, {value: 94}]} 
         />
         <AnalyticsCard 
-          title="Avg Tech Score" value="78/100" icon={Brain} trend="4.3%" trendUp={true}
+          title="Avg Tech Score" value={`${avgScore}/100`} icon={Brain} trend={"4.3%"} trendUp={true}
           sparkline={[{value: 72}, {value: 75}, {value: 74}, {value: 78}]} 
         />
         <AnalyticsCard 
-          title="Suspicion Rate" value="3.2%" icon={AlertOctagon} trend="1.1%" trendUp={false}
+          title="Suspicion Rate" value={"3.2%"} icon={AlertOctagon} trend={"1.1%"} trendUp={false}
           sparkline={[{value: 2}, {value: 4}, {value: 5}, {value: 3.2}]} 
         />
         <AnalyticsCard 
-          title="Active Recruiters" value="18" icon={Briefcase} trend="0%" trendUp={true}
+          title="Active Recruiters" value={"1"} icon={Briefcase} trend="0%" trendUp={true}
         />
         <AnalyticsCard 
-          title="Org Growth" value="24%" icon={TrendingUp} trend="8%" trendUp={true}
+          title="Org Growth" value={"24%"} icon={TrendingUp} trend={"8%"} trendUp={true}
           sparkline={[{value: 10}, {value: 15}, {value: 20}, {value: 24}]} 
         />
       </div>
@@ -241,7 +280,7 @@ export default function AnalyticsDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <EnterpriseChartCard title="Interview Volume Trend" delay={0.1}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={INTERVIEW_VOLUME}>
+                <LineChart data={vol}>
                   <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" vertical={false} />
                   <XAxis dataKey="name" stroke="currentColor" className="opacity-40 text-xs" tickLine={false} axisLine={false} />
                   <YAxis stroke="currentColor" className="opacity-40 text-xs" tickLine={false} axisLine={false} />
@@ -256,7 +295,7 @@ export default function AnalyticsDashboard() {
 
             <EnterpriseChartCard title="Candidate Funnel" delay={0.2}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={CANDIDATE_FUNNEL} layout="vertical" margin={{ left: 20 }}>
+                <BarChart data={funnel} layout="vertical" margin={{ left: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" horizontal={false} />
                   <XAxis type="number" stroke="currentColor" className="opacity-40 text-xs" tickLine={false} axisLine={false} />
                   <YAxis dataKey="stage" type="category" stroke="currentColor" className="opacity-60 text-xs font-bold" tickLine={false} axisLine={false} />
@@ -274,7 +313,7 @@ export default function AnalyticsDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <EnterpriseChartCard title="Suspicion Heatmap" delay={0.3}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={SUSPICION_HEATMAP}>
+                <AreaChart data={heatmap}>
                   <defs>
                     <linearGradient id="colorAlerts" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
@@ -290,7 +329,7 @@ export default function AnalyticsDashboard() {
 
             <EnterpriseChartCard title="Skill Radar" delay={0.4}>
               <ResponsiveContainer width="100%" height="100%">
-                <RadarChart cx="50%" cy="50%" outerRadius="70%" data={SKILL_RADAR}>
+                <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radar}>
                   <PolarGrid stroke="currentColor" className="opacity-10" />
                   <PolarAngleAxis dataKey="subject" stroke="currentColor" className="opacity-60 text-[9px] font-bold" />
                   <RechartsTooltip contentStyle={{ backgroundColor: '#111', borderColor: '#333', borderRadius: '12px' }} />
@@ -303,7 +342,7 @@ export default function AnalyticsDashboard() {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={AI_CONSENSUS}
+                    data={consensus}
                     cx="50%"
                     cy="50%"
                     innerRadius={60}
@@ -312,7 +351,7 @@ export default function AnalyticsDashboard() {
                     dataKey="value"
                     stroke="none"
                   >
-                    {AI_CONSENSUS.map((entry, index) => (
+                    {consensus.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -324,7 +363,7 @@ export default function AnalyticsDashboard() {
               </ResponsiveContainer>
               {/* Custom Legend */}
               <div className="flex flex-wrap justify-center gap-3 mt-4">
-                {AI_CONSENSUS.map((item) => (
+                {consensus.map((item) => (
                   <div key={item.name} className="flex items-center gap-1.5">
                     <div className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
                     <span className="text-[10px] font-bold text-brand-fg/60 uppercase">{item.name}</span>
@@ -357,7 +396,14 @@ export default function AnalyticsDashboard() {
                   </tr>
                 </thead>
                 <tbody className="text-sm">
-                  {TOP_PERFORMERS.map((perf, i) => (
+                  {top.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-brand-fg/30 font-bold">
+                        No candidates have completed interviews yet.
+                      </td>
+                    </tr>
+                  )}
+                  {top.map((perf: { rank: number; name: string; score: number; role: string; org: string; tier: string }, i: number) => (
                     <tr key={i} className="border-b border-brand-fg/5 dark:border-white/5 hover:bg-brand-fg/[0.01] dark:hover:bg-white/[0.01] transition-colors">
                       <td className="p-4 font-black text-brand-fg/30">#{perf.rank}</td>
                       <td className="p-4">
@@ -402,7 +448,12 @@ export default function AnalyticsDashboard() {
             </div>
             
             <div className="flex-1 space-y-4 overflow-y-auto pr-2 custom-scrollbar max-h-[800px]">
-              {LIVE_EVENTS.map((event, i) => (
+              {events.length === 0 && (
+                <div className="text-center text-brand-fg/30 font-bold py-12">
+                  No live events currently active.
+                </div>
+              )}
+              {events.map((event, i) => (
                 <motion.div 
                   key={i}
                   initial={{ opacity: 0, y: 10 }}

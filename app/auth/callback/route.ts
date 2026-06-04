@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 // The client you created from the Server-Side Auth instructions
 import { createClient } from '@/utils/supabase/server'
-
+import { db } from "@/lib/db/adapters/postgres";
+import { organizationMembers, users } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
@@ -12,15 +14,39 @@ export async function GET(request: Request) {
     const supabase = await createClient()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error) {
+      // Check if user has an organization
+      const { data: { user } } = await supabase.auth.getUser();
+      let redirectUrl = next;
+      if (user) {
+        // Upsert user
+        const userRole = user.user_metadata?.role || 'candidate';
+        await db.insert(users).values({
+          id: user.id,
+          email: user.email!,
+          fullName: user.user_metadata?.full_name || '',
+          role: userRole,
+        }).onConflictDoUpdate({
+          target: users.id,
+          set: { role: userRole }
+        });
+
+        if (userRole === 'recruiter') {
+          const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+          if (memberships.length === 0) {
+            redirectUrl = '/onboarding';
+          }
+        }
+      }
+
       const forwardedHost = request.headers.get('x-forwarded-host') // original origin before load balancer
       const isLocalEnv = process.env.NODE_ENV === 'development'
       if (isLocalEnv) {
         // we can be sure that there is no load balancer in between, so no need to watch for X-Forwarded-Host
-        return NextResponse.redirect(`${origin}${next}`)
+        return NextResponse.redirect(`${origin}${redirectUrl}`)
       } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`)
+        return NextResponse.redirect(`https://${forwardedHost}${redirectUrl}`)
       } else {
-        return NextResponse.redirect(`${origin}${next}`)
+        return NextResponse.redirect(`${origin}${redirectUrl}`)
       }
     }
   }

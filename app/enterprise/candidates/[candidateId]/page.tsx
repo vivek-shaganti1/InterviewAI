@@ -1,0 +1,299 @@
+import React from "react";
+import { db } from "@/lib/db";
+import { eq, desc } from "drizzle-orm";
+import { 
+    candidates, 
+    interviewSessions, 
+    organizations, 
+    candidateResumes,
+    evaluationReports,
+    codingReviews,
+    behavioralTelemetry,
+    hiringDecisions,
+    savedReports
+} from "@/lib/db/schema";
+import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, XCircle, AlertTriangle, Download, ArrowUpRight } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function CandidateCommandCenter({ params }: { params: { candidateId: string } }) {
+    const candidateId = params.candidateId;
+
+    const dbClient = db!;
+    // Fetch Candidate
+    const candidateRecs = await dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1);
+    if (!candidateRecs.length) notFound();
+    const candidate = candidateRecs[0];
+
+    // Fetch Organization
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, candidate.organizationId)).limit(1);
+    const org = orgs[0];
+
+    // Fetch Session
+    const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.candidateId, candidateId)).orderBy(desc(interviewSessions.startedAt)).limit(1);
+    const session = sessions[0];
+    const sessionId = session ? session.id : null;
+
+    // Fetch Resume
+    const resumes = await dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1);
+    const resume = resumes[0];
+
+    let evaluations: any[] = [];
+    let codings: any[] = [];
+    let telemetry: any[] = [];
+    let decision = null;
+    let report = null;
+
+    let signedReportUrl = null;
+
+    if (sessionId) {
+        evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
+        codings = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
+        telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
+        
+        const decisions = await dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.sessionId, sessionId)).limit(1);
+        decision = decisions[0];
+
+        const reports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).orderBy(desc(savedReports.generatedAt)).limit(1);
+        report = reports[0];
+
+        if (report && report.reportPath) {
+            // Generate Signed URL for secure access
+            const supabase = await createClient();
+            // Assuming reportPath might be a full URL from previous runs, we need to extract path if so.
+            // If it's a full URL, we extract the object path.
+            let objectPath = report.reportPath;
+            if (objectPath.startsWith('http')) {
+                const parts = objectPath.split('/reports/');
+                if (parts.length > 1) objectPath = parts[1];
+            }
+            const { data } = await supabase.storage.from('reports').createSignedUrl(objectPath, 3600); // 1 hour expiry
+            if (data?.signedUrl) signedReportUrl = data.signedUrl;
+        }
+    }
+
+    // Averages and summaries
+    const avgTech = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.technicalScore, 0) / evaluations.length) : 0;
+    const avgComm = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.communicationScore, 0) / evaluations.length) : 0;
+    const avgAuth = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.authenticityScore, 0) / evaluations.length) : 0;
+
+    const avgFocus = telemetry.length > 0 ? Math.round(telemetry.reduce((a, b) => a + b.focusScore, 0) / telemetry.length) : 0;
+    const suspicionCount = telemetry.filter(t => t.readingSuspicion || t.stressLevel === 'High').length;
+
+    return (
+        <div className="space-y-8 pb-20">
+            <header className="flex justify-between items-start">
+                <div>
+                    <div className="flex items-center gap-3 mb-2">
+                        <h1 className="text-3xl font-black">{candidate.fullName}</h1>
+                        <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-semibold tracking-wider flex items-center gap-1 border border-white/5">
+                            <ShieldCheck size={14} className="text-accent-green" /> IDENTITY VERIFIED
+                        </span>
+                    </div>
+                    <p className="text-brand-fg/50">{candidate.email} • {org?.name} • {session?.roleAppliedFor || "Candidate"}</p>
+                </div>
+                {decision && (
+                    <div className="text-right">
+                        <div className="text-xs text-brand-fg/40 uppercase tracking-widest font-semibold mb-1">Final Decision</div>
+                        <div className={`text-2xl font-black uppercase ${decision.decision.includes('No Hire') ? 'text-red-400' : 'text-accent-green'}`}>
+                            {decision.decision}
+                        </div>
+                    </div>
+                )}
+            </header>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                {/* LEFT COL: Resume & Profile */}
+                <div className="space-y-6 lg:col-span-1">
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5">
+                        <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
+                            <FileText size={18} className="text-brand-fg/50" />
+                            Resume Intelligence
+                        </h2>
+                        {resume ? (
+                            <div className="space-y-4">
+                                <div>
+                                    <div className="text-xs uppercase tracking-widest text-brand-fg/40 mb-2 font-semibold">Skills</div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {((resume.skills as string[]) || []).map((s, i) => (
+                                            <span key={i} className="bg-white/5 text-brand-fg/80 px-2 py-1 rounded text-xs">{s}</span>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-xs uppercase tracking-widest text-brand-fg/40 mb-2 font-semibold">Experience</div>
+                                    <ul className="space-y-2 text-sm text-brand-fg/80">
+                                        {((resume.experience as any[]) || []).map((exp, i) => (
+                                            <li key={i} className="border-l-2 border-accent-green/30 pl-3">
+                                                <strong className="block text-brand-fg">{exp.title}</strong>
+                                                <span className="text-brand-fg/50">{exp.company} • {exp.years} yrs</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="text-brand-fg/40 text-sm">No resume intelligence found.</div>
+                        )}
+                    </section>
+
+                    {/* Proctoring */}
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5">
+                        <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
+                            <Activity size={18} className="text-brand-fg/50" />
+                            Proctoring Panel
+                        </h2>
+                        <div className="grid grid-cols-2 gap-4 mb-4">
+                            <div className="bg-white/5 p-4 rounded-xl text-center">
+                                <div className="text-3xl font-black mb-1">{avgFocus}%</div>
+                                <div className="text-xs text-brand-fg/40 uppercase">Avg Focus</div>
+                            </div>
+                            <div className="bg-white/5 p-4 rounded-xl text-center">
+                                <div className="text-3xl font-black mb-1">{telemetry.length}</div>
+                                <div className="text-xs text-brand-fg/40 uppercase">Total Events</div>
+                            </div>
+                        </div>
+                        {suspicionCount > 0 && (
+                            <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-lg text-sm flex items-start gap-2">
+                                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                                <div>
+                                    <strong>{suspicionCount} Suspicious Events Detected.</strong>
+                                    <p className="opacity-80 text-xs mt-1">Review timeline for copy/paste or tab switches.</p>
+                                </div>
+                            </div>
+                        )}
+                        <div className="mt-4 pt-4 border-t border-white/5">
+                            <Link href={`/dashboard/replay/${sessionId}`} className="text-xs text-accent-green hover:underline flex items-center gap-1 font-semibold">
+                                View Interview Replay Timeline <ArrowUpRight size={12} />
+                            </Link>
+                        </div>
+                    </section>
+                </div>
+
+                {/* RIGHT COL: Performance & Decision */}
+                <div className="space-y-6 lg:col-span-2">
+                    
+                    {/* Interview Analysis */}
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5">
+                        <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
+                            <Brain size={18} className="text-brand-fg/50" />
+                            Interview Analysis
+                        </h2>
+                        <div className="grid grid-cols-4 gap-4 mb-6">
+                            <div className="bg-white/5 p-3 rounded-lg text-center">
+                                <div className="text-2xl font-bold">{avgTech}</div>
+                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Tech</div>
+                            </div>
+                            <div className="bg-white/5 p-3 rounded-lg text-center">
+                                <div className="text-2xl font-bold">{avgComm}</div>
+                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Comm</div>
+                            </div>
+                            <div className="bg-white/5 p-3 rounded-lg text-center">
+                                <div className="text-2xl font-bold">{avgAuth}</div>
+                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Auth</div>
+                            </div>
+                            <div className="bg-white/5 p-3 rounded-lg text-center">
+                                <div className="text-2xl font-bold text-accent-green">{evaluations.length}</div>
+                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Questions</div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                            {evaluations.map((ev, i) => (
+                                <div key={i} className="bg-white/5 p-4 rounded-xl border border-white/5">
+                                    <div className="text-sm font-semibold mb-2">Q: {ev.question}</div>
+                                    <div className="text-sm text-brand-fg/70 mb-3 pl-4 border-l-2 border-white/10">A: {ev.answer}</div>
+                                    <div className="flex gap-3 text-xs font-mono text-brand-fg/50">
+                                        <span>Tech: {ev.technicalScore}</span>
+                                        <span>Comm: {ev.communicationScore}</span>
+                                        <span>Auth: {ev.authenticityScore}</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* Coding Analysis */}
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5">
+                        <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
+                            <Code size={18} className="text-brand-fg/50" />
+                            Coding Analysis
+                        </h2>
+                        {codings.length > 0 ? (
+                            <div className="space-y-4">
+                                {codings.map((c, i) => {
+                                    const review = c.aiReview as any || {};
+                                    return (
+                                        <div key={i} className="bg-white/5 p-4 rounded-xl border border-white/5">
+                                            <div className="flex justify-between items-center mb-4">
+                                                <span className="font-bold">Attempt #{i+1}</span>
+                                                <span className="font-mono text-accent-green font-bold text-lg">{c.overallScore}/100</span>
+                                            </div>
+                                            <div className="grid grid-cols-4 gap-2 mb-3">
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.codeQuality || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Quality</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.problemSolving || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Solving</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.complexity || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Complexity</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.reasoning || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Reasoning</div></div>
+                                            </div>
+                                            <p className="text-sm text-brand-fg/70"><strong className="text-brand-fg/90">AI Notes:</strong> {review.reviewerNotes}</p>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        ) : (
+                            <div className="text-brand-fg/40 text-sm">No coding attempts found.</div>
+                        )}
+                    </section>
+
+                    {/* Hiring Decision & Reports */}
+                    {decision && (
+                        <section className="glass-panel rounded-2xl p-6 border border-accent-green/30 bg-accent-green/5">
+                            <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-accent-green/20 pb-3 text-accent-green">
+                                <FileCheck size={18} />
+                                Unified Hiring Decision
+                            </h2>
+                            <p className="text-sm leading-relaxed mb-6">
+                                {decision.executiveSummary}
+                            </p>
+                            
+                            <div className="grid grid-cols-2 gap-4 mb-6">
+                                <div className="bg-black/20 p-4 rounded-xl border border-white/5">
+                                    <h4 className="font-bold text-sm mb-2 text-accent-green">Major Strengths</h4>
+                                    <ul className="text-xs space-y-1 text-brand-fg/80 list-disc pl-4">
+                                        {((decision.majorStrengths as string[]) || []).map((s,i) => <li key={i}>{s}</li>)}
+                                    </ul>
+                                </div>
+                                <div className="bg-black/20 p-4 rounded-xl border border-white/5">
+                                    <h4 className="font-bold text-sm mb-2 text-red-400">Risk Factors</h4>
+                                    <ul className="text-xs space-y-1 text-brand-fg/80 list-disc pl-4">
+                                        {((decision.riskFactors as string[]) || []).map((r,i) => <li key={i}>{r}</li>)}
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <div className="pt-4 border-t border-accent-green/20 flex justify-between items-center">
+                                <div className="text-xs text-brand-fg/50">
+                                    Confidence: <span className="text-white font-bold">{decision.confidenceScore}%</span> | Growth Potential: <span className="text-white font-bold">{decision.growthPotential}</span>
+                                </div>
+                                {signedReportUrl ? (
+                                    <a 
+                                        href={signedReportUrl} 
+                                        target="_blank"
+                                        className="flex items-center gap-2 bg-accent-green text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-accent-emerald transition-colors shadow-[0_0_15px_rgba(0,255,135,0.2)]"
+                                    >
+                                        <Download size={14} /> Download Secure Dossier (Signed)
+                                    </a>
+                                ) : (
+                                    <span className="text-xs text-brand-fg/40 italic">PDF not generated yet</span>
+                                )}
+                            </div>
+                        </section>
+                    )}
+
+                </div>
+            </div>
+        </div>
+    );
+}

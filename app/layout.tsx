@@ -3,7 +3,6 @@ import "./globals.css";
 import { Providers } from "@/components/providers";
 import { RuntimeShield } from "@/components/system/RuntimeShield";
 import { Toaster } from "react-hot-toast";
-import { PostHogProvider } from "@/lib/analytics/PostHogProvider";
 
 export const metadata: Metadata = {
   title: "InterviewAI | The Next-Generation Technical Interview Platform",
@@ -19,10 +18,9 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={`font-sans antialiased text-brand-fg bg-brand-bg relative overflow-x-hidden`} suppressHydrationWarning>
         <RuntimeShield />
-        <PostHogProvider>
-            <Providers>
-                {children}
-            </Providers>
+        <Providers>
+            {children}
+        </Providers>
             <Toaster position="bottom-right" toastOptions={{
               style: {
                 background: '#1a1a1a',
@@ -32,7 +30,6 @@ export default function RootLayout({
                 fontFamily: 'monospace'
               }
             }} />
-        </PostHogProvider>
       </body>
     </html>
   );

@@ -16,9 +16,8 @@ import {
 import Link from "next/link";
 import { generateSeedData } from "@/lib/db/seed-local";
 
-const seed = generateSeedData();
-const allCandidates = seed.roomCandidates;
-const rooms = seed.rooms;
+import { useEffect } from "react";
+// Mocks will be loaded in the component if isDemo is true
 
 const STAGES = [
   { id: "applied", label: "Applied", color: "bg-brand-fg/5 text-brand-fg/60" },
@@ -36,14 +35,23 @@ const STAGES = [
 
 export default function CandidatesPipelinePage() {
   const [searchQuery, setSearchQuery] = useState("");
+  const [isDemo, setIsDemo] = useState(true);
+
+  useEffect(() => {
+    setIsDemo(true);
+  }, []);
+
+  const seed = isDemo ? generateSeedData() : { roomCandidates: [], rooms: [] };
+  const allCandidates = seed.roomCandidates;
+  const rooms = seed.rooms;
   
   // Distribute candidates to random stages for demo purposes since we don't have real pipeline statuses
-  const candidatesWithStages = allCandidates.map((c, i) => ({
+  const candidatesWithStages = allCandidates.map((c: any, i: number) => ({
     ...c,
     pipelineStatus: c.status === 'completed' 
       ? (c.overallScore! >= 85 ? 'shortlisted' : c.overallScore! >= 70 ? 'technical_review' : 'rejected')
       : (c.status === 'in_progress' ? 'interview_in_progress' : 'applied'),
-    roomName: rooms.find(r => r.id === c.roomId)?.name || 'General Role',
+    roomName: rooms.find((r: any) => r.id === c.roomId)?.name || 'General Role',
   }));
 
   const filteredCandidates = candidatesWithStages.filter((c) =>
@@ -57,6 +65,7 @@ export default function CandidatesPipelinePage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
             Hiring Pipeline
+            {isDemo && <span className="text-[10px] bg-accent-green/20 text-accent-green px-2 py-1 rounded-full uppercase tracking-widest border border-accent-green/30">Demo Account</span>}
           </h1>
           <p className="text-sm text-brand-fg/50 mt-1">Manage candidates across all stages.</p>
         </div>

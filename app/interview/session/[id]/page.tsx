@@ -293,12 +293,12 @@ export default function InterviewPage() {
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
             const evaluation = evalData.evaluation;
 
-            setFeedback(evaluation.feedback + `\nTime: ${evaluation.time_complexity} | Space: ${evaluation.space_complexity}`);
-            setScore(evaluation.technical_score + "/10");
+            setFeedback(`Correctness: ${evaluation.correctnessScore}/100 | Complexity: ${evaluation.complexityScore}/100\nTime: ${evaluation.estimatedTimeComplexity} | Space: ${evaluation.estimatedSpaceComplexity}\n\nStrengths: ${evaluation.strengths?.join(", ")}`);
+            setScore(evaluation.finalScore + "/100");
             setAllEvaluations(prev => [...prev, evaluation]);
-            setAllScores(prev => [...prev, evaluation.technical_score]);
+            setAllScores(prev => [...prev, Math.round(evaluation.finalScore / 10)]); // Convert 0-100 to 0-10 scale for overall tracking
             
-            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: evaluation.technical_score }];
+            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: Math.round(evaluation.finalScore / 10) }];
             
             setAiMood("Compressing memory state...");
             const memResponse = await fetch("/api/memory/compress", {
@@ -307,7 +307,7 @@ export default function InterviewPage() {
                 body: JSON.stringify({ 
                     previousState: session.candidate_memory,
                     latestQuestion: questions[currentQuestion],
-                    latestAnswer: `[Code Submission] ${evaluation.optimality}`,
+                    latestAnswer: `[Code Submission] Score: ${evaluation.finalScore}. Recommendations: ${evaluation.recommendations?.join(", ")}`,
                     latestEvaluation: evaluation
                 }),
             });
@@ -318,7 +318,7 @@ export default function InterviewPage() {
                 ...session,
                 question_count: session.question_count + 1,
                 history: newHistory,
-                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + (evaluation.technical_score - 5) * 4)),
+                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + ((evaluation.finalScore / 10) - 5) * 4)),
                 candidate_memory: memData.memory
             };
 
@@ -334,7 +334,7 @@ export default function InterviewPage() {
             
             const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
             setSession(finalSession);
-            setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: evaluation.feedback, timestamp: Date.now() }]);
+            setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: `Final Score: ${evaluation.finalScore}/100. ${evaluation.weaknesses?.join(", ")}`, timestamp: Date.now() }]);
 
             if (finalSession.state === InterviewState.CLOSING) {
                 setAiMood("Generating Recruiter Report...");

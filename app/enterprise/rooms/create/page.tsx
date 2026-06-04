@@ -17,6 +17,10 @@ export default function CreateRoomPage() {
     const [questions, setQuestions] = useState(5);
     const [webcamRequired, setWebcamRequired] = useState(true);
     const [codingEnabled, setCodingEnabled] = useState(true);
+    const [codingDifficulty, setCodingDifficulty] = useState<"Easy" | "Medium" | "Hard" | "Mixed">("Hard");
+    const [codingQuestions, setCodingQuestions] = useState(2);
+    const [codingTime, setCodingTime] = useState(30);
+    const [codingCategories, setCodingCategories] = useState<string[]>(["Arrays", "Backend"]);
     
     const [strictness, setStrictness] = useState(7);
     const [cheatingSensitivity, setCheatingSensitivity] = useState(8);
@@ -41,6 +45,10 @@ export default function CreateRoomPage() {
                 questions,
                 webcamRequired,
                 codingEnabled,
+                codingDifficulty,
+                codingQuestions,
+                codingTime,
+                codingCategories,
                 strictness,
                 cheatingSensitivity,
                 interviewerPersona,
@@ -118,11 +126,52 @@ export default function CreateRoomPage() {
                             <label className="flex items-center gap-3 p-4 bg-black/40 rounded-xl border border-white/5 cursor-pointer hover:bg-white/5 transition">
                                 <input type="checkbox" checked={codingEnabled} onChange={e => setCodingEnabled(e.target.checked)} className="w-5 h-5 accent-accent-green rounded bg-black/50 border-white/10" />
                                 <div>
-                                    <div className="font-medium flex items-center gap-2">Enable Coding Engine</div>
-                                    <div className="text-xs text-brand-fg/50">Triggers Monaco + Judge0 rounds.</div>
+                                    <div className="font-medium flex items-center gap-2">Enable Coding Round</div>
+                                    <div className="text-xs text-brand-fg/50">Triggers adaptive multi-question AI coding.</div>
                                 </div>
                             </label>
                         </div>
+                        
+                        {codingEnabled && (
+                            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="pt-4 border-t border-white/5 space-y-6">
+                                <h3 className="text-sm font-semibold text-accent-green flex items-center gap-2">Coding Round Configuration</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div>
+                                        <label className="block text-sm font-medium text-brand-fg/70 mb-2">Coding Difficulty</label>
+                                        <div className="flex gap-2">
+                                            {(["Easy", "Medium", "Hard", "Mixed"] as const).map(diff => (
+                                                <button 
+                                                    key={diff}
+                                                    type="button"
+                                                    onClick={() => setCodingDifficulty(diff)}
+                                                    className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition ${codingDifficulty === diff ? 'bg-accent-green/20 border-accent-green text-accent-green' : 'bg-black/40 border-white/10 hover:border-white/30 text-brand-fg/60'}`}
+                                                >
+                                                    {diff}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-brand-fg/70 mb-2">Number of Coding Questions: {codingQuestions}</label>
+                                        <input type="range" min="1" max="5" step="1" value={codingQuestions} onChange={e => setCodingQuestions(Number(e.target.value))} className="w-full accent-accent-green" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-brand-fg/70 mb-2">Time Allocation (mins): {codingTime}</label>
+                                        <input type="range" min="15" max="60" step="15" value={codingTime} onChange={e => setCodingTime(Number(e.target.value))} className="w-full accent-accent-green" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-brand-fg/70 mb-2">Categories (Comma separated)</label>
+                                        <input 
+                                            type="text" 
+                                            value={codingCategories.join(", ")}
+                                            onChange={(e) => setCodingCategories(e.target.value.split(",").map(s => s.trim()).filter(Boolean))}
+                                            placeholder="e.g. Arrays, System Design, Trees"
+                                            className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 focus:outline-none focus:border-accent-green/50 text-white text-sm"
+                                        />
+                                    </div>
+                                </div>
+                            </motion.div>
+                        )}
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
                             <div>

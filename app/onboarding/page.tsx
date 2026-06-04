@@ -6,12 +6,14 @@ import { Building, User, FileText, CheckCircle, ArrowRight, Sparkles } from "luc
 import Navbar from "@/components/ui/Navbar";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import { useRouter } from "next/navigation";
+import { completeOnboardingAction } from "./actions";
 
 type Step = "org" | "profile" | "role" | "complete";
 
 export default function OnboardingPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<Step>("org");
+  const [loading, setLoading] = useState(false);
 
   // Form State
   const [orgName, setOrgName] = useState("");
@@ -122,7 +124,22 @@ export default function OnboardingPage() {
                     </div>
                     <div className="flex gap-4 pt-2">
                       <SecondaryButton onClick={() => nextStep("profile")}>Back</SecondaryButton>
-                      <PrimaryButton onClick={() => nextStep("complete")} disabled={!roleTitle || !jd}>Initialize AI Models</PrimaryButton>
+                      <PrimaryButton onClick={async () => {
+                        setLoading(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append("orgName", orgName);
+                          fd.append("recruiterName", recruiterName);
+                          fd.append("roleTitle", roleTitle);
+                          fd.append("jd", jd);
+                          await completeOnboardingAction(fd);
+                          nextStep("complete");
+                        } catch (e) {
+                          console.error(e);
+                        } finally {
+                          setLoading(false);
+                        }
+                      }} disabled={!roleTitle || !jd || loading}>{loading ? "Initializing..." : "Initialize AI Models"}</PrimaryButton>
                     </div>
                   </div>
                 </StepWrapper>
@@ -139,7 +156,7 @@ export default function OnboardingPage() {
                       Your Multi-Agent Hiring Panel is ready to interview for the <span className="font-bold text-brand-fg">{roleTitle}</span> role.
                     </p>
                     <button
-                      onClick={() => router.push("/dashboard")}
+                      onClick={() => router.push("/enterprise/dashboard")}
                       className="w-full max-w-sm group relative flex items-center justify-center gap-2 rounded-2xl bg-brand-fg text-brand-bg px-6 py-4 text-sm font-bold shadow-[0_10px_20px_-10px_rgba(9,14,24,0.3)] hover:shadow-[0_0_25px_rgba(0,255,135,0.3)] transition-all duration-300"
                     >
                       <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl -z-10" />

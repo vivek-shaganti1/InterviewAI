@@ -103,24 +103,7 @@ Generate exactly 12 highly personalized interview questions.
         });
 
     } catch (error) {
-
-        console.log("GROQ ERROR, falling back to mock questions:", error);
-
-        return NextResponse.json({
-            questions: [
-                "I see you've used React and Next.js extensively. Can you explain how Server Components in Next.js 14 change the way we manage state?",
-                "You listed PostgreSQL on your resume. How do you handle complex schema migrations in a zero-downtime deployment?",
-                "Can you walk me through the hardest debugging challenge you faced while building your E-Commerce Platform?",
-                "Since you use TypeScript, how do you handle strict type safety when parsing external API responses?",
-                "Let's do a coding question: Write a function to reverse a binary tree.",
-                "How would you design a scalable notification system for a million users?",
-                "What is your approach to handling memory leaks in a large Node.js application?",
-                "Tell me about a time you disagreed with a senior engineer on an architecture decision. How did you resolve it?",
-                "You mentioned reducing load times by 40%. What specific optimizations did you implement?",
-                "How do you ensure your frontend components remain accessible (a11y) while building custom UI?",
-                "Given your experience with Docker, how do you optimize image build times for a CI/CD pipeline?",
-                "Can you explain the difference between optimistic and pessimistic locking in a database?"
-            ].join('\n')
-        });
+        console.error("Failed to generate real AI questions:", error);
+        throw new Error("Failed to generate real AI questions");
     }
 }

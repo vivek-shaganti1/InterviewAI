@@ -1,6 +1,8 @@
 import { roomRepository } from "@/lib/db/repositories";
 import { RoomDetailClient } from "./RoomDetailClient";
 
+export const dynamic = 'force-dynamic';
+
 export default async function RoomDetailPage({ params }: { params: Promise<{ roomId: string }> }) {
     const { roomId } = await params;
     

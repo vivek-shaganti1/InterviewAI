@@ -99,9 +99,9 @@ function generateElo(index: number, total: number): number {
 
 // ─── Enterprise Seed Data ───────────────────────────────────────
 
-const DEMO_ORG_ID = 'org-acme-demo';
+const DEMO_ORG_ID = 'org-interviewai-demo';
 const DEMO_RECRUITERS = [
-  { id: 'rec-jennifer', name: 'Jennifer Walsh', email: 'jennifer@acmeai.com', role: 'org_admin' },
+  { id: 'rec-demo', name: 'Demo User', email: 'demo@test.com', role: 'owner' },
   { id: 'rec-david', name: 'David Chen', email: 'david@acmeai.com', role: 'hiring_manager' },
   { id: 'rec-sarah', name: 'Sarah Kim', email: 'sarah@acmeai.com', role: 'senior_recruiter' },
   { id: 'rec-alex', name: 'Alex Rivera', email: 'alex@acmeai.com', role: 'recruiter' },
@@ -115,7 +115,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-senior-ai', name: 'Senior AI Engineer Interview', code: 'AX7K2P', status: 'active',
     maxCandidates: 15, templateId: 'ml-engineer',
-    config: { technicalFocus: 85, questionCount: 6, codingRoundsEnabled: true, codingRounds: 2, telemetryStrictness: 'high', authenticSensitivity: 90, roleTitle: 'Senior AI Engineer' },
+    config: { technicalFocus: 85, questionCount: 6, enableCodingRound: true, numberOfCodingQuestions: 2, telemetryStrictness: 'high', authenticSensitivity: 90 },
     candidates: [
       { name: 'Sarah Chen', email: 'sarah@test.com', status: 'completed', score: 92 },
       { name: 'Priya Sharma', email: 'priya@test.com', status: 'completed', score: 88 },
@@ -130,7 +130,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-frontend', name: 'Frontend React Developer', code: 'BM3N9T', status: 'active',
     maxCandidates: 20, templateId: 'frontend-engineer',
-    config: { technicalFocus: 70, questionCount: 7, codingRoundsEnabled: true, codingRounds: 2, telemetryStrictness: 'medium', roleTitle: 'Frontend React Developer' },
+    config: { technicalFocus: 70, questionCount: 7, enableCodingRound: true, numberOfCodingQuestions: 2, telemetryStrictness: 'medium' },
     candidates: [
       { name: 'Yuki Tanaka', email: 'yuki@test.com', status: 'completed', score: 95 },
       { name: 'Lena Müller', email: 'lena@test.com', status: 'completed', score: 82 },
@@ -149,7 +149,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-ml-lead', name: 'ML Platform Lead', code: 'CK8R4W', status: 'paused',
     maxCandidates: 10, templateId: 'ml-engineer',
-    config: { technicalFocus: 90, questionCount: 5, codingRoundsEnabled: true, codingRounds: 1, telemetryStrictness: 'high', stressTestIntensity: 60, roleTitle: 'ML Platform Lead' },
+    config: { technicalFocus: 90, questionCount: 5, enableCodingRound: true, numberOfCodingQuestions: 1, telemetryStrictness: 'high', stressTestIntensity: 60 },
     candidates: [
       { name: 'Priya Sharma', email: 'priya2@test.com', status: 'completed', score: 94 },
       { name: 'Wei Zhang', email: 'wei2@test.com', status: 'completed', score: 87 },
@@ -161,7 +161,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-backend', name: 'Backend Microservices', code: 'DQ2L6F', status: 'completed',
     maxCandidates: 15, templateId: 'backend-systems',
-    config: { technicalFocus: 80, questionCount: 5, codingRoundsEnabled: true, codingRounds: 1, telemetryStrictness: 'medium', followUpAggressiveness: 70, roleTitle: 'Backend Engineer' },
+    config: { technicalFocus: 80, questionCount: 5, enableCodingRound: true, numberOfCodingQuestions: 1, telemetryStrictness: 'medium', followUpAggressiveness: 70 },
     candidates: [
       { name: 'Marcus Johnson', email: 'marcus@test.com', status: 'completed', score: 96 },
       { name: 'David Kim', email: 'david2@test.com', status: 'completed', score: 91 },
@@ -174,7 +174,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-security', name: 'Security Engineer Assessment', code: 'EP5V7H', status: 'active',
     maxCandidates: 8, templateId: null,
-    config: { technicalFocus: 75, questionCount: 5, codingRoundsEnabled: true, codingRounds: 1, telemetryStrictness: 'paranoid', antiCheatingLevel: 'maximum', authenticSensitivity: 95, stressTestIntensity: 70, roleTitle: 'Security Engineer' },
+    config: { technicalFocus: 75, questionCount: 5, enableCodingRound: true, numberOfCodingQuestions: 1, telemetryStrictness: 'paranoid', antiCheatingLevel: 'maximum', authenticSensitivity: 95, stressTestIntensity: 70 },
     candidates: [
       { name: 'Aisha Mohammed', email: 'aisha@test.com', status: 'completed', score: 93 },
       { name: 'Omar Hassan', email: 'omar2@test.com', status: 'in_progress', score: null },
@@ -184,7 +184,7 @@ const DEMO_ROOMS: Array<{
   {
     id: 'room-intern', name: 'Data Science Intern', code: 'FN1J3G', status: 'archived',
     maxCandidates: 20, templateId: null,
-    config: { technicalFocus: 50, questionCount: 4, codingRoundsEnabled: false, codingRounds: 0, telemetryStrictness: 'low', stressTestIntensity: 10, roleTitle: 'Data Science Intern' },
+    config: { technicalFocus: 50, questionCount: 4, enableCodingRound: false, numberOfCodingQuestions: 0, telemetryStrictness: 'low', stressTestIntensity: 10 },
     candidates: Array.from({ length: 20 }, (_, i) => ({
       name: `Intern Candidate ${i + 1}`, email: `intern${i + 1}@test.com`, status: 'completed', score: 50 + Math.floor(pseudoRandom() * 45),
     })),
@@ -244,7 +244,7 @@ export function generateSeedData(): {
 
   // Enterprise Seed Data
   const organizations: SeedOrganization[] = [{
-    id: DEMO_ORG_ID, name: 'Acme AI Corp', domain: 'acmeai.com',
+    id: DEMO_ORG_ID, name: 'InterviewAI Demo', domain: 'interviewai.demo',
     logoUrl: null, plan: 'enterprise', maxSeats: 25, createdAt: new Date('2026-01-15'),
   }];
 
@@ -255,13 +255,13 @@ export function generateSeedData(): {
   }));
 
   const rooms: SeedRoom[] = DEMO_ROOMS.map(r => ({
-    id: r.id, organizationId: DEMO_ORG_ID, createdBy: 'rec-jennifer',
+    id: r.id, organizationId: DEMO_ORG_ID, createdBy: 'rec-demo',
     name: r.name, roomCode: r.code, status: r.status, templateId: r.templateId,
     roomConfig: { ...DEFAULT_ROOM_CONFIG, ...r.config } as RoomConfig,
     maxCandidates: r.maxCandidates, expiresAt: null,
     createdAt: new Date(BASE_DATE - pseudoRandom() * 30 * 86400000),
     updatedAt: new Date(), candidateCount: r.candidates.length,
-    creatorName: 'Jennifer Walsh',
+    creatorName: 'Demo User',
   }));
 
   const roomCandidates: SeedRoomCandidate[] = DEMO_ROOMS.flatMap(r =>

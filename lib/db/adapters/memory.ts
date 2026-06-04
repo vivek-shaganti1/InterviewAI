@@ -273,6 +273,16 @@ class MemoryRoomRepository implements IRoomRepository {
     const r = roomsStore.find(x => x.id === id);
     if (r) { r.status = 'archived'; r.updatedAt = new Date(); }
   }
+  async delete(id: string) {
+    const i = roomsStore.findIndex(r => r.id === id);
+    if (i >= 0) roomsStore.splice(i, 1);
+    // Also cleanup candidates/notes
+    const cIds = roomCandidatesStore.filter(c => c.roomId === id).map(c => c.id);
+    cIds.forEach(cid => {
+      const idx = roomCandidatesStore.findIndex(c => c.id === cid);
+      if (idx >= 0) roomCandidatesStore.splice(idx, 1);
+    });
+  }
   async getCandidates(roomId: string) {
     return roomCandidatesStore.filter(c => c.roomId === roomId);
   }

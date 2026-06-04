@@ -17,16 +17,19 @@ export default function RecruiterReport({ evaluations }: Props) {
     const validComm = evaluations.filter(e => typeof e.communication_score === 'number');
     const validArch = evaluations.filter(e => typeof e.architecture_score === 'number');
     const validAuth = evaluations.filter(e => typeof e.authenticity_score === 'number');
+    const validCoding = evaluations.filter(e => typeof (e as any).finalScore === 'number');
 
     const avgTech = validTech.length > 0 ? Math.round(validTech.reduce((acc, curr) => acc + curr.technical_score!, 0) / validTech.length) : 0;
     const avgComm = validComm.length > 0 ? Math.round(validComm.reduce((acc, curr) => acc + curr.communication_score!, 0) / validComm.length) : 0;
     const avgArch = validArch.length > 0 ? Math.round(validArch.reduce((acc, curr) => acc + curr.architecture_score!, 0) / validArch.length) : 0;
     const avgAuth = validAuth.length > 0 ? Math.round(validAuth.reduce((acc, curr) => acc + curr.authenticity_score!, 0) / validAuth.length) : 100;
+    const avgCoding = validCoding.length > 0 ? Math.round(validCoding.reduce((acc, curr) => acc + (curr as any).finalScore!, 0) / validCoding.length) : 0;
     
     // Extract suspicious claims
     const allSuspiciousClaims = evaluations.flatMap(e => e.suspicious_claims || []);
 
-    const overallScore = Math.round((avgTech + avgComm + (avgAuth / 10)) / 3);
+    const components = [avgTech, avgComm, avgArch, avgCoding > 0 ? (avgCoding / 10) : 0].filter(c => c > 0);
+    const overallScore = components.length > 0 ? Math.round(components.reduce((a, b) => a + b, 0) / components.length) : 0;
     const recommendation = overallScore >= 8 ? "Strong Hire" : overallScore >= 6 ? "Hire" : overallScore >= 4 ? "Borderline" : "Reject";
 
     return (
@@ -59,10 +62,11 @@ export default function RecruiterReport({ evaluations }: Props) {
                     </div>
                 </div>
                 
-                <div className="md:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className={`md:col-span-3 grid grid-cols-2 ${validCoding.length > 0 ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-4`}>
                     <ScoreCard icon={<Brain size={18} />} title="Technical" score={avgTech} max={10} />
                     <ScoreCard icon={<Users size={18} />} title="Behavioral" score={avgComm} max={10} />
                     <ScoreCard icon={<Target size={18} />} title="Architecture" score={avgArch} max={10} />
+                    {validCoding.length > 0 && <ScoreCard icon={<LineChart size={18} />} title="Coding" score={avgCoding} max={100} />}
                     <ScoreCard icon={<Shield size={18} />} title="Authenticity" score={avgAuth} max={100} />
                 </div>
             </div>

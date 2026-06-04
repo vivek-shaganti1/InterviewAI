@@ -1,0 +1,218 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage{geometry}
+\geometry{
+    a4paper,
+    left=12mm,
+    right=12mm,
+    top=12mm,
+    bottom=12mm,
+}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.14}
+\usepackage{multicol}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{qrcode}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+
+% Colors
+\definecolor{brandGreen}{HTML}{00C875} % Primary green
+\definecolor{brandDark}{HTML}{1A1A1A}
+\definecolor{cardBg}{HTML}{F8FAFC}
+\definecolor{bgGray}{HTML}{F1F5F9}
+
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{tikzpicture}[remember picture, overlay]
+  \node[anchor=north west, xshift=12mm, yshift=-12mm] at (current page.north west) {
+    \LARGE\textbf{InterviewAI} % Logo placeholder
+  };
+  \node[anchor=north east, xshift=-12mm, yshift=-12mm] at (current page.north east) {
+    \begin{tabular}{r}
+      \textbf{Enterprise AI Hiring Intelligence} \\
+      \small Adaptive Interviews. Real Intelligence.
+    \end{tabular}
+  };
+\end{tikzpicture}
+
+\vspace*{10mm}
+\noindent\makebox[\linewidth]{\rule{\linewidth}{0.4pt}}
+\vspace{2mm}
+
+\begin{minipage}[t]{0.3\textwidth}
+  % Left Sidebar
+  \begin{tcolorbox}[colback=brandGreen, colframe=brandGreen, arc=4pt, boxrule=0pt, left=2mm, right=2mm, top=2mm, bottom=2mm, coltext=white]
+    \textbf{CANDIDATE PROFILE}
+  \end{tcolorbox}
+  
+  \vspace{2mm}
+  \begin{center}
+    % Image placeholder, fallback to initial circle
+    \begin{tikzpicture}
+      \fill[bgGray] (0,0) circle (1.5cm);
+      \node at (0,0) {\Large \textbf{ {{CANDIDATE_INITIALS}} }};
+    \end{tikzpicture}
+    
+    \vspace{2mm}
+    {\large \textbf{ {{CANDIDATE_NAME}} }} \\
+    {\small {{CANDIDATE_ROLE}} }
+  \end{center}
+  
+  \vspace{3mm}
+  \noindent \small \textbf{Email:} {{CANDIDATE_EMAIL}} \\
+  \textbf{Phone:} {{CANDIDATE_PHONE}} \\
+  \textbf{Loc:} {{CANDIDATE_LOCATION}} \\
+  
+  \vspace{3mm}
+  \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2mm, right=2mm, top=2mm, bottom=2mm]
+    \textbf{\small SUMMARY} \\
+    \scriptsize {{CANDIDATE_SUMMARY}}
+  \end{tcolorbox}
+  
+  \vspace{3mm}
+  \textbf{\small ROLE \& INTERVIEW DETAILS} \\
+  \scriptsize
+  \textbf{Role:} {{CANDIDATE_ROLE}} \\
+  \textbf{Type:} {{INTERVIEW_TYPE}} \\
+  \textbf{Mode:} {{INTERVIEW_MODE}} \\
+  \textbf{Date:} {{INTERVIEW_DATE}} \\
+  \textbf{Duration:} {{INTERVIEW_DURATION}} mins \\
+  \textbf{ID:} {{INTERVIEW_ID}} \\
+  
+  \vspace{3mm}
+  \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2mm, right=2mm, top=2mm, bottom=2mm]
+    \textbf{\small RANKING \& PERCENTILE} \\
+    \begin{center}
+      Global Rank \\
+      \Large\textbf{\#{{GLOBAL_RANK}}} \\
+      \vspace{1mm}
+      \small Top {{PERCENTILE}}\%
+    \end{center}
+  \end{tcolorbox}
+  
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.67\textwidth}
+  % Main Content
+  \begin{tcolorbox}[colback=brandGreen, colframe=brandGreen, arc=6pt, boxrule=0pt, left=5mm, right=5mm, top=3mm, bottom=3mm, coltext=white]
+    \textbf{AI OVERALL INTELLIGENCE SCORE}
+    
+    \vspace{3mm}
+    \begin{minipage}[c]{0.3\linewidth}
+      \begin{tikzpicture}
+        \draw[white, line width=4pt] (0,0) circle (1.5cm);
+        \draw[brandDark, line width=4pt, dash pattern=on {{OVERALL_SCORE_DASH}} off {{OVERALL_SCORE_GAP}}] (0,0) circle (1.5cm);
+        \node at (0,0) {\huge \textbf{ {{OVERALL_SCORE}} }};
+        \node at (0,-0.7) {\small /100};
+      \end{tikzpicture}
+    \end{minipage}
+    \begin{minipage}[c]{0.35\linewidth}
+      {\large \textbf{ {{OVERALL_LABEL}} }} \\
+      \vspace{1mm}
+      \scriptsize {{OVERALL_EXPLANATION}}
+    \end{minipage}
+    \begin{minipage}[c]{0.3\linewidth}
+      \scriptsize
+      \begin{tabular}{lr}
+        Coding: & {{EVAL_CODING}}/100 \\
+        Problem Solving: & {{EVAL_PS}}/100 \\
+        Sys Design: & {{EVAL_SD}}/100 \\
+        Comm: & {{EVAL_COMM}}/100 \\
+        Authenticity: & {{EVAL_AUTH}}/100
+      \end{tabular}
+    \end{minipage}
+  \end{tcolorbox}
+
+  \vspace{3mm}
+  \textbf{\small ANALYTICS}
+  
+  \begin{center}
+    {{ANALYTICS_TIKZ}}
+  \end{center}
+  
+  \vspace{3mm}
+  \textbf{\small TELEMETRY \& BEHAVIOR}
+  
+  \vspace{1mm}
+  \scriptsize
+  \begin{tabularx}{\linewidth}{X r}
+    Attention Stability & {{TEL_ATTENTION}}\% \\
+    Eye Contact & {{TEL_EYE}}\% \\
+    Speech Clarity & {{TEL_SPEECH}}\% \\
+    Typing Consistency & {{TEL_TYPING}}\% \\
+    Overall Integrity & {{TEL_INTEGRITY}}\%
+  \end{tabularx}
+  
+  \vspace{3mm}
+  \textbf{\small SUSPICIOUS VERDICT}
+  \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, top=1mm, bottom=1mm]
+    \textbf{{{TEL_VERDICT}}} \\
+    \scriptsize {{TEL_EXPLANATION}}
+  \end{tcolorbox}
+  
+  \vspace{3mm}
+  \begin{minipage}[t]{0.48\textwidth}
+    \textbf{\small STRENGTHS} \\
+    \scriptsize
+    \begin{itemize}[leftmargin=*, parsep=0pt, itemsep=1pt, topsep=1pt]
+      {{STRENGTHS_LIST}}
+    \end{itemize}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \textbf{\small AREAS OF IMPROVEMENT} \\
+    \scriptsize
+    \begin{itemize}[leftmargin=*, parsep=0pt, itemsep=1pt, topsep=1pt]
+      {{IMPROVEMENTS_LIST}}
+    \end{itemize}
+  \end{minipage}
+
+  \vspace{3mm}
+  \textbf{\small MULTI-AGENT CONSENSUS} \\
+  \vspace{1mm}
+  \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, top=1mm, bottom=1mm]
+    \scriptsize
+    \begin{tabularx}{\linewidth}{l X c}
+      \textbf{Agent} & \textbf{Verdict / Reasoning} & \textbf{Conf.} \\
+      \hline
+      \textbf{Technical} & {{AGENT_TECH_VERDICT}} & {{AGENT_TECH_CONF}}\% \\
+      \textbf{Behavioral} & {{AGENT_BEHAVIOR_VERDICT}} & {{AGENT_BEHAVIOR_CONF}}\% \\
+      \textbf{Authenticity} & {{AGENT_AUTH_VERDICT}} & {{AGENT_AUTH_CONF}}\% \\
+      \textbf{Telemetry} & {{AGENT_TELEMETRY_VERDICT}} & {{AGENT_TELEMETRY_CONF}}\% \\
+      \textbf{Recruiter} & {{AGENT_RECRUITER_VERDICT}} & {{AGENT_RECRUITER_CONF}}\% \\
+    \end{tabularx}
+  \end{tcolorbox}
+
+  \vspace{3mm}
+  \begin{tcolorbox}[colback=bgGray, colframe=bgGray, arc=4pt, boxrule=0pt, top=1mm, bottom=1mm]
+    \textbf{AI RECRUITER RECOMMENDATION} \\
+    \textbf{ {{REC_DECISION}} } \\
+    \scriptsize {{REC_EXPLANATION}}
+    
+    \vspace{1mm}
+    Fit for Role: \textbf{ {{REC_FIT}} } \hfill Hiring Priority: \textbf{ {{REC_PRIORITY}} / 5 }
+  \end{tcolorbox}
+
+\end{minipage}
+
+\vfill
+\noindent\makebox[\linewidth]{\rule{\linewidth}{0.4pt}}
+\vspace{1mm}
+\begin{minipage}[c]{0.7\linewidth}
+  \scriptsize
+  This report is AI-generated and based on comprehensive analysis of candidate performance. \\
+  Generated On: {{GENERATED_ON}} \hfill Report ID: {{REPORT_ID}}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.2\linewidth}
+  \raggedleft
+  \qrcode[height=1.5cm]{ {{VERIFICATION_URL}} }
+\end{minipage}
+
+\end{document}

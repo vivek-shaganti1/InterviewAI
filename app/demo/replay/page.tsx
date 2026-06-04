@@ -5,24 +5,32 @@ import { motion } from "framer-motion";
 import { Play, Pause, SkipBack, SkipForward, FastForward, Activity, ShieldAlert, Code, BrainCircuit, Mic } from "lucide-react";
 import { use } from "react";
 
-const MOCK_REPLAY_EVENTS = [
-    { time: 0, timestamp: "12:01", type: "system", msg: "Interview Initialized" },
-    { time: 120, timestamp: "12:03", type: "ai", msg: "Strong React Reasoning. Deep understanding demonstrated.", highlight: true },
-    { time: 240, timestamp: "12:05", type: "telemetry", msg: "Confidence Drop Detected. Voice tone analysis flagged hesitation.", alert: true },
-    { time: 300, timestamp: "12:06", type: "telemetry", msg: "Suspicious Eye Drift. Candidate repeatedly looking off-screen.", alert: true },
-    { time: 420, timestamp: "12:08", type: "ai", msg: "AI Verification Triggered. Transitioning to Behavioral state." },
-    { time: 540, timestamp: "12:10", type: "code", msg: "Excellent System Design Analysis. Handled edge cases perfectly.", highlight: true }
-];
+import { useEffect } from "react";
+// Replay events loaded based on state
 
 export default function ReplayEnginePage() {
     const sessionId = "DEMO_SESSION_99";
     const [playing, setPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0); // in seconds
     const maxTime = 600; // 10 minutes
+    const [isDemo, setIsDemo] = useState(true);
+
+    useEffect(() => {
+        setIsDemo(true);
+    }, []);
+
+    const replayEvents = isDemo ? [
+        { time: 0, timestamp: "12:01", type: "system", msg: "Interview Initialized" },
+        { time: 120, timestamp: "12:03", type: "ai", msg: "Strong React Reasoning. Deep understanding demonstrated.", highlight: true },
+        { time: 240, timestamp: "12:05", type: "telemetry", msg: "Confidence Drop Detected. Voice tone analysis flagged hesitation.", alert: true },
+        { time: 300, timestamp: "12:06", type: "telemetry", msg: "Suspicious Eye Drift. Candidate repeatedly looking off-screen.", alert: true },
+        { time: 420, timestamp: "12:08", type: "ai", msg: "AI Verification Triggered. Transitioning to Behavioral state." },
+        { time: 540, timestamp: "12:10", type: "code", msg: "Excellent System Design Analysis. Handled edge cases perfectly.", highlight: true }
+    ] : [];
 
     // Calculate which events should be visible based on scrub time
-    const visibleEvents = MOCK_REPLAY_EVENTS.filter(e => e.time <= currentTime);
-    const currentEvent = visibleEvents[visibleEvents.length - 1];
+    const visibleEvents = replayEvents.filter(e => e.time <= currentTime);
+    const currentEvent = visibleEvents.length > 0 ? visibleEvents[visibleEvents.length - 1] : null;
     
     // Deterministic pseudo-random jitter based on time
     const jitter = (t: number) => (Math.sin(t * 0.5) * 3) + (Math.cos(t * 1.2) * 2) + (Math.sin(t * 0.1) * 5);
@@ -105,7 +113,7 @@ export default function ReplayEnginePage() {
                                 </div>
                                 
                                 {/* Event Markers on Scrubber */}
-                                {MOCK_REPLAY_EVENTS.map((evt, i) => (
+                                {replayEvents.map((evt, i) => (
                                     <div 
                                         key={i} 
                                         className={`absolute top-3.5 w-3 h-3 rounded-full -ml-1.5 border-2 border-black z-10 pointer-events-none ${

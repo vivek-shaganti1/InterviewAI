@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { FileText, Download, Eye, ShieldAlert, Sparkles, AlertCircle } from "lucide-react";
 import Link from "next/link";
@@ -14,6 +14,14 @@ const MOCK_REPORTS = [
 
 export default function ReportsPage() {
   const [selectedReport, setSelectedReport] = useState<any>(null);
+  const [isDemo, setIsDemo] = useState(true);
+
+  useEffect(() => {
+    // In a real app, verify via session/auth context
+    setIsDemo(true);
+  }, []);
+
+  const reports = isDemo ? MOCK_REPORTS : [];
   return (
     <div className="space-y-8">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -59,7 +67,14 @@ export default function ReportsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {MOCK_REPORTS.map((report, idx) => (
+              {reports.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-brand-fg/30 font-bold">
+                    No reports generated yet.
+                  </td>
+                </tr>
+              )}
+              {reports.map((report, idx) => (
                 <motion.tr 
                   key={report.id}
                   initial={{ opacity: 0, y: 10 }}

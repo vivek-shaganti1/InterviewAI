@@ -1,5 +1,7 @@
 import { roomRepository } from "@/lib/db/repositories";
 import { RoomsClient } from "./RoomsClient";
+
+export const dynamic = 'force-dynamic';
 import { db } from "@/lib/db";
 import { organizations } from "@/lib/db/schema";
 

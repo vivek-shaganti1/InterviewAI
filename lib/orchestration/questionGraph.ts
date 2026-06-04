@@ -1,6 +1,5 @@
 import Groq from "groq-sdk";
 import { NextQuestionSchema, NextQuestion, InterviewSession, InterviewState } from "./types";
-import { determineNextState } from "./stateMachine";
 import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
 
 const groq = new Groq({
@@ -12,11 +11,7 @@ export async function generateNextQuestion(
     blueprint: InterviewBlueprint | null,
     roomConfig?: any
 ): Promise<NextQuestion> {
-    
-    const nextState = determineNextState(session);
-    
-    // Update session state for the prompt context
-    const simulatedSession = { ...session, state: nextState };
+    const currentState = session.state || InterviewState.INTRODUCTION;
 
     const persona = roomConfig?.interviewerPersona || 'neutral';
     const personaMap: Record<string, string> = {
@@ -27,8 +22,11 @@ export async function generateNextQuestion(
     const personaInstructions = personaMap[persona] || 'You are an AI Technical Interviewer acting as a Hiring Manager.';
 
     const SYSTEM_PROMPT = `${personaInstructions}
-You are conducting an interview based on the provided Interview Blueprint.
-Current Interview Phase: ${nextState}
+You are an expert technical interviewer conducting an interview based on the provided Interview Blueprint.
+Current Interview Phase: ${currentState}
+
+The interview MUST be dynamic. You must decide the NEXT PHASE of the interview based on the candidate's performance.
+Available Phases: INTRODUCTION, WARMUP, TECHNICAL, DEEP_DIVE, STRESS_TEST, BEHAVIORAL, CLOSING.
 
 Rules for Question Generation:
 1. INTRODUCTION: Ask a brief welcoming question.
@@ -48,7 +46,7 @@ If they have a specific 'next_best_strategy' defined in memory, YOU MUST FOLLOW 
 OUTPUT FORMAT:
 Return valid JSON exactly matching this schema:
 {
-  "current_state": "${nextState}",
+  "current_state": "THE_NEXT_PHASE_YOU_CHOSE",
   "question_text": "string",
   "expected_answer_keywords": ["string"],
   "complexity": number (1-10),
@@ -73,7 +71,7 @@ Based on the candidate memory (weak_domains, suspicious_domains, next_best_strat
                 { role: "system", content: SYSTEM_PROMPT },
                 { role: "user", content: userPrompt }
             ],
-            model: "llama3-70b-8192",
+            model: "llama-3.3-70b-versatile",
             temperature: 0.7, // slightly higher for variety in questions
             response_format: { type: "json_object" },
         });
@@ -81,21 +79,9 @@ Based on the candidate memory (weak_domains, suspicious_domains, next_best_strat
         const responseContent = chatCompletion.choices[0]?.message?.content || "{}";
         
         const parsedJson = JSON.parse(responseContent);
-        // Force the state to match the state machine's decision
-        parsedJson.current_state = nextState; 
         return NextQuestionSchema.parse(parsedJson);
     } catch (error) {
-        console.error("Failed to parse Next Question or Invalid API Key. Falling back to Mock Data:", error);
-        return {
-            current_state: nextState,
-            question_text: nextState === InterviewState.INTRODUCTION 
-                ? "Welcome! Could you briefly walk me through your background and your most recent project?" 
-                : nextState === InterviewState.TECHNICAL
-                ? "How do you handle state management and performance optimization in large-scale React applications?"
-                : "Can you design a scalable microservices architecture for a real-time chat application?",
-            expected_answer_keywords: ["React", "State Management", "Microservices", "Scalability"],
-            complexity: 6,
-            is_follow_up: false
-        };
+        console.error("Failed to parse Next Question or Invalid API Key. Error:", error);
+        throw new Error("Failed to generate real AI question.");
     }
 }

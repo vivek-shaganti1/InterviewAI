@@ -15,14 +15,20 @@ export interface RoomConfig {
   technicalFocus: number;       // 0-100 (0=behavioral, 100=technical)
   questionCount: number;        // 3-15
   interviewDuration: number;    // minutes (15-90)
-  codingRoundsEnabled: boolean;
-  codingRounds: number;         // 0-3
+  
+  // Advanced Coding Round Config
+  enableCodingRound: boolean;
+  numberOfCodingQuestions: number; // 1-5
+  codingDifficulty: 'Easy' | 'Medium' | 'Hard' | 'Mixed';
+  codingTimeLimit: number; // 15, 30, 45, 60 mins
+  codingCategories: string[]; // e.g., 'Arrays', 'System Design'
 
   // Telemetry & Security
   telemetryStrictness: 'low' | 'medium' | 'high' | 'paranoid';
   antiCheatingLevel: 'relaxed' | 'standard' | 'strict' | 'maximum';
   webcamRequired: boolean;
   voiceModeEnabled: boolean;
+  screenShareRequired: boolean;
 
   // Interview Style
   stressTestIntensity: number;      // 0-100
@@ -50,12 +56,16 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   technicalFocus: 60,
   questionCount: 5,
   interviewDuration: 45,
-  codingRoundsEnabled: true,
-  codingRounds: 1,
+  enableCodingRound: true,
+  numberOfCodingQuestions: 1,
+  codingDifficulty: 'Mixed',
+  codingTimeLimit: 30,
+  codingCategories: ['Arrays', 'Strings', 'HashMap'],
   telemetryStrictness: 'medium',
   antiCheatingLevel: 'standard',
   webcamRequired: true,
   voiceModeEnabled: true,
+  screenShareRequired: true,
   stressTestIntensity: 30,
   followUpAggressiveness: 50,
   authenticSensitivity: 70,
@@ -87,8 +97,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     config: {
       technicalFocus: 70,
       questionCount: 6,
-      codingRoundsEnabled: true,
-      codingRounds: 2,
+      enableCodingRound: true,
+      numberOfCodingQuestions: 2,
+      codingDifficulty: 'Medium',
+      codingTimeLimit: 45,
+      codingCategories: ['React', 'JavaScript', 'DOM'],
       behavioralIntensity: 'medium',
       stressTestIntensity: 40,
       roleTitle: 'Frontend Engineer',
@@ -102,8 +115,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     config: {
       technicalFocus: 85,
       questionCount: 5,
-      codingRoundsEnabled: true,
-      codingRounds: 1,
+      enableCodingRound: true,
+      numberOfCodingQuestions: 3,
+      codingDifficulty: 'Hard',
+      codingTimeLimit: 60,
+      codingCategories: ['System Design', 'Backend', 'Database Design'],
       behavioralIntensity: 'medium',
       stressTestIntensity: 50,
       followUpAggressiveness: 70,
@@ -118,8 +134,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     config: {
       technicalFocus: 90,
       questionCount: 5,
-      codingRoundsEnabled: true,
-      codingRounds: 1,
+      enableCodingRound: true,
+      numberOfCodingQuestions: 2,
+      codingDifficulty: 'Hard',
+      codingTimeLimit: 60,
+      codingCategories: ['Python', 'DSA', 'Math'],
       behavioralIntensity: 'light',
       stressTestIntensity: 35,
       authenticSensitivity: 85,
@@ -134,8 +153,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     config: {
       technicalFocus: 15,
       questionCount: 8,
-      codingRoundsEnabled: false,
-      codingRounds: 0,
+      enableCodingRound: false,
+      numberOfCodingQuestions: 0,
+      codingDifficulty: 'Easy',
+      codingTimeLimit: 15,
+      codingCategories: [],
       behavioralIntensity: 'deep',
       stressTestIntensity: 60,
       followUpAggressiveness: 80,
@@ -150,8 +172,11 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
     config: {
       technicalFocus: 65,
       questionCount: 7,
-      codingRoundsEnabled: true,
-      codingRounds: 2,
+      enableCodingRound: true,
+      numberOfCodingQuestions: 2,
+      codingDifficulty: 'Mixed',
+      codingTimeLimit: 45,
+      codingCategories: ['Arrays', 'System Design'],
       behavioralIntensity: 'medium',
       stressTestIntensity: 45,
       roleTitle: 'Full Stack Engineer',
