@@ -52,7 +52,7 @@ export function Logo({ size = 32, variant = "symbol", className = "" }: LogoProp
           strokeWidth="1" 
         />
 
-        <g filter="url(#neonStaticGlow)">
+        <g>
           {/* Static Left Bar of futuristic V */}
           <line
             x1="25"
@@ -124,7 +124,7 @@ export function Logo({ size = 32, variant = "symbol", className = "" }: LogoProp
       )}
 
       {variant === "user" && (
-        <span className="font-mono text-xs font-bold tracking-wider text-brand-fg/70 select-none">
+        <span className="font-mono text-xs font-bold tracking-wider text-brand-fg/70 dark:text-white/70 select-none">
           vivek<span className="text-accent-green">@interview</span>
         </span>
       )}
