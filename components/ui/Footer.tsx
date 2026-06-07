@@ -12,12 +12,7 @@ export default function Footer() {
           {/* Logo & Description */}
           <div className="md:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="h-9 w-9">
-                <Logo />
-              </div>
-              <span className="text-lg font-black tracking-tight text-brand-fg">
-                InterviewAI
-              </span>
+              <Logo variant="lockup" size={36} />
             </div>
             <p className="text-sm text-brand-fg/60 max-w-xs font-medium leading-relaxed">
               Deploy a distributed Multi-Agent hiring panel that conducts adaptive technical interviews, catches cheating, and generates executive recruiter reports in real-time.

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Users, LayoutDashboard, Activity, Settings, LogOut } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     return (
         <div className="flex min-h-screen bg-brand-bg text-brand-fg selection:bg-accent-green/30">
             {/* Sidebar Navigation */}
             <aside className="w-64 border-r border-brand-fg/5 dark:border-white/5 bg-brand-bg/40 backdrop-blur-3xl flex flex-col">
-                <div className="p-6">
+                <div className="p-6 flex items-center gap-2">
+                    <Logo size={24} />
                     <h1 className="text-xl font-bold tracking-tighter bg-gradient-to-r from-white to-white/50 bg-clip-text text-transparent">
                         Recruiter<span className="text-accent-green">OS</span>
                     </h1>

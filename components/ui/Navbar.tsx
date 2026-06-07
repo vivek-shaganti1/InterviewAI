@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
+import { Logo } from "./Logo";
 
 const NAV_ITEMS = [
   { name: "Home", href: "/" },
@@ -30,17 +31,8 @@ export default function Navbar() {
       <div className="glass-panel w-full rounded-full py-2.5 pl-6 pr-3 flex items-center justify-between border-brand-fg/5 dark:border-white/5 shadow-[0_15px_40px_-15px_rgba(0,0,0,0.1)] dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.4)] backdrop-blur-md">
         
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 group">
-          <span className="relative flex h-3 w-3">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-accent-green"></span>
-          </span>
-          <h1 className="text-xl font-bold tracking-tight text-brand-fg transition duration-300 group-hover:text-glow-green">
-            Interview
-            <span className="bg-gradient-to-r from-accent-green to-accent-emerald bg-clip-text text-transparent font-black">
-              AI
-            </span>
-          </h1>
+        <Link href="/" className="flex items-center gap-2 group transition-transform hover:scale-105">
+          <Logo variant="lockup" size={32} />
         </Link>
 
         {/* Desktop Navigation Items */}

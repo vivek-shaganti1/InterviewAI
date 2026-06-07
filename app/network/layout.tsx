@@ -11,6 +11,7 @@ import {
   Flame,
   ChevronLeft,
 } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/network/dashboard", icon: LayoutDashboard },
@@ -42,7 +43,7 @@ export default function NetworkLayout({
 
             {/* Brand */}
             <div className="flex items-center gap-2">
-              <Flame size={20} className="text-accent-green" />
+              <Logo size={24} />
               <span className="text-sm font-black tracking-wider uppercase text-brand-fg">
                 Interview Network
               </span>

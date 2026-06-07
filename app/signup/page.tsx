@@ -6,6 +6,7 @@ import { ArrowRight, Lock, Mail, BrainCircuit, User, Building, CheckCircle2 } fr
 import { useRouter } from "next/navigation";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import Link from "next/link";
+import { Logo } from "@/components/ui/Logo";
 import { createClient } from '@/utils/supabase/client';
 
 export default function SignupPage() {
@@ -72,14 +73,8 @@ export default function SignupPage() {
       {/* Decorative Glow */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] bg-accent-green/20 blur-[120px] rounded-full pointer-events-none -z-10" />
 
-      <Link href="/" className="absolute top-8 left-8 flex items-center gap-2 group z-20">
-        <span className="relative flex h-3 w-3">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-3 w-3 bg-accent-green"></span>
-        </span>
-        <h1 className="text-lg font-bold tracking-tight text-brand-fg transition duration-300 group-hover:text-glow-green">
-          Interview<span className="bg-gradient-to-r from-accent-green to-accent-emerald bg-clip-text text-transparent font-black">AI</span>
-        </h1>
+      <Link href="/" className="absolute top-8 left-8 flex items-center gap-2 group z-20 transition-transform hover:scale-105">
+        <Logo variant="lockup" size={28} />
       </Link>
 
       <motion.div
