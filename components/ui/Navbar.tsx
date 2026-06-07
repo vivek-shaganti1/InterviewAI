@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Logo } from "./Logo";
+import ThemeToggle from "./ThemeToggle";
 
 const NAV_ITEMS = [
   { name: "Home", href: "/" },
@@ -80,8 +81,8 @@ export default function Navbar() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
-          
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
           <motion.button 
             onClick={() => router.push("/onboarding")}
             whileHover={{ scale: 1.03 }}

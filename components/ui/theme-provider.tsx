@@ -12,8 +12,7 @@ export function ThemeProvider({
         <NextThemesProvider
             attribute="class"
             defaultTheme="dark"
-            forcedTheme="dark"
-            enableSystem={false}
+            enableSystem={true}
         >
             {children}
         </NextThemesProvider>

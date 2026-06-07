@@ -23,7 +23,8 @@ export default function ThemeToggle() {
             onClick={() =>
                 setTheme(theme === "dark" ? "light" : "dark")
             }
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-white/[0.05] backdrop-blur-xl transition hover:scale-105"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-brand-fg/10 bg-brand-fg/[0.03] hover:bg-brand-fg/[0.08] backdrop-blur-md transition-all duration-300 hover:scale-105 hover:shadow-[0_0_15px_rgba(0,255,135,0.2)] text-brand-fg/70 hover:text-brand-fg"
+            aria-label="Toggle theme"
         >
 
             {theme === "dark" ? (
