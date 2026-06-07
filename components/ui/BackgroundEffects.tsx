@@ -35,32 +35,32 @@ export default function BackgroundEffects() {
         className="absolute inset-0 pointer-events-none overflow-hidden"
       >
         <motion.div
-          className="absolute h-2 w-2 rounded-full bg-accent-green blur-[1px] opacity-[0.03] shadow-[0_0_8px_#00ff88]"
+          className="absolute h-2 w-2 rounded-full bg-accent-green blur-[1px] opacity-10 shadow-[0_0_8px_#00ff88]"
           style={{ top: "22%", left: "32%" }}
           animate={{
-            y: [0, -45, 0],
-            x: [0, -10, 0],
-            opacity: [0.02, 0.04, 0.02]
+            y: [0, -35, 0],
+            x: [0, 15, 0],
+            opacity: [0.08, 0.18, 0.08]
           }}
-          transition={{ duration: 15, repeat: Infinity, ease: "easeInOut" }}
+          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute h-4 w-4 rounded-full bg-accent-emerald blur-[2px] opacity-[0.02] shadow-[0_0_10px_#10b981]"
-          style={{ bottom: "25%", right: "32%" }}
+          className="absolute h-3 w-3 rounded-full bg-accent-emerald blur-[1.5px] opacity-10 shadow-[0_0_8px_#10b981]"
+          style={{ top: "35%", right: "28%" }}
           animate={{
-            y: [0, 50, 0],
-            x: [0, 25, 0],
-            opacity: [0.01, 0.03, 0.01]
+            y: [0, 40, 0],
+            x: [0, -20, 0],
+            opacity: [0.06, 0.15, 0.06]
           }}
-          transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
+          transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
         />
         <motion.div
-          className="absolute h-2.5 w-2.5 rounded-full bg-accent-green blur-[1px] opacity-[0.04] shadow-[0_0_8px_#00ff88]"
+          className="absolute h-2.5 w-2.5 rounded-full bg-accent-green blur-[1px] opacity-10 shadow-[0_0_8px_#00ff88]"
           style={{ bottom: "35%", left: "26%" }}
           animate={{
             y: [0, -45, 0],
             x: [0, -15, 0],
-            opacity: [0.04, 0.08, 0.04]
+            opacity: [0.08, 0.16, 0.08]
           }}
           transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
         />
