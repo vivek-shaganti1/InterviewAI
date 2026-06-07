@@ -83,7 +83,7 @@ export default function Hero() {
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="relative z-[100] flex flex-col items-center px-6 pt-16 md:pt-24 text-center max-w-5xl mx-auto overflow-visible"
+      className="relative z-[100] flex flex-col items-center px-6 pt-16 md:pt-4 text-center max-w-5xl mx-auto overflow-visible -mt-20"
     >
       {/* Floating Animated Badge */}
       <motion.div
@@ -108,12 +108,12 @@ export default function Hero() {
       {/* Main Heading with Premium Typography (Pairing Bold Sans & Editorial Serif Italic) */}
       <motion.h1
         variants={itemVariants}
-        className="max-w-5xl text-5xl font-black leading-[1.12] tracking-[-0.03em] text-brand-fg md:text-7xl lg:text-8xl"
+        className="max-w-5xl text-5xl font-black leading-[1.12] tracking-[-0.03em] text-brand-fg dark:text-white md:text-7xl lg:text-8xl"
       >
         Hire with
         <span className="block mt-3 font-extrabold tracking-tight">
           Unfair{" "}
-          <span className="font-serif italic font-normal tracking-wide bg-gradient-to-r from-accent-green via-emerald-400 to-accent-emerald bg-clip-text text-transparent drop-shadow-[0_2px_15px_rgba(0,255,135,0.2)]">
+          <span className="font-serif italic font-normal tracking-wide bg-gradient-to-r from-zinc-300 via-white to-zinc-400 dark:from-zinc-100 dark:via-white dark:to-zinc-300 bg-clip-text text-transparent drop-shadow-sm">
             Intelligence
           </span>
         </span>
@@ -122,7 +122,7 @@ export default function Hero() {
       {/* Subheading / Subtitle */}
       <motion.p
         variants={itemVariants}
-        className="mt-8 max-w-2xl text-base md:text-lg leading-relaxed text-brand-fg/60 font-medium"
+        className="mt-8 max-w-2xl text-base md:text-lg leading-relaxed text-brand-fg/65 dark:text-white/65 font-medium"
       >
         Deploy a distributed Multi-Agent hiring panel that conducts adaptive technical interviews, catches cheating, and generates executive recruiter reports in real-time.
       </motion.p>
@@ -144,9 +144,9 @@ export default function Hero() {
               <button 
                   type="submit"
                   disabled={loading}
-                  className="absolute right-2 top-2 bottom-2 bg-brand-fg text-brand-bg font-bold px-6 rounded-full hover:opacity-90 transition text-sm flex items-center justify-center min-w-[110px]"
+                  className="absolute right-2 top-2 bottom-2 bg-brand-fg dark:bg-white text-brand-bg dark:text-black font-semibold px-6 rounded-full hover:opacity-90 dark:shadow-[0_0_20px_rgba(255,255,255,0.15)] transition-all text-sm flex items-center justify-center min-w-[110px]"
               >
-                  {loading ? <Loader2 size={16} className="animate-spin text-brand-bg" /> : "Join Waitlist"}
+                  {loading ? <Loader2 size={16} className="animate-spin text-brand-bg dark:text-black" /> : "Join Waitlist"}
               </button>
           </div>
           {waitlistCount !== null && (
@@ -164,25 +164,20 @@ export default function Hero() {
 
         <Link href="/demo" className="w-full">
           <motion.button
-            whileHover={{ scale: 1.04 }}
+            whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
-            className="group relative flex w-full justify-center items-center gap-3 rounded-full bg-brand-fg text-brand-bg px-8 py-4 text-base font-semibold shadow-[0_15px_30px_-10px_rgba(9,14,24,0.3)] dark:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.6)] cursor-pointer hover:shadow-[0_0_30px_rgba(0,255,135,0.35)] transition-all duration-300"
+            className="group relative flex w-full justify-center items-center gap-3 rounded-full bg-brand-fg dark:bg-white text-brand-bg dark:text-black px-8 py-4 text-base font-semibold shadow-[0_4px_14px_0_rgba(0,0,0,0.1)] dark:shadow-[0_4px_14px_0_rgba(255,255,255,0.1)] transition-all duration-300 hover:shadow-[0_6px_20px_rgba(0,0,0,0.15)] dark:hover:shadow-[0_6px_20px_rgba(255,255,255,0.2)]"
           >
-            {/* Animated Glow Backdrop */}
-            <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-all duration-500 rounded-full animate-glow-border -z-10" />
-            
-            <span className="group-hover:text-white transition-colors duration-300">
-              Launch Interactive Demo
-            </span>
-            <ArrowRight className="h-5 w-5 group-hover:translate-x-1 group-hover:text-white transition-all duration-300" />
+            <span>Launch Interactive Demo</span>
+            <ArrowRight className="h-5 w-5 group-hover:translate-x-1 transition-all duration-300" />
           </motion.button>
         </Link>
         {/* Secondary CTA: Enterprise Waitlist/Demo */}
         <motion.button
           onClick={() => router.push("/enterprise/dashboard")}
-          whileHover={{ scale: 1.04 }}
+          whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
-          className="group flex items-center gap-2 rounded-full border border-brand-fg/10 dark:border-white/10 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-8 py-4 text-base font-semibold text-brand-fg hover:border-brand-fg/20 hover:bg-brand-fg/5 transition-all duration-300"
+          className="group flex items-center gap-2 rounded-full border border-brand-fg/10 dark:border-white/10 bg-brand-fg/[0.03] dark:bg-[rgba(8,8,8,0.65)] px-8 py-4 text-base font-semibold text-brand-fg dark:text-white backdrop-blur-md hover:bg-brand-fg/5 dark:hover:bg-[rgba(20,20,20,0.8)] transition-all duration-300"
         >
           Recruiter Dashboard
         </motion.button>

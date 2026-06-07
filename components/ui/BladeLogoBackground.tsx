@@ -116,9 +116,9 @@ export default function BladeLogoBackground() {
 
           {/* Layer 3: Subtle Glow Layer */}
           <motion.div
-            className="absolute inset-0 w-full h-full blur-[100px]"
+            className="absolute inset-0 w-full h-full blur-[80px]"
             style={{ 
-              opacity: isLight ? 1 : 0.15,
+              opacity: isLight ? 0.04 : 0.08,
               color: isLight ? 'rgba(0,0,0,0.04)' : '#00FF88'
             }}
             animate={{ filter: ["brightness(1)", "brightness(1.1)", "brightness(1)"] }}
@@ -130,7 +130,7 @@ export default function BladeLogoBackground() {
           {/* Layer 2: Main Blade Logo (Metallic Glass) */}
           <LogoSVG 
             className="absolute inset-0 w-full h-full drop-shadow-2xl" 
-            style={{ opacity: isLight ? 0.04 : 0.08 }}
+            style={{ opacity: isLight ? 0.02 : 0.05 }}
             fill={isLight ? "rgba(0,0,0,0.08)" : "url(#bladeGradient)"}
             stroke={isLight ? "rgba(0,0,0,0.1)" : "rgba(0, 255, 136, 0.2)"}
             strokeWidth="1.5"
