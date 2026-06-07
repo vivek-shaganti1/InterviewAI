@@ -12,9 +12,12 @@ import {
     hiringDecisions
 } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
+import { seedDemoSessionIfEmpty } from "./seed-demo";
 
 export async function getReplaySessionAction(customSessionId?: string) {
     try {
+        await seedDemoSessionIfEmpty();
+        
         const dbClient = db!;
 
         // 1. Find the session
