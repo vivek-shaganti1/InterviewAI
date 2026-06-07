@@ -28,7 +28,7 @@ export default function AgentNetwork() {
   const [activeNode, setActiveNode] = useState<Agent | null>(coreEngine);
 
   return (
-    <div className="relative w-full h-[600px] bg-black/40 rounded-3xl border border-white/10 overflow-hidden flex items-center justify-center">
+    <div className="relative w-full h-[600px] dark:bg-black/40 bg-black/5 rounded-3xl border dark:border-white/10 border-black/10 overflow-hidden flex items-center justify-center">
       {/* Background Grid */}
       <div className="absolute inset-0 bg-[url('https://transparenttextures.com/patterns/cubes.png')] opacity-[0.03] pointer-events-none" />
       
@@ -75,13 +75,13 @@ export default function AgentNetwork() {
             style={{ left: `${agent.x}%`, top: `${agent.y}%`, x: "-50%", y: "-50%" }}
             onClick={() => setActiveNode(agent)}
           >
-            <div className={`relative flex items-center justify-center rounded-full ${isCore ? 'w-24 h-24' : 'w-16 h-16'} bg-black border ${isActive ? 'border-white' : 'border-white/20'}`}>
+            <div className={`relative flex items-center justify-center rounded-full ${isCore ? 'w-24 h-24' : 'w-16 h-16'} dark:bg-black bg-white border ${isActive ? 'dark:border-white border-black' : 'dark:border-white/20 border-black/20'}`}>
               <div className="absolute inset-0 rounded-full blur-md opacity-50" style={{ backgroundColor: agent.color }} />
-              <div className="relative z-10 text-white" style={{ color: agent.color }}>
+              <div className="relative z-10 dark:text-white text-black" style={{ color: agent.color }}>
                 {agent.icon}
               </div>
             </div>
-            <span className={`mt-3 text-xs md:text-sm font-mono tracking-widest uppercase px-2 py-1 rounded bg-black/60 border ${isActive ? 'text-white border-white/40' : 'text-brand-fg/50 border-white/5'}`}>
+            <span className={`mt-3 text-xs md:text-sm font-mono tracking-widest uppercase px-2 py-1 rounded dark:bg-black/60 bg-black/5 border ${isActive ? 'dark:text-white text-black dark:border-white/40 border-black/40' : 'text-brand-fg/50 dark:border-white/5 border-black/5'}`}>
               {agent.title}
             </span>
           </motion.div>
@@ -96,13 +96,13 @@ export default function AgentNetwork() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="absolute bottom-6 left-6 md:left-auto md:right-6 md:bottom-6 w-[calc(100%-3rem)] md:w-80 bg-black/80 backdrop-blur-xl border border-white/10 p-6 rounded-2xl z-20"
+            className="absolute bottom-6 left-6 md:left-auto md:right-6 md:bottom-6 w-[calc(100%-3rem)] md:w-80 bg-black/80 backdrop-blur-xl border dark:border-white/10 border-black/10 p-6 rounded-2xl z-20"
           >
             <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 rounded-lg bg-white/5 border border-white/10" style={{ color: activeNode.color }}>
+              <div className="p-2 rounded-lg dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10" style={{ color: activeNode.color }}>
                 {activeNode.icon}
               </div>
-              <h3 className="text-lg font-bold text-white">{activeNode.title}</h3>
+              <h3 className="text-lg font-bold dark:text-white text-black">{activeNode.title}</h3>
             </div>
             <ul className="space-y-3">
               {activeNode.details.map((detail, idx) => (

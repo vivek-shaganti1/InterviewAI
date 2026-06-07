@@ -35,29 +35,29 @@ export default function RecruiterDashboardMock() {
   };
 
   return (
-    <div className="w-full bg-[#0a0a0c] border border-white/10 rounded-[2rem] overflow-hidden shadow-2xl flex flex-col font-sans">
+    <div className="w-full bg-[#0a0a0c] border dark:border-white/10 border-black/10 rounded-[2rem] overflow-hidden shadow-2xl flex flex-col font-sans">
       {/* Top Nav Mock */}
-      <div className="h-14 border-b border-white/5 flex items-center justify-between px-6 bg-white/[0.02]">
+      <div className="h-14 border-b dark:border-white/5 border-black/5 flex items-center justify-between px-6 bg-white/[0.02]">
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded-full bg-red-500" />
           <div className="w-3 h-3 rounded-full bg-amber-500" />
           <div className="w-3 h-3 rounded-full bg-green-500" />
         </div>
         <div className="text-[10px] uppercase tracking-widest text-brand-fg/40 font-mono">Recruiter OS Preview</div>
-        <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20" />
+        <div className="w-8 h-8 rounded-full dark:bg-white/10 bg-black/10 border dark:border-white/20 border-black/20" />
       </div>
 
       <div className="flex-1 p-8 grid grid-cols-1 lg:grid-cols-4 gap-6">
         
         {/* Sidebar Metrics */}
         <div className="lg:col-span-1 space-y-4">
-          <div className="bg-white/5 border border-white/5 rounded-2xl p-5">
+          <div className="dark:bg-white/5 bg-black/5 border dark:border-white/5 border-black/5 rounded-2xl p-5">
             <div className="flex items-center gap-3 text-brand-fg/60 mb-2"><ActivityIcon /> <span className="text-xs uppercase tracking-widest font-mono">Active</span></div>
-            <div className="text-3xl font-black text-white">12</div>
+            <div className="text-3xl font-black dark:text-white text-black">12</div>
           </div>
-          <div className="bg-white/5 border border-white/5 rounded-2xl p-5">
+          <div className="dark:bg-white/5 bg-black/5 border dark:border-white/5 border-black/5 rounded-2xl p-5">
             <div className="flex items-center gap-3 text-brand-fg/60 mb-2"><Users size={16} /> <span className="text-xs uppercase tracking-widest font-mono">Total</span></div>
-            <div className="text-3xl font-black text-white">124</div>
+            <div className="text-3xl font-black dark:text-white text-black">124</div>
           </div>
           <div className="bg-[#00ff87]/5 border border-[#00ff87]/10 rounded-2xl p-5">
             <div className="flex items-center gap-3 text-[#00ff87] mb-2"><UserCheck size={16} /> <span className="text-xs uppercase tracking-widest font-mono">Shortlisted</span></div>
@@ -84,8 +84,8 @@ export default function RecruiterDashboardMock() {
           </div>
 
           {/* Live Candidate Table */}
-          <div className="bg-white/5 border border-white/5 rounded-2xl overflow-hidden flex-1">
-            <div className="grid grid-cols-12 gap-4 px-6 py-4 border-b border-white/5 bg-black/40 text-[10px] uppercase tracking-widest text-brand-fg/50 font-mono">
+          <div className="dark:bg-white/5 bg-black/5 border dark:border-white/5 border-black/5 rounded-2xl overflow-hidden flex-1">
+            <div className="grid grid-cols-12 gap-4 px-6 py-4 border-b dark:border-white/5 border-black/5 dark:bg-black/40 bg-black/5 text-[10px] uppercase tracking-widest text-brand-fg/50 font-mono">
               <div className="col-span-5">Candidate</div>
               <div className="col-span-3 text-center">AI Score</div>
               <div className="col-span-4 text-right">Recommendation</div>
@@ -100,11 +100,11 @@ export default function RecruiterDashboardMock() {
                     className="grid grid-cols-12 gap-4 px-6 py-4 items-center hover:bg-white/[0.02] transition-colors cursor-pointer"
                   >
                     <div className="col-span-5 flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-gray-700 to-gray-500 flex items-center justify-center text-[10px] font-bold text-white shadow-inner">
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-gray-700 to-gray-500 flex items-center justify-center text-[10px] font-bold dark:text-white text-black shadow-inner">
                         {cand.avatar}
                       </div>
                       <div>
-                        <div className="text-sm font-bold text-white">{cand.name}</div>
+                        <div className="text-sm font-bold dark:text-white text-black">{cand.name}</div>
                         <div className="text-[10px] text-brand-fg/50 uppercase tracking-widest mt-0.5">{cand.role}</div>
                       </div>
                     </div>

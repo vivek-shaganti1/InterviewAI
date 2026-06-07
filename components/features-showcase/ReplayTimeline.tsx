@@ -49,14 +49,14 @@ export default function ReplayTimeline() {
   };
 
   return (
-    <div className="w-full bg-black/40 backdrop-blur-md rounded-3xl border border-white/10 p-8">
+    <div className="w-full dark:bg-black/40 bg-black/5 backdrop-blur-md rounded-3xl border dark:border-white/10 border-black/10 p-8">
       <div className="flex justify-between items-center mb-12">
         <div className="flex items-center gap-4">
-          <button className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors">
-            <Play size={16} className="text-white ml-1" />
+          <button className="w-10 h-10 rounded-full dark:bg-white/10 bg-black/10 flex items-center justify-center hover:bg-white/20 transition-colors">
+            <Play size={16} className="dark:text-white text-black ml-1" />
           </button>
           <div>
-            <h4 className="text-sm font-bold text-white uppercase tracking-widest font-mono">Replay Engine</h4>
+            <h4 className="text-sm font-bold dark:text-white text-black uppercase tracking-widest font-mono">Replay Engine</h4>
             <div className="text-xs text-brand-fg/50 font-mono mt-0.5">Scrub timeline to inspect AI reasoning</div>
           </div>
         </div>
@@ -65,7 +65,7 @@ export default function ReplayTimeline() {
       {/* Scrubber Area */}
       <div className="relative pt-6 pb-12">
         {/* Track */}
-        <div className="absolute left-0 right-0 h-1.5 bg-white/10 rounded-full" />
+        <div className="absolute left-0 right-0 h-1.5 dark:bg-white/10 bg-black/10 rounded-full" />
         <div className="absolute left-0 w-3/4 h-1.5 bg-gradient-to-r from-accent-green/20 to-accent-green rounded-full" />
 
         {/* Events */}
@@ -90,7 +90,7 @@ export default function ReplayTimeline() {
               />
               
               {/* Time Label (below track) */}
-              <div className="absolute top-6 left-1/2 -translate-x-1/2 text-[10px] font-mono text-brand-fg/40 group-hover:text-white transition-colors">
+              <div className="absolute top-6 left-1/2 -translate-x-1/2 text-[10px] font-mono text-brand-fg/40 group-hover:dark:text-white text-black transition-colors">
                 {evt.time}
               </div>
             </div>
@@ -104,18 +104,18 @@ export default function ReplayTimeline() {
               initial={{ opacity: 0, y: 10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 5, scale: 0.95 }}
-              className="absolute top-[-140px] w-64 bg-[#111] border border-white/10 rounded-2xl p-4 shadow-2xl z-50 pointer-events-none"
+              className="absolute top-[-140px] w-64 bg-[#111] border dark:border-white/10 border-black/10 rounded-2xl p-4 shadow-2xl z-50 pointer-events-none"
               style={{ 
                 left: `${(hoveredEvent.seconds / totalSeconds) * 100}%`,
                 x: "-50%" // Center it over the marker
               }}
             >
               {/* Little triangle pointing down */}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#111] border-b border-r border-white/10 transform rotate-45" />
+              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#111] border-b border-r dark:border-white/10 border-black/10 transform rotate-45" />
               
-              <div className="flex items-center gap-2 mb-3 border-b border-white/5 pb-3">
+              <div className="flex items-center gap-2 mb-3 border-b dark:border-white/5 border-black/5 pb-3">
                 {getTypeIcon(hoveredEvent.type)}
-                <span className="text-xs font-bold text-white uppercase tracking-wide">{hoveredEvent.label}</span>
+                <span className="text-xs font-bold dark:text-white text-black uppercase tracking-wide">{hoveredEvent.label}</span>
               </div>
               
               <div className="space-y-2 text-[11px] leading-relaxed">
@@ -130,7 +130,7 @@ export default function ReplayTimeline() {
                   </div>
                   <div className="text-right">
                     <span className="text-brand-fg/40 uppercase tracking-wider font-mono text-[9px] block mb-0.5">Status</span>
-                    <span className="text-white font-mono">{hoveredEvent.metric}</span>
+                    <span className="dark:text-white text-black font-mono">{hoveredEvent.metric}</span>
                   </div>
                 </div>
               </div>

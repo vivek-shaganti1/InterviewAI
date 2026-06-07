@@ -79,10 +79,10 @@ export default function LiveTelemetryDemo() {
       <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#00ff87] to-transparent opacity-50" />
       
       <div className="relative z-10">
-        <div className="flex items-center justify-between mb-8 pb-4 border-b border-white/10">
+        <div className="flex items-center justify-between mb-8 pb-4 border-b dark:border-white/10 border-black/10">
           <div className="flex items-center gap-3">
             <Activity className="text-[#00ff87] animate-pulse" size={20} />
-            <h3 className="text-sm font-mono uppercase tracking-[0.2em] text-white">Live Telemetry Feed</h3>
+            <h3 className="text-sm font-mono uppercase tracking-[0.2em] dark:text-white text-black">Live Telemetry Feed</h3>
           </div>
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
@@ -103,13 +103,13 @@ export default function LiveTelemetryDemo() {
             {renderProgressBar("Speech Clarity", metrics.speechClarity, "text-[#10b981]")}
             
             <div className="grid grid-cols-2 gap-4 mt-6">
-              <div className="bg-white/5 border border-white/10 p-4 rounded-xl">
+              <div className="dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 p-4 rounded-xl">
                 <div className="text-[10px] font-mono uppercase tracking-widest text-brand-fg/50 mb-1">Tab Switches</div>
-                <div className="text-2xl font-mono text-white">{metrics.tabSwitches}</div>
+                <div className="text-2xl font-mono dark:text-white text-black">{metrics.tabSwitches}</div>
               </div>
-              <div className="bg-white/5 border border-white/10 p-4 rounded-xl">
+              <div className="dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 p-4 rounded-xl">
                 <div className="text-[10px] font-mono uppercase tracking-widest text-brand-fg/50 mb-1">Micro Expression</div>
-                <div className={`text-sm font-mono mt-2 uppercase ${metrics.microExpression === 'Normal' ? 'text-white' : 'text-amber-400'}`}>
+                <div className={`text-sm font-mono mt-2 uppercase ${metrics.microExpression === 'Normal' ? 'dark:text-white text-black' : 'text-amber-400'}`}>
                   {metrics.microExpression}
                 </div>
               </div>

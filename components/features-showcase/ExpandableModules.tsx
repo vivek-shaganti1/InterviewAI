@@ -128,7 +128,7 @@ function ModuleCard({ item, onClick }: { item: ModuleData; onClick: () => void }
       onClick={onClick}
       onMouseMove={handleMouseMove}
       whileHover={{ scale: 1.02 }}
-      className="relative group cursor-pointer h-full glass-panel p-6 rounded-3xl border border-white/5 overflow-hidden transition-all duration-300"
+      className="relative group cursor-pointer h-full glass-panel p-6 rounded-3xl border dark:border-white/5 border-black/5 overflow-hidden transition-all duration-300"
       style={{
         transformStyle: "preserve-3d",
         transformPerspective: 1000,
@@ -142,30 +142,30 @@ function ModuleCard({ item, onClick }: { item: ModuleData; onClick: () => void }
         }}
       />
 
-      <motion.div layoutId={`module-icon-${item.id}`} className="mb-6 w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-white shadow-inner" style={{ color: item.color }}>
+      <motion.div layoutId={`module-icon-${item.id}`} className="mb-6 w-12 h-12 rounded-2xl dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 flex items-center justify-center dark:text-white text-black shadow-inner" style={{ color: item.color }}>
         {item.icon}
       </motion.div>
 
-      <motion.h3 layoutId={`module-title-${item.id}`} className="text-xl font-bold text-white mb-6">
+      <motion.h3 layoutId={`module-title-${item.id}`} className="text-xl font-bold dark:text-white text-black mb-6">
         {item.title}
       </motion.h3>
 
       <div className="space-y-4">
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b border-white/5 pb-2">
+        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
           <span>Status</span>
-          <span className="text-white bg-white/10 px-2 py-0.5 rounded">{item.status}</span>
+          <span className="dark:text-white text-black dark:bg-white/10 bg-black/10 px-2 py-0.5 rounded">{item.status}</span>
         </div>
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b border-white/5 pb-2">
+        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
           <span>Agents Online</span>
-          <span className="text-white">{item.agentsOnline}</span>
+          <span className="dark:text-white text-black">{item.agentsOnline}</span>
         </div>
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b border-white/5 pb-2">
+        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
           <span>Avg Response</span>
-          <span className="text-white">{item.avgResponse}</span>
+          <span className="dark:text-white text-black">{item.avgResponse}</span>
         </div>
       </div>
 
-      <div className="mt-8 text-center text-[10px] font-mono tracking-[0.2em] text-brand-fg/40 group-hover:text-white/80 transition-colors uppercase">
+      <div className="mt-8 text-center text-[10px] font-mono tracking-[0.2em] text-brand-fg/40 group-hover:dark:text-white/80 text-black/80 transition-colors uppercase">
         [ Explore Module ]
       </div>
     </motion.div>
@@ -220,13 +220,13 @@ export default function ExpandableModules() {
 
       <AnimatePresence>
         {selectedId && selectedItem && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 dark:bg-black/60 bg-black/5 backdrop-blur-sm">
             {/* Click outside to close */}
             <div className="absolute inset-0" onClick={() => setSelectedId(null)} />
             
             <motion.div
               layoutId={`module-card-${selectedItem.id}`}
-              className="relative w-full max-w-2xl bg-black border border-white/20 rounded-3xl p-8 overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.8)]"
+              className="relative w-full max-w-2xl dark:bg-black bg-white border dark:border-white/20 border-black/20 rounded-3xl p-8 overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.8)]"
             >
               {/* Glow background */}
               <div 
@@ -236,18 +236,18 @@ export default function ExpandableModules() {
 
               <button 
                 onClick={() => setSelectedId(null)}
-                className="absolute top-6 right-6 p-2 rounded-full bg-white/5 hover:bg-white/10 text-white/50 hover:text-white transition-colors"
+                className="absolute top-6 right-6 p-2 rounded-full dark:bg-white/5 bg-black/5 hover:dark:bg-white/10 bg-black/10 dark:text-white/50 text-black/50 hover:dark:text-white text-black transition-colors"
               >
                 <X size={20} />
               </button>
 
               <div className="flex items-center gap-4 mb-8">
-                <motion.div layoutId={`module-icon-${selectedItem.id}`} className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-inner" style={{ color: selectedItem.color }}>
+                <motion.div layoutId={`module-icon-${selectedItem.id}`} className="w-16 h-16 rounded-2xl dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 flex items-center justify-center shadow-inner" style={{ color: selectedItem.color }}>
                   {selectedItem.icon}
                 </motion.div>
                 <div>
                   <div className="text-xs font-mono uppercase tracking-widest text-brand-fg/50 mb-1">Module Details</div>
-                  <motion.h3 layoutId={`module-title-${selectedItem.id}`} className="text-3xl font-black text-white">
+                  <motion.h3 layoutId={`module-title-${selectedItem.id}`} className="text-3xl font-black dark:text-white text-black">
                     {selectedItem.title}
                   </motion.h3>
                 </div>
@@ -263,7 +263,7 @@ export default function ExpandableModules() {
                     className="flex items-center justify-between"
                   >
                     <span className="text-lg text-brand-fg/80">{detail.label}</span>
-                    <span className="font-mono text-xl text-white font-bold">
+                    <span className="font-mono text-xl dark:text-white text-black font-bold">
                       <AnimatedScore score={detail.score} />
                     </span>
                   </motion.div>
@@ -274,7 +274,7 @@ export default function ExpandableModules() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.5 }}
-                className="bg-white/5 border border-white/10 rounded-2xl p-6 flex items-center justify-between"
+                className="dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 rounded-2xl p-6 flex items-center justify-between"
               >
                 <span className="text-sm font-mono uppercase tracking-widest text-brand-fg/60">Final Consensus Score</span>
                 <span className="text-4xl font-black" style={{ color: selectedItem.color }}>

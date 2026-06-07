@@ -27,7 +27,7 @@ const FadeInScroll = ({ children, delay = 0, className = "" }: { children: React
 
 export default function FeaturesPage() {
   return (
-    <main className="dark relative min-h-screen bg-brand-bg text-brand-fg overflow-x-hidden flex flex-col pb-32">
+    <main className="relative min-h-screen bg-brand-bg text-brand-fg overflow-x-hidden flex flex-col pb-32">
       <BackgroundEffects />
       <Navbar />
 

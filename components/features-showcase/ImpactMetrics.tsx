@@ -47,7 +47,7 @@ export default function ImpactMetrics() {
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 py-12 border-y border-white/5 relative bg-gradient-to-b from-transparent via-white/[0.02] to-transparent">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 py-12 border-y dark:border-white/5 border-black/5 relative bg-gradient-to-b from-transparent via-white/[0.02] to-transparent">
       {metrics.map((metric, i) => (
         <motion.div 
           key={i}
