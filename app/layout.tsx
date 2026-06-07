@@ -7,8 +7,12 @@ import { Toaster } from "react-hot-toast";
 import { CinematicIntroProvider } from "@/components/system/CinematicIntroProvider";
 
 export const metadata: Metadata = {
-  title: "InterviewAI | The Next-Generation Technical Interview Platform",
-  description: "AI-driven technical interviews with enterprise observability, cheating detection, and deep semantic analysis.",
+  title: "InterviewAI",
+  description: "Enterprise AI Hiring OS",
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/apple-icon.png",
+  },
 };
 
 export default function RootLayout({
