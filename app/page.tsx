@@ -33,7 +33,7 @@ export default function Home() {
   ];
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-brand-bg text-brand-fg">
+    <main className="relative min-h-screen bg-brand-bg text-brand-fg overflow-x-hidden">
       {/* Premium Background Effects */}
       <BackgroundEffects />
       

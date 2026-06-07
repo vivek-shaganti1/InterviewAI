@@ -83,7 +83,7 @@ export default function Hero() {
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="relative z-10 flex flex-col items-center px-6 pt-16 md:pt-24 text-center max-w-5xl mx-auto"
+      className="relative z-[100] flex flex-col items-center px-6 pt-16 md:pt-24 text-center max-w-5xl mx-auto overflow-visible"
     >
       {/* Floating Animated Badge */}
       <motion.div

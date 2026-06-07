@@ -26,7 +26,7 @@ export default function Navbar() {
       initial={{ y: -30, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] as const }}
-      className="sticky top-5 z-50 mx-auto w-full max-w-5xl px-4 md:px-0"
+      className="sticky top-5 z-[200] mx-auto w-full max-w-5xl px-4 md:px-0"
     >
       <div className="glass-panel w-full rounded-full py-2.5 pl-6 pr-3 flex items-center justify-between border-brand-fg/5 dark:border-white/5 shadow-[0_15px_40px_-15px_rgba(0,0,0,0.1)] dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.4)] backdrop-blur-md">
         
