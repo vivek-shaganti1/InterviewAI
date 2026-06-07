@@ -26,7 +26,7 @@ export const EvaluationResultSchema = z.object({
   improvement_suggestions: z.array(z.string()).default([]),
   confidence_analysis: z.string().default(""),
   
-  verification_question: z.string().optional(), // Generated if authenticity is low or claims are suspicious
+  verification_question: z.string().nullable().optional(), // Generated if authenticity is low or claims are suspicious
 });
 
 export type EvaluationResult = z.infer<typeof EvaluationResultSchema>;

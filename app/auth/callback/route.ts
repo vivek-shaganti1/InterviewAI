@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 // The client you created from the Server-Side Auth instructions
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
-import { organizationMembers, users } from "@/lib/db/schema";
+import { organizationMembers, users, recruiters } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
@@ -20,14 +20,23 @@ export async function GET(request: Request) {
       if (user) {
         // Upsert user
         const userRole = user.user_metadata?.role || 'candidate';
-        await db.insert(users).values({
-          id: user.id,
-          email: user.email!,
-          fullName: user.user_metadata?.full_name || '',
-          role: userRole,
-        }).onConflictDoUpdate({
-          target: users.id,
-          set: { role: userRole }
+        
+        await db.transaction(async (tx) => {
+          await tx.insert(users).values({
+            id: user.id,
+            email: user.email!,
+            fullName: user.user_metadata?.full_name || '',
+            role: userRole,
+          }).onConflictDoUpdate({
+            target: users.id,
+            set: { role: userRole }
+          });
+          
+          if (userRole === 'recruiter') {
+            await tx.insert(recruiters).values({
+              id: user.id
+            }).onConflictDoNothing();
+          }
         });
 
         if (userRole === 'recruiter') {

@@ -59,7 +59,7 @@ export async function generateResumeIntelligence(resumeText: string): Promise<Ca
                     content: `Here is the candidate's resume text:\n\n${resumeText}`,
                 }
             ],
-            model: "llama3-70b-8192", // Using a powerful model for complex extraction
+            model: "llama-3.3-70b-versatile", // Using a powerful model for complex extraction
             temperature: 0.1,
             response_format: { type: "json_object" },
         });
@@ -76,8 +76,8 @@ export async function generateResumeIntelligence(resumeText: string): Promise<Ca
         // Fallback Mock Data for Demo Purposes
         return {
             candidate_profile: {
-                name: "Nathanial Dough",
-                email: "nathanial.dough@gmail.com",
+                name: "Demo Candidate",
+                email: "demo.candidate@test.com",
                 phone: "+1 (555) 019-8372",
                 skills: ["React", "TypeScript", "Node.js", "Python", "System Design"],
                 technologies: ["Next.js", "Tailwind CSS", "PostgreSQL", "Docker", "AWS"],

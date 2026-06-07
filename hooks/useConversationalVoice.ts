@@ -41,6 +41,7 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
                 recognition.lang = "en-US";
 
                 recognition.onstart = () => {
+                    console.log("Speech recognition started");
                     setIsListening(true);
                     startTimeRef.current = Date.now();
                     wordCountRef.current = 0;
@@ -49,6 +50,7 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
                 };
 
                 recognition.onresult = (event: any) => {
+                    console.log("Speech recognition result received", event);
                     // Instantly silence AI if the user starts talking
                     interruptAI();
 
@@ -92,6 +94,7 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
 
                     // Update live transcript state for UI
                     const fullText = (finalTranscriptRef.current + currentInterim).trim();
+                    console.log("Updated live transcript text:", fullText);
                     setTranscript(fullText);
 
                     // Conversational Silence Detection (Auto-submit after 3 seconds of silence)
@@ -106,10 +109,15 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
                 };
 
                 recognition.onerror = (event: any) => {
-                    console.error("Speech recognition error", event.error);
+                    if (event.error === "no-speech") {
+                        console.warn("Speech recognition: no speech detected.");
+                        return;
+                    }
+                    console.error("Speech recognition error event:", event.error);
                 };
 
                 recognition.onend = () => {
+                    console.log("Speech recognition ended");
                     setIsListening(false);
                 };
 

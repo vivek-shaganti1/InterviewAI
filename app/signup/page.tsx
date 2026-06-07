@@ -198,6 +198,9 @@ export default function SignupPage() {
               </div>
 
               <div className="mt-6 flex flex-col gap-3">
+                <button onClick={() => handleOAuthSignup('google')} className="w-full flex items-center justify-center gap-3 bg-brand-fg/[0.02] dark:bg-white/[0.02] hover:bg-brand-fg/[0.04] dark:hover:bg-white/[0.04] border border-brand-fg/10 dark:border-white/10 py-3.5 rounded-xl text-sm font-medium transition-colors">
+                  Google
+                </button>
                 <button onClick={() => handleOAuthSignup('github')} className="w-full flex items-center justify-center gap-3 bg-brand-fg/[0.02] dark:bg-white/[0.02] hover:bg-brand-fg/[0.04] dark:hover:bg-white/[0.04] border border-brand-fg/10 dark:border-white/10 py-3.5 rounded-xl text-sm font-medium transition-colors">
                   GitHub
                 </button>

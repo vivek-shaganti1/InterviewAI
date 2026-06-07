@@ -1,8 +1,8 @@
 "use client";
-
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
 import {
   LayoutDashboard,
   DoorOpen,
@@ -14,7 +14,14 @@ import {
   Menu,
   X,
   Shield,
+  User,
+  LogOut,
+  Sparkles,
+  Settings2,
+  ChevronRight,
 } from "lucide-react";
+import { getEnterpriseUser } from "@/app/enterprise/actions/team";
+import { Logo } from "@/components/ui/Logo";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/enterprise/dashboard", icon: LayoutDashboard },
@@ -24,125 +31,420 @@ const NAV_ITEMS = [
   { label: "Reports", href: "/enterprise/reports", icon: FileText },
 ];
 
-const DEMO_ORG = { name: "Acme AI Corp", plan: "Enterprise" };
-const DEMO_USER = { name: "Jennifer Walsh", role: "Organization Admin" };
+// Web Audio API Synthesizer for high-tech UI feedback
+const playFeedbackSound = (type: "hover" | "click") => {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === "hover") {
+      osc.frequency.setValueAtTime(1400, ctx.currentTime);
+      gain.gain.setValueAtTime(0.003, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.03);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.03);
+    } else if (type === "click") {
+      osc.frequency.setValueAtTime(600, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1800, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.015, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    }
+  } catch (e) {
+    // Ignored if user context hasn't interacted or audio is blocked
+  }
+};
 
 export default function EnterpriseLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [org, setOrg] = useState<{ name: string; plan: string } | null>(null);
+
+  // Parallax glow effect tracking mouse movement relative to the sidebar
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const mouseX = useMotionValue(0);
+  const mouseY = useMotionValue(0);
+
+  const springConfig = { damping: 25, stiffness: 200 };
+  const glowX = useSpring(mouseX, springConfig);
+  const glowY = useSpring(mouseY, springConfig);
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!sidebarRef.current) return;
+    const rect = sidebarRef.current.getBoundingClientRect();
+    mouseX.set(e.clientX - rect.left);
+    mouseY.set(e.clientY - rect.top);
+  };
+
+  useEffect(() => {
+    async function loadUser() {
+      try {
+        const res = await getEnterpriseUser();
+        if (res.data) {
+          setUser({ name: res.data.name, role: res.data.role });
+          if (res.data.organization) {
+            setOrg({
+              name: res.data.organization.name,
+              plan: res.data.organization.plan,
+            });
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load enterprise user details:", err);
+      }
+    }
+    loadUser();
+  }, []);
+
+  const displayOrg = org || { name: "Loading...", plan: "FREE" };
+  const displayUser = user || { name: "Loading...", role: "" };
+  const userInitials = displayUser.name === "Loading..."
+    ? "..."
+    : displayUser.name
+        .split(" ")
+        .map((n) => n[0])
+        .join("")
+        .substring(0, 2)
+        .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-brand-bg text-brand-fg flex">
-      {/* Mobile Overlay */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+    <div className="min-h-screen bg-brand-bg text-brand-fg flex relative overflow-hidden font-sans select-none">
+      
+      {/* Dynamic Cyberpunk Background Neural Grid overlay */}
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff02_1px,transparent_1px),linear-gradient(to_bottom,#ffffff02_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-20" />
+      <motion.div 
+        animate={{
+          scale: [1, 1.15, 1],
+          opacity: [0.15, 0.25, 0.15],
+        }}
+        transition={{
+          duration: 10,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="absolute top-[-10%] left-[-5%] w-[800px] h-[800px] rounded-full bg-accent-green/5 blur-[180px] pointer-events-none -z-20" 
+      />
+      <motion.div 
+        animate={{
+          scale: [1, 0.9, 1],
+          opacity: [0.1, 0.2, 0.1],
+        }}
+        transition={{
+          duration: 12,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
+        className="absolute bottom-[-5%] right-[-5%] w-[700px] h-[700px] rounded-full bg-teal-500/5 blur-[180px] pointer-events-none -z-20" 
+      />
+      <div className="absolute top-[30%] left-[25%] w-[500px] h-[500px] rounded-full bg-emerald-500/3 blur-[220px] pointer-events-none -z-20" />
 
-      {/* Sidebar */}
-      <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 glass-panel border-r border-brand-fg/5 dark:border-white/5 flex flex-col transition-transform duration-300 lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+      {/* Mobile Overlay */}
+      <AnimatePresence>
+        {sidebarOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-md lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Futuristic Floating OS Sidebar */}
+      <motion.aside
+        ref={sidebarRef}
+        onMouseMove={handleMouseMove}
+        animate={{ width: isCollapsed ? 80 : 270 }}
+        transition={{ type: "spring", stiffness: 300, damping: 30 }}
+        className={`fixed lg:sticky top-4 left-4 z-50 h-[calc(100vh-2rem)] my-4 ml-4 rounded-[28px] border border-zinc-200/90 dark:border-white/5 bg-white dark:bg-neutral-950/45 backdrop-blur-3xl flex flex-col justify-between overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_32px_0_rgba(0,0,0,0.5)] transition-transform duration-300 lg:translate-x-0 ${
+          sidebarOpen ? "translate-x-0 w-[270px]" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        {/* Org Branding */}
-        <div className="p-5 border-b border-brand-fg/5 dark:border-white/5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-accent-green to-accent-emerald flex items-center justify-center">
-                <Building2 size={16} className="text-white" />
-              </div>
-              <div>
-                <div className="text-sm font-black tracking-tight">{DEMO_ORG.name}</div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-accent-green">
-                  {DEMO_ORG.plan}
-                </div>
-              </div>
+        {/* Dynamic Glow Overlay following cursor */}
+        <motion.div
+          className="absolute w-56 h-56 rounded-full bg-accent-green/10 blur-[80px] pointer-events-none -z-10"
+          style={{ left: useTransform(glowX, (v) => v - 112), top: useTransform(glowY, (v) => v - 112) }}
+        />
+
+        {/* TOP: Organization Capsule / Holographic Panel */}
+        <div className="p-4 border-b border-zinc-100 dark:border-white/5 relative overflow-hidden group">
+          <div className="flex items-center justify-between relative z-10">
+            <div className="flex items-center gap-3 overflow-hidden">
+              {/* Custom Brand Logo */}
+              <Logo size={36} className="transition-transform group-hover:scale-105 shrink-0" />
+
+              {/* Title and Badge */}
+              {!isCollapsed && (
+                <motion.div
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="flex flex-col min-w-0"
+                >
+                  <span className="text-xs font-black tracking-tight bg-gradient-to-r from-zinc-950 to-zinc-800 dark:from-white dark:to-white/70 bg-clip-text text-transparent truncate">
+                    {displayOrg.name}
+                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="relative flex h-1.5 w-1.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent-green"></span>
+                    </span>
+                    <span className="text-[8px] font-black uppercase tracking-widest text-accent-green bg-accent-green/10 px-1.5 py-0.5 rounded border border-accent-green/20">
+                      {displayOrg.plan}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
             </div>
+
+            {/* Sidebar Collapse Toggle Button */}
+            <button
+              onClick={() => {
+                playFeedbackSound("click");
+                setIsCollapsed(!isCollapsed);
+              }}
+              className="hidden lg:flex p-1.5 rounded-lg border border-zinc-200 dark:border-white/5 hover:border-accent-green/30 bg-zinc-50 dark:bg-white/5 hover:bg-accent-green/10 text-zinc-900 dark:text-white/50 hover:text-accent-green transition-colors"
+            >
+              {isCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+            </button>
+
+            {/* Mobile Close Button */}
             <button
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden text-brand-fg/40 hover:text-brand-fg"
+              className="lg:hidden text-zinc-800 dark:text-white/40 hover:text-black dark:hover:text-white p-1 hover:bg-zinc-100 dark:hover:bg-white/5 rounded-lg"
             >
               <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {/* MIDDLE: Futuristic Navigation List */}
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto custom-scrollbar">
           {NAV_ITEMS.map((item) => {
-            const isActive =
-              pathname === item.href || pathname?.startsWith(item.href + "/");
+            const isActive = pathname === item.href || pathname?.startsWith(item.href + "/");
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => setSidebarOpen(false)}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold tracking-wide transition-all duration-300 ${
-                  isActive
-                    ? "bg-accent-green/10 text-accent-green"
-                    : "text-brand-fg/40 hover:text-brand-fg hover:bg-brand-fg/5 dark:hover:bg-white/5"
-                }`}
+                onClick={() => {
+                  playFeedbackSound("click");
+                  setSidebarOpen(false);
+                }}
+                onMouseEnter={() => playFeedbackSound("hover")}
               >
-                <item.icon size={16} />
-                {item.label}
+                <div
+                  className={`group relative flex items-center gap-3 rounded-2xl px-3 py-3 text-xs transition-all duration-300 cursor-pointer overflow-hidden ${
+                    isActive
+                      ? "text-emerald-700 dark:text-accent-green font-extrabold shadow-sm bg-emerald-500/15 dark:bg-accent-green/10 border-l-4 border-emerald-500 dark:border-accent-green"
+                      : "text-zinc-800 hover:text-black dark:text-white/45 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 font-bold"
+                  }`}
+                >
+                  {/* Icon with Hover Spring Scale & Rotation */}
+                  <motion.div
+                    whileHover={{ scale: 1.15, rotate: 5 }}
+                    className={`shrink-0 transition-transform ${isActive ? "text-emerald-600 dark:text-accent-green" : "text-zinc-700 dark:text-white/40"}`}
+                  >
+                    <item.icon size={16} />
+                  </motion.div>
+
+                  {/* Label */}
+                  {!isCollapsed && (
+                    <motion.span
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      className="flex-1"
+                    >
+                      {item.label}
+                    </motion.span>
+                  )}
+
+                  {/* AI Pulse indicator */}
+                  {isActive && !isCollapsed && (
+                    <span className="relative flex h-1.5 w-1.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent-green"></span>
+                    </span>
+                  )}
+                </div>
               </Link>
             );
           })}
+
+          <div className="my-4 border-t border-zinc-200 dark:border-white/5 px-2" />
+
+          {/* Settings Section with Header (if not collapsed) */}
+          {!isCollapsed && (
+            <div className="px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.15em] text-zinc-900 dark:text-white/30 flex items-center gap-1.5 mb-2">
+              <Settings2 size={10} /> Control Center
+            </div>
+          )}
+
+          {/* Profile Settings Link */}
+          <Link
+            href="/enterprise/settings/profile"
+            onClick={() => {
+              playFeedbackSound("click");
+              setSidebarOpen(false);
+            }}
+            onMouseEnter={() => playFeedbackSound("hover")}
+          >
+            <div
+              className={`group relative flex items-center gap-3 rounded-2xl px-3 py-3 text-xs transition-all duration-300 cursor-pointer overflow-hidden ${
+                pathname === "/enterprise/settings/profile"
+                  ? "text-emerald-700 dark:text-accent-green font-extrabold shadow-sm bg-emerald-500/15 dark:bg-accent-green/10 border-l-4 border-emerald-500 dark:border-accent-green"
+                  : "text-zinc-800 hover:text-black dark:text-white/45 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 font-bold"
+              }`}
+            >
+              <motion.div 
+                whileHover={{ scale: 1.15, rotate: 5 }} 
+                className={`shrink-0 ${pathname === "/enterprise/settings/profile" ? "text-emerald-600 dark:text-accent-green" : "text-zinc-700 dark:text-white/40"}`}
+              >
+                <User size={16} />
+              </motion.div>
+              {!isCollapsed && <span className="flex-1">Profile Settings</span>}
+            </div>
+          </Link>
+
+          {/* Organization Settings Link */}
+          {user && ["owner", "admin", "org admin", "super admin"].includes(user.role.toLowerCase()) && (
+            <Link
+              href="/enterprise/settings/organization"
+              onClick={() => {
+                playFeedbackSound("click");
+                setSidebarOpen(false);
+              }}
+              onMouseEnter={() => playFeedbackSound("hover")}
+            >
+              <div
+                className={`group relative flex items-center gap-3 rounded-2xl px-3 py-3 text-xs transition-all duration-300 cursor-pointer overflow-hidden ${
+                  pathname === "/enterprise/settings/organization"
+                    ? "text-emerald-700 dark:text-accent-green font-extrabold shadow-sm bg-emerald-500/15 dark:bg-accent-green/10 border-l-4 border-emerald-500 dark:border-accent-green"
+                    : "text-zinc-800 hover:text-black dark:text-white/45 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 font-bold"
+                }`}
+              >
+                <motion.div 
+                  whileHover={{ scale: 1.15, rotate: 5 }} 
+                  className={`shrink-0 ${pathname === "/enterprise/settings/organization" ? "text-emerald-600 dark:text-accent-green" : "text-zinc-700 dark:text-white/40"}`}
+                >
+                  <Building2 size={16} />
+                </motion.div>
+                {!isCollapsed && <span className="flex-1">Organization Settings</span>}
+              </div>
+            </Link>
+          )}
         </nav>
 
-        {/* Recruiter Info */}
-        <div className="p-4 border-t border-brand-fg/5 dark:border-white/5">
-          <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-purple-500 to-violet-600 flex items-center justify-center text-xs font-black text-white">
-              JW
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-bold truncate">{DEMO_USER.name}</div>
-              <div className="flex items-center gap-1 text-[10px] font-medium text-brand-fg/40">
-                <Shield size={8} />
-                {DEMO_USER.role}
+        {/* BOTTOM: Recruiter / User Capsule Info with Glowing Avatar */}
+        <div className="p-3 border-t border-zinc-200 dark:border-white/5 space-y-3">
+          <div className="bg-zinc-100 dark:bg-white/[0.01] p-2.5 rounded-2xl border border-zinc-300/80 dark:border-white/5 flex items-center gap-3 relative overflow-hidden group shadow-[0_2px_8px_rgba(0,0,0,0.02)] dark:shadow-none">
+            {/* Circular Avatar with Animated Gradient Border */}
+            <div className="relative h-9 w-9 shrink-0 rounded-full p-[1.5px] bg-gradient-to-tr from-purple-500 via-violet-600 to-accent-green animate-gradient-spin">
+              <div className="h-full w-full rounded-full bg-neutral-900 flex items-center justify-center text-xs font-black text-white uppercase font-mono tracking-wider">
+                {userInitials}
               </div>
+              {/* Online status indicator */}
+              <span className="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-accent-green border-2 border-neutral-900 shadow-[0_0_6px_#00ff88]" />
             </div>
+
+            {/* Recruiter Identity info */}
+            {!isCollapsed && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flex-1 min-w-0"
+              >
+                <div className="text-xs font-black text-zinc-950 dark:text-white leading-tight truncate">
+                  {displayUser.name}
+                </div>
+                <div className="flex items-center gap-1 text-[9px] font-bold text-zinc-800 dark:text-white/50 uppercase tracking-widest mt-0.5">
+                  <Shield size={9} className="text-accent-green shrink-0" />
+                  {displayUser.role}
+                </div>
+              </motion.div>
+            )}
+          </div>
+
+          {/* Quick Platform / Signout controls */}
+          <div className="space-y-1">
+            <Link
+              href="/"
+              onClick={() => playFeedbackSound("click")}
+              onMouseEnter={() => playFeedbackSound("hover")}
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[10px] font-bold text-zinc-800 hover:text-black hover:bg-zinc-100 dark:text-white/35 dark:hover:text-white dark:hover:bg-white/5 transition-colors group"
+            >
+              <ChevronLeft size={12} className="group-hover:-translate-x-0.5 transition-transform" />
+              {!isCollapsed && <span>Back to Platform</span>}
+            </Link>
+
+            <button
+              onClick={async () => {
+                playFeedbackSound("click");
+                const { createBrowserClient } = await import("@supabase/ssr");
+                const supabase = createBrowserClient(
+                  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+                );
+                await supabase.auth.signOut();
+                window.location.href = "/login";
+              }}
+              onMouseEnter={() => playFeedbackSound("hover")}
+              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[10px] font-bold text-red-500 hover:text-red-600 hover:bg-red-500/10 dark:text-red-400/65 dark:hover:text-red-400 dark:hover:bg-red-500/10 transition-all text-left"
+            >
+              <LogOut size={12} />
+              {!isCollapsed && <span>Log Out</span>}
+            </button>
           </div>
         </div>
+      </motion.aside>
 
-        {/* Back to Home */}
-        <div className="p-3 border-t border-brand-fg/5 dark:border-white/5">
-          <Link
-            href="/"
-            className="flex items-center gap-2 rounded-xl px-3 py-2 text-[10px] font-bold text-brand-fg/30 hover:text-brand-fg transition-colors"
-          >
-            <ChevronLeft size={12} />
-            Back to Platform
-          </Link>
-        </div>
-      </aside>
-
-      {/* Main Content */}
+      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile Header */}
-        <header className="sticky top-0 z-30 lg:hidden glass-panel border-b border-brand-fg/5 dark:border-white/5 px-4 h-14 flex items-center">
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="text-brand-fg/60 hover:text-brand-fg"
-          >
-            <Menu size={20} />
-          </button>
-          <div className="ml-3 flex items-center gap-2">
-            <Building2 size={14} className="text-accent-green" />
-            <span className="text-xs font-black">{DEMO_ORG.name}</span>
+        {/* Mobile Navigation Header */}
+        <header className="sticky top-0 z-30 lg:hidden glass-panel border-b border-brand-fg/5 dark:border-white/5 px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="text-brand-fg/60 hover:text-brand-fg p-2 hover:bg-white/5 rounded-xl transition-colors"
+            >
+              <Menu size={20} />
+            </button>
+            <div className="flex items-center gap-2">
+              <Building2 size={14} className="text-accent-green" />
+              <span className="text-xs font-black tracking-tight">{displayOrg.name}</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9px] font-black uppercase tracking-widest text-accent-green bg-accent-green/10 px-2 py-0.5 rounded border border-accent-green/20">
+              {displayOrg.plan}
+            </span>
           </div>
         </header>
 
-        <main className="flex-1 p-6 lg:p-8 overflow-y-auto">{children}</main>
+        {/* Content Wrapper with Route Transitions */}
+        <main className="flex-1 p-6 lg:p-8 overflow-y-auto">
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+          >
+            {children}
+          </motion.div>
+        </main>
       </div>
     </div>
   );

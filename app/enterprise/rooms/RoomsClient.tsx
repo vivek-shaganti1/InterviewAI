@@ -74,7 +74,7 @@ export function RoomsClient({ rooms }: { rooms: any[] }) {
 
                         <h3 className="text-xl font-black mb-1 truncate" title={room.name}>{room.name}</h3>
                         <p className="text-xs text-brand-fg/50 font-medium flex items-center gap-1 mb-4">
-                            Created by <span className="text-brand-fg font-bold">{room.creatorName || 'Sarah Connor'}</span>
+                            Created by <span className="text-brand-fg font-bold">{room.creatorName || 'Recruiter'}</span>
                         </p>
                         
                         <div className="flex items-center justify-between mt-2 bg-brand-bg/80 p-3 rounded-2xl border border-brand-fg/10">

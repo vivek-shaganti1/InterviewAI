@@ -11,7 +11,12 @@ import {
   Star,
   Activity,
   ArrowRight,
-  ShieldAlert
+  ShieldAlert,
+  PlusCircle,
+  UserPlus,
+  BarChart2,
+  Video,
+  Settings
 } from "lucide-react";
 import { getDashboardDataAction } from "@/app/enterprise/actions/analytics";
 
@@ -47,6 +52,13 @@ export default function EnterpriseDashboard() {
     { label: "Reports Generated", value: stats.reportsGenerated, icon: FileText, color: "text-purple-400" },
   ];
 
+  const ACTION_CARDS = [
+    { title: "Create Interview", desc: "Configure AI Room", icon: Video, href: "/enterprise/rooms/create", color: "text-blue-400", bg: "bg-blue-400/10" },
+    { title: "Invite Candidate", desc: "Send secure invite", icon: UserPlus, href: "/enterprise/invite", color: "text-accent-green", bg: "bg-accent-green/10" },
+    { title: "View Reports", desc: "AI candidate scoring", icon: FileText, href: "/enterprise/reports", color: "text-purple-400", bg: "bg-purple-400/10" },
+    { title: "Team Settings", desc: "Manage members", icon: Settings, href: "/enterprise/team", color: "text-orange-400", bg: "bg-orange-400/10" }
+  ];
+
   return (
     <div className="space-y-8 max-w-6xl">
       {/* Welcome Header */}
@@ -58,6 +70,28 @@ export default function EnterpriseDashboard() {
           {org?.name || 'Your Organization'} &bull; Single Source of Truth
         </p>
       </motion.div>
+
+      {/* Quick Actions */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {ACTION_CARDS.map((action, i) => (
+          <Link key={action.title} href={action.href}>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.05 + i * 0.05 }}
+              className="glass-panel group relative overflow-hidden rounded-2xl p-5 border border-brand-fg/10 hover:border-accent-green/50 hover:bg-white/[0.02] transition-all cursor-pointer flex items-center gap-4"
+            >
+              <div className={`p-3 rounded-xl ${action.bg} ${action.color} group-hover:scale-110 transition-transform`}>
+                <action.icon size={24} strokeWidth={2.5} />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-brand-fg">{action.title}</h3>
+                <p className="text-xs font-semibold text-brand-fg/50">{action.desc}</p>
+              </div>
+            </motion.div>
+          </Link>
+        ))}
+      </div>
 
       {/* Stats Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -109,8 +143,21 @@ export default function EnterpriseDashboard() {
             <tbody className="divide-y divide-white/5">
               {recentCandidates.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-brand-fg/40 font-bold">
-                    No candidates found in database.
+                  <td colSpan={5} className="p-12 text-center">
+                    <div className="flex flex-col items-center justify-center space-y-4">
+                      <div className="p-4 bg-white/5 rounded-full">
+                        <Users size={32} className="text-brand-fg/40" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-brand-fg">No candidates yet</h3>
+                        <p className="text-sm text-brand-fg/50 mt-1 max-w-sm mx-auto font-medium">
+                          Create an interview room and invite your first candidate to start collecting AI evaluations.
+                        </p>
+                      </div>
+                      <Link href="/enterprise/rooms/create" className="mt-2 inline-flex items-center gap-2 bg-brand-fg text-brand-bg dark:bg-white dark:text-black px-6 py-2.5 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity">
+                        <Video size={16} /> Create Interview
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ) : (

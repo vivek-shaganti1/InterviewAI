@@ -3,7 +3,10 @@ import { RoomsClient } from "./RoomsClient";
 
 export const dynamic = 'force-dynamic';
 import { db } from "@/lib/db";
-import { organizations } from "@/lib/db/schema";
+import { organizations, users } from "@/lib/db/schema";
+import { createClient } from "@/utils/supabase/server";
+import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
 
 export default async function RoomsDashboardPage() {
     if (!db) {
@@ -11,16 +14,21 @@ export default async function RoomsDashboardPage() {
         return <RoomsClient rooms={[]} />;
     }
 
-    // Get or create an organization
-    let orgs = await db.select().from(organizations).limit(1);
-    if (orgs.length === 0) {
-        const [newOrg] = await db.insert(organizations).values({
-            name: "Acme AI Corp",
-            plan: "enterprise",
-        }).returning();
-        orgs = [newOrg];
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+        redirect("/login");
     }
-    const orgId = orgs[0].id;
+
+    const userRecs = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+
+    if (!userRec || !userRec.organizationId) {
+        redirect("/onboarding");
+    }
+
+    const orgId = userRec.organizationId;
 
     // Fetch rooms from PostgreSQL via repository
     const rooms = await roomRepository.findByOrganization(orgId);

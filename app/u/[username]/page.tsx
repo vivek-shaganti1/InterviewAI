@@ -24,9 +24,8 @@ import type { TierName } from "@/lib/gamification/engine";
 
 const seedData = generateSeedData();
 
-export default function PublicProfilePage() {
-  const params = useParams();
-  const username = params?.username as string;
+export default function PublicProfilePage({ params }: { params: Promise<{ username: string }> }) {
+  const { username } = React.use(params);
 
   const profile = seedData.profiles.find((p) => p.username === username);
   const achievements = seedData.achievements.filter((a) => a.userId === profile?.id);

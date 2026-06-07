@@ -1,5 +1,8 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, use } from "react";
+import { useRouter } from "next/navigation";
+import { syncSessionStateAction } from "@/app/interview/actions/sync";
+import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
 import AnswerBox from "@/components/ui/AnswerBox";
 import FeedbackCard from "@/components/ui/FeedbackCard";
 import QuestionCard from "@/components/ui/QuestionCard";
@@ -35,7 +38,37 @@ import {
 import {
     getPressureLevel
 } from "@/lib/pressureEngine";
-export default function InterviewPage() {
+export default function InterviewPage({ params }: { params: Promise<{ id: string }> }) {
+    const { id: sessionId } = use(params);
+    const router = useRouter();
+
+    const [candidateId, setCandidateId] = useState<string | null>(null);
+    const [organizationId, setOrganizationId] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!sessionId) return;
+        const loadSessionInfo = async () => {
+            try {
+                const res = await getSessionDetails(sessionId);
+                if (res.data) {
+                    setCandidateId(res.data.candidateId);
+                    setOrganizationId(res.data.organizationId);
+                    if (res.data.roleAppliedFor && !role) {
+                        setRole(res.data.roleAppliedFor);
+                    }
+                    if (res.data.roomConfig) {
+                        const config = res.data.roomConfig as any;
+                        if (config.interviewDuration) {
+                            setTimeLeft(config.interviewDuration * 60);
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error("Failed to load session details on mount:", err);
+            }
+        };
+        loadSessionInfo();
+    }, [sessionId]);
 
     const [role, setRole] = useState("");
     const [questions, setQuestions] = useState<string[]>([]);
@@ -45,6 +78,7 @@ export default function InterviewPage() {
     const [isCodingMode, setIsCodingMode] = useState(false);
     const [blueprint, setBlueprint] = useState<InterviewBlueprint | null>(null);
     const [session, setSession] = useState<InterviewSession>({
+        id: sessionId,
         state: InterviewState.INTRODUCTION,
         question_count: 0,
         time_elapsed_seconds: 0,
@@ -167,6 +201,51 @@ export default function InterviewPage() {
             return;
         }
 
+        // 1. If we are already in the CLOSING state, wrapping up the interview
+        if (session.state === InterviewState.CLOSING) {
+            try {
+                setEvaluating(true);
+                setAiMood("Wrapping up interview...");
+                const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: 10 }];
+                const finalSession = { ...session, history: newHistory, state: InterviewState.CLOSING };
+                
+                setAiMood("Generating Recruiter Report...");
+                const rResponse = await fetch("/api/reporting", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: cheatingRisk === "High" ? 100 : 0, stress_level: 20 } }),
+                });
+                const rData = await rResponse.json();
+                if (rData.success) {
+                    setRecruiterReport(rData.report);
+                    setInterviewFinished(true);
+                }
+
+                if (organizationId && candidateId) {
+                    try {
+                        setAiMood("Finalizing Unified Hiring Decision...");
+                        await fetch("/api/evaluation/decision", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                sessionId: session.id,
+                                organizationId,
+                                candidateId
+                            })
+                        });
+                        setAiMood("Interview completed successfully");
+                    } catch (decErr) {
+                        console.error("Failed to generate unified decision:", decErr);
+                    }
+                }
+            } catch (err) {
+                console.error("Error wrapping up closing state:", err);
+            } finally {
+                setEvaluating(false);
+            }
+            return;
+        }
+
         try {
             setEvaluating(true);
             setAiMood("Analyzing semantic quality...");
@@ -183,8 +262,9 @@ export default function InterviewPage() {
                     telemetry: {
                         focus_score: eyeContactScore,
                         cheating_risk: cheatingRisk,
-                        stress_level: "Medium" // We can add stress level state later if needed
-                    }
+                        stress_level: "Medium"
+                    },
+                    sessionId: session.id
                 }),
             });
             const evalData = await evalResponse.json();
@@ -225,6 +305,8 @@ export default function InterviewPage() {
                 setSession(updatedSession);
                 setQuestions(prev => [...prev, evaluation.verification_question!]);
                 setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
+                setCurrentQuestion(prev => prev + 1);
+                setAnswer("");
             } else {
                 setAiMood("Routing next question...");
 
@@ -242,20 +324,14 @@ export default function InterviewPage() {
                 setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
 
                 if (finalSession.state === InterviewState.CLOSING) {
-                    // Phase 6: Recruiter Reporting
-                    setAiMood("Generating Recruiter Report...");
-                    const rResponse = await fetch("/api/reporting", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: 0, stress_level: 20 } }),
-                    });
-                    const rData = await rResponse.json();
-                    if (rData.success) {
-                        setRecruiterReport(rData.report);
-                        setInterviewFinished(true);
-                    }
+                    setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
+                    setCurrentQuestion(prev => prev + 1);
+                    setAnswer("");
+                    setAiMood("Closing question");
                 } else {
                     setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
+                    setCurrentQuestion(prev => prev + 1);
+                    setAnswer("");
                     setAiMood("Ready for next question");
                 }
             }
@@ -284,21 +360,31 @@ export default function InterviewPage() {
                 body: JSON.stringify({ 
                     question: questions[currentQuestion], 
                     code: submittedCode,
+                    source_code: submittedCode,
                     language,
                     executionResult,
-                    problemStatement: questions[currentQuestion] 
+                    execution: executionResult,
+                    problemStatement: questions[currentQuestion],
+                    sessionId: session.id,
+                    candidateId: candidateId
                 }),
             });
             const evalData = await evalResponse.json();
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
             const evaluation = evalData.evaluation;
 
-            setFeedback(`Correctness: ${evaluation.correctnessScore}/100 | Complexity: ${evaluation.complexityScore}/100\nTime: ${evaluation.estimatedTimeComplexity} | Space: ${evaluation.estimatedSpaceComplexity}\n\nStrengths: ${evaluation.strengths?.join(", ")}`);
-            setScore(evaluation.finalScore + "/100");
+            const finalScoreVal = evaluation.score ?? evaluation.finalScore ?? 0;
+            const correctnessScoreVal = evaluation.correctness_score ?? evaluation.correctnessScore ?? 0;
+            const complexityScoreVal = evaluation.complexity_score ?? evaluation.complexityScore ?? 0;
+            const estimatedTimeComplexityVal = evaluation.estimated_time_complexity ?? evaluation.estimatedTimeComplexity ?? "";
+            const estimatedSpaceComplexityVal = evaluation.estimated_space_complexity ?? evaluation.estimatedSpaceComplexity ?? "";
+
+            setFeedback(`Correctness: ${correctnessScoreVal}/100 | Complexity: ${complexityScoreVal}/100\nTime: ${estimatedTimeComplexityVal} | Space: ${estimatedSpaceComplexityVal}\n\nStrengths: ${evaluation.strengths?.join(", ")}`);
+            setScore(finalScoreVal + "/100");
             setAllEvaluations(prev => [...prev, evaluation]);
-            setAllScores(prev => [...prev, Math.round(evaluation.finalScore / 10)]); // Convert 0-100 to 0-10 scale for overall tracking
+            setAllScores(prev => [...prev, Math.round(finalScoreVal / 10)]); // Convert 0-100 to 0-10 scale for overall tracking
             
-            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: Math.round(evaluation.finalScore / 10) }];
+            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: Math.round(finalScoreVal / 10) }];
             
             setAiMood("Compressing memory state...");
             const memResponse = await fetch("/api/memory/compress", {
@@ -307,7 +393,7 @@ export default function InterviewPage() {
                 body: JSON.stringify({ 
                     previousState: session.candidate_memory,
                     latestQuestion: questions[currentQuestion],
-                    latestAnswer: `[Code Submission] Score: ${evaluation.finalScore}. Recommendations: ${evaluation.recommendations?.join(", ")}`,
+                    latestAnswer: `[Code Submission] Score: ${finalScoreVal}. Recommendations: ${evaluation.recommendations?.join(", ")}`,
                     latestEvaluation: evaluation
                 }),
             });
@@ -318,7 +404,7 @@ export default function InterviewPage() {
                 ...session,
                 question_count: session.question_count + 1,
                 history: newHistory,
-                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + ((evaluation.finalScore / 10) - 5) * 4)),
+                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + ((finalScoreVal / 10) - 5) * 4)),
                 candidate_memory: memData.memory
             };
 
@@ -334,22 +420,18 @@ export default function InterviewPage() {
             
             const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
             setSession(finalSession);
-            setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: `Final Score: ${evaluation.finalScore}/100. ${evaluation.weaknesses?.join(", ")}`, timestamp: Date.now() }]);
+            setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: `Final Score: ${finalScoreVal}/100. ${evaluation.weaknesses?.join(", ")}`, timestamp: Date.now() }]);
 
             if (finalSession.state === InterviewState.CLOSING) {
-                setAiMood("Generating Recruiter Report...");
-                const rResponse = await fetch("/api/reporting", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: cheatingRisk === "High" ? 100 : 0, stress_level: 20 } }),
-                });
-                const rData = await rResponse.json();
-                if (rData.success) {
-                    setRecruiterReport(rData.report);
-                    setInterviewFinished(true);
-                }
+                setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
+                setCurrentQuestion(prev => prev + 1);
+                setAnswer("");
+                setAiMood("Closing question");
+                setIsCodingMode(false); // Make sure to exit coding mode so they can type/speak their closing response!
             } else {
                 setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
+                setCurrentQuestion(prev => prev + 1);
+                setAnswer("");
                 setAiMood("Ready for next question");
             }
         } catch (error: any) {
@@ -361,12 +443,61 @@ export default function InterviewPage() {
         }
     };
 
+    const forceCloseSession = async () => {
+        if (!session) return;
+        setAiMood("Time is up! Wrapping up the interview...");
+        try {
+            const finalSession = {
+                ...session,
+                state: InterviewState.CLOSING,
+            };
+            setSession(finalSession);
+            setAiMood("Generating Recruiter Report...");
+            const rResponse = await fetch("/api/reporting", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: cheatingRisk === "High" ? 100 : 0, stress_level: 20 } }),
+            });
+            const rData = await rResponse.json();
+            if (rData.success) {
+                setRecruiterReport(rData.report);
+                setInterviewFinished(true);
+            }
+
+            if (organizationId && candidateId) {
+                try {
+                    setAiMood("Finalizing Unified Hiring Decision...");
+                    await fetch("/api/evaluation/decision", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            sessionId: session.id,
+                            organizationId,
+                            candidateId
+                        })
+                    });
+                    setAiMood("Interview completed successfully");
+                } catch (decErr) {
+                    console.error("Failed to generate unified decision:", decErr);
+                }
+            }
+        } catch (err) {
+            console.error("Error in forceCloseSession:", err);
+        }
+    };
+
     const handleSilenceDetected = (finalPayload: string) => {
         setAnswer(finalPayload);
         evaluateAnswer(finalPayload);
     };
 
     const { isListening, transcript: liveTranscript, startListening, stopListening, telemetry } = useConversationalVoice(handleSilenceDetected);
+
+    useEffect(() => {
+        if (isListening && liveTranscript) {
+            setAnswer(liveTranscript);
+        }
+    }, [liveTranscript, isListening]);
 
     useEffect(() => {
         setSpeechPace(telemetry.speechPace > 120 ? "Fast" : telemetry.speechPace > 60 ? "Normal" : "Slow");
@@ -453,6 +584,7 @@ export default function InterviewPage() {
 
             // Phase 3: Start Interview Orchestration
             const initialSession: InterviewSession = {
+                id: sessionId,
                 state: InterviewState.INTRODUCTION,
                 question_count: 0,
                 time_elapsed_seconds: 0,
@@ -545,7 +677,14 @@ export default function InterviewPage() {
         if (questions.length === 0 || interviewFinished || timeLeft <= 0) return;
 
         const timer = setInterval(() => {
-            setTimeLeft((prev) => prev - 1);
+            setTimeLeft((prev) => {
+                if (prev <= 1) {
+                    clearInterval(timer);
+                    forceCloseSession();
+                    return 0;
+                }
+                return prev - 1;
+            });
         }, 1000);
 
         return () => clearInterval(timer);
@@ -615,7 +754,7 @@ export default function InterviewPage() {
             window.speechSynthesis.cancel();
         };
 
-    }, [currentQuestion, questions]);
+    }, [currentQuestion, questions[currentQuestion]]);
 
     useEffect(() => {
 
@@ -639,6 +778,36 @@ export default function InterviewPage() {
         }
 
     }, [interviewFinished]);
+
+    // Periodically sync session state & telemetry to the database (every 5 seconds)
+    useEffect(() => {
+        if (!session || !session.id) return;
+
+        const syncInterval = setInterval(async () => {
+            try {
+                const confidenceVal = voiceConfidence === "Strong" ? 90 : voiceConfidence === "Moderate" ? 70 : 40;
+                
+                const telemetryPayload = {
+                    overallConfidence: confidenceVal,
+                    visualFocus: eyeContactScore,
+                    suspicionIndex: cheatingRisk === "High" ? 80 : 10,
+                    phase: session.state,
+                    question: questions[currentQuestion] || "Generate interview questions",
+                    // Map history structure or current transcript status
+                    transcript: session.history.map(h => [
+                        { role: "ai", text: h.question },
+                        { role: "candidate", text: h.answer }
+                    ]).flat()
+                };
+
+                await syncSessionStateAction(session.id!, telemetryPayload);
+            } catch (err) {
+                console.error("Telemetry sync failed:", err);
+            }
+        }, 5000);
+
+        return () => clearInterval(syncInterval);
+    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion]);
 
     useEffect(() => {
 
@@ -712,6 +881,46 @@ export default function InterviewPage() {
         };
 
     }, []);
+    if (interviewFinished) {
+        return (
+            <main className="relative min-h-screen overflow-y-auto bg-brand-bg text-brand-fg py-12 px-6">
+                <BackgroundEffects />
+                {!isFullScreen && <Navbar />}
+                <div className="relative z-10 max-w-5xl mx-auto mt-12 text-center space-y-6">
+                    <motion.div
+                        initial={{ scale: 0.9, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ duration: 0.5 }}
+                        className="glass-panel p-8 md:p-12 rounded-[32px] border border-accent-green/20 shadow-2xl bg-brand-bg/60 backdrop-blur-3xl"
+                    >
+                        <div className="w-20 h-20 bg-accent-green/10 border border-accent-green/20 rounded-full flex items-center justify-center mx-auto mb-6 shadow-[0_0_40px_rgba(0,255,135,0.25)]">
+                            <span className="text-3xl">🎉</span>
+                        </div>
+                        <h1 className="text-3xl md:text-4xl font-black tracking-tight bg-gradient-to-r from-accent-green to-accent-emerald bg-clip-text text-transparent">
+                            Interview Completed!
+                        </h1>
+                        <p className="text-sm md:text-base text-brand-fg/60 font-medium max-w-lg mx-auto mt-3">
+                            Thank you for completing the interview. Your answers and performance telemetry have been securely evaluated.
+                        </p>
+
+                        <div className="mt-8 text-left">
+                            <RecruiterReportComponent evaluations={allEvaluations} />
+                        </div>
+
+                        <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
+                            <button
+                                onClick={() => router.push("/dashboard")}
+                                className="px-8 py-4 bg-brand-fg text-brand-bg hover:opacity-90 font-bold rounded-xl shadow-lg transition-all"
+                            >
+                                Return to Dashboard
+                            </button>
+                        </div>
+                    </motion.div>
+                </div>
+            </main>
+        );
+    }
+
     return (
         <main className="relative min-h-screen overflow-hidden bg-brand-bg text-brand-fg">
             
@@ -1021,9 +1230,6 @@ export default function InterviewPage() {
                     </PanelGroup>
 
                     <FeedbackCard feedback={feedback} />
-                    {interviewFinished && (
-                        <RecruiterReportComponent evaluations={allEvaluations} />
-                    )}
                 </motion.section>
 
             </div>

@@ -16,6 +16,18 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const queryError = params.get("error");
+    if (queryError === "unauthorized") {
+      setError("Please sign in to access enterprise resources.");
+    } else if (queryError === "unauthorized-role") {
+      setError("Access Denied: Candidate accounts cannot access recruiter dashboards.");
+    } else if (queryError === "candidate-login-restricted") {
+      setError("Candidate Sign-in Blocked: Candidates must use custom email invitation links rather than recruiter credentials.");
+    }
+  }, []);
+
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -35,7 +47,17 @@ export default function LoginPage() {
         throw new Error(result.error);
       }
       
-      router.push("/dashboard");
+      if (result?.redirect) {
+        if (result.redirect.includes("/login")) {
+          window.location.href = result.redirect;
+          return;
+        }
+        router.push(result.redirect);
+        router.refresh();
+        return;
+      }
+      
+      router.push("/enterprise/dashboard");
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Failed to authenticate.");
@@ -153,6 +175,9 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-6 flex flex-col gap-3">
+          <button onClick={() => handleOAuthLogin('google')} className="w-full flex items-center justify-center gap-3 bg-brand-fg/[0.02] dark:bg-white/[0.02] hover:bg-brand-fg/[0.04] dark:hover:bg-white/[0.04] border border-brand-fg/10 dark:border-white/10 py-3.5 rounded-xl text-sm font-medium transition-colors">
+            Continue with Google
+          </button>
           <button onClick={() => handleOAuthLogin('github')} className="w-full flex items-center justify-center gap-3 bg-brand-fg/[0.02] dark:bg-white/[0.02] hover:bg-brand-fg/[0.04] dark:hover:bg-white/[0.04] border border-brand-fg/10 dark:border-white/10 py-3.5 rounded-xl text-sm font-medium transition-colors">
             Continue with GitHub
           </button>

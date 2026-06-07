@@ -40,17 +40,22 @@ export async function login(formData: FormData) {
       set: { role: userRole }
     });
 
+    if (userRole === 'candidate') {
+      revalidatePath('/', 'layout')
+      return { redirect: '/login?error=candidate-login-restricted' }
+    }
+
     if (userRole === 'recruiter') {
       const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
       if (memberships.length === 0) {
         revalidatePath('/', 'layout')
-        redirect('/onboarding')
+        return { redirect: '/onboarding' }
       }
     }
   }
 
   revalidatePath('/', 'layout')
-  redirect('/enterprise/dashboard')
+  return { redirect: '/enterprise/dashboard' }
 }
 
 export async function signup(formData: FormData) {

@@ -101,11 +101,11 @@ export default function CreateRoomPage() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div>
                                     <label className="block text-sm font-medium text-brand-fg/70 mb-2">Duration (minutes): {duration}</label>
-                                    <input type="range" min="15" max="120" step="15" value={duration} onChange={e => setDuration(Number(e.target.value))} className="w-full accent-accent-green" />
+                                    <input type="range" min="1" max="120" step="1" value={duration} onChange={e => setDuration(Number(e.target.value))} className="w-full accent-accent-green" />
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-brand-fg/70 mb-2">Number of Questions: {questions}</label>
-                                    <input type="range" min="3" max="15" step="1" value={questions} onChange={e => setQuestions(Number(e.target.value))} className="w-full accent-accent-green" />
+                                    <input type="range" min="1" max="20" step="1" value={questions} onChange={e => setQuestions(Number(e.target.value))} className="w-full accent-accent-green" />
                                 </div>
                             </div>
                         </div>
@@ -153,11 +153,11 @@ export default function CreateRoomPage() {
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-brand-fg/70 mb-2">Number of Coding Questions: {codingQuestions}</label>
-                                        <input type="range" min="1" max="5" step="1" value={codingQuestions} onChange={e => setCodingQuestions(Number(e.target.value))} className="w-full accent-accent-green" />
+                                        <input type="range" min="1" max="10" step="1" value={codingQuestions} onChange={e => setCodingQuestions(Number(e.target.value))} className="w-full accent-accent-green" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-brand-fg/70 mb-2">Time Allocation (mins): {codingTime}</label>
-                                        <input type="range" min="15" max="60" step="15" value={codingTime} onChange={e => setCodingTime(Number(e.target.value))} className="w-full accent-accent-green" />
+                                        <input type="range" min="1" max="120" step="1" value={codingTime} onChange={e => setCodingTime(Number(e.target.value))} className="w-full accent-accent-green" />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-brand-fg/70 mb-2">Categories (Comma separated)</label>

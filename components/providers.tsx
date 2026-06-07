@@ -1,9 +1,10 @@
 "use client";
 
-import { ThemeProvider } from "next-themes";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
 import { useEffect } from "react";
+
+import { ThemeProvider } from "@/components/ui/theme-provider";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -28,9 +29,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <PostHogProvider client={posthog}>
-      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+      <ThemeProvider>
         {children}
       </ThemeProvider>
     </PostHogProvider>
   );
 }
+

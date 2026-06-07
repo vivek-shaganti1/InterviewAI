@@ -37,9 +37,27 @@ export default function ResumeUploader({ onIntelligenceReady }: ResumeUploaderPr
     formData.append("resume", file);
 
     try {
-      const res = await fetch("/api/resume-intelligence", {
+      // 1. Parse PDF file to text
+      const parseRes = await fetch("/api/resume", {
         method: "POST",
         body: formData,
+      });
+
+      if (!parseRes.ok) {
+        const parseErr = await parseRes.json().catch(() => ({}));
+        throw new Error(parseErr.error || "Failed to extract text from PDF");
+      }
+
+      const parseData = await parseRes.json();
+      const rawText = parseData.text;
+
+      // 2. Fetch structured intelligence from the text
+      const res = await fetch("/api/resume-intelligence", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ text: rawText }),
       });
 
       let data;

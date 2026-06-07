@@ -43,17 +43,26 @@ export async function POST(req: Request) {
 
         const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
         const role = roomRes[0]?.name || "a position";
-
-        const inviteUrl = `http://localhost:3000/join?token=${token}`; // Assuming local for dev
+        const roomCode = roomRes[0]?.roomCode || "";
+        const host = req.headers.get('host') || 'localhost:3000';
+        const protocol = host.includes('localhost') ? 'http' : 'https';
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || `${protocol}://${host}`;
+        const inviteUrl = `${baseUrl}/join/${roomCode}?token=${token}`;
 
         // 4. Send Email via Resend
-        const emailResult = await sendEmail({
-            to: candidateEmail,
-            subject: `You've been invited to interview at ${orgName}`,
-            html: emailTemplates.invitation(candidateName, orgName, role, inviteUrl),
-            type: 'invitation',
-            organizationId
-        });
+        let emailSent = false;
+        try {
+            const emailResult = await sendEmail({
+                to: candidateEmail,
+                subject: `You've been invited to interview at ${orgName}`,
+                html: emailTemplates.invitation(candidateName, orgName, role, inviteUrl),
+                type: 'invitation',
+                organizationId
+            });
+            emailSent = emailResult.success;
+        } catch (emailErr) {
+            console.error("Failed to send invitation email (non-blocking):", emailErr);
+        }
 
         // 5. Send Notification to Recruiter
         // In a real app we'd fetch the recruiter's email
@@ -63,7 +72,7 @@ export async function POST(req: Request) {
             success: true,
             inviteToken: token,
             inviteUrl,
-            emailSent: emailResult.success
+            emailSent
         });
 
     } catch (error: any) {

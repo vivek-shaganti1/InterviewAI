@@ -6,9 +6,8 @@ import { Activity, Code, MessageSquare, AlertTriangle } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 
-export default function LiveMonitoringPage() {
-  const params = useParams();
-  const roomId = params.roomId as string;
+export default function LiveMonitoringPage({ params }: { params: Promise<{ roomId: string }> }) {
+  const { roomId } = React.use(params);
   
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

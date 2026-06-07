@@ -1,0 +1,3 @@
+## 2026-06-04T17:16:48+05:30
+
+Simulate a real recruiter and candidate journey from signup to hiring decision and PDF report generation to identify any final launch blockers. See the full requirements in `/Users/vivekshaganti/Desktop/Projects/ai-interview-prep/.agents/ORIGINAL_REQUEST.md`. Please write your overall plan to `.agents/orchestrator/plan.md`, keep your progress in `.agents/orchestrator/progress.md`, and use `.agents/orchestrator/context.md` for context. Dispatch work to specialized agents as needed to fulfill the requirements, ensure tests are performed, and compile the final report.

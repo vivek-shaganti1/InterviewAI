@@ -14,7 +14,7 @@ export async function syncSessionStateAction(sessionId: string, payload: any) {
     await db.insert(replayEvents).values({
       sessionId,
       eventType: "autosave",
-      eventTimestamp: Date.now(), // absolute for now, or relative if you track start time
+      eventTimestamp: Math.floor(Date.now() / 1000), // absolute for now, or relative if you track start time
       metadata: payload,
     });
 

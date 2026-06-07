@@ -61,6 +61,19 @@ export const ReportRecommendationSchema = z.object({
   improvements: z.array(z.string()),
 });
 
+export const ReportAgentConsensusSchema = z.object({
+  techVerdict: z.string().optional(),
+  techConf: z.number().optional(),
+  behavioralVerdict: z.string().optional(),
+  behavioralConf: z.number().optional(),
+  authVerdict: z.string().optional(),
+  authConf: z.number().optional(),
+  telemetryVerdict: z.string().optional(),
+  telemetryConf: z.number().optional(),
+  recruiterVerdict: z.string().optional(),
+  recruiterConf: z.number().optional(),
+});
+
 export const ReportDataSchema = z.object({
   reportId: z.string(),
   generatedOn: z.string(),
@@ -72,6 +85,7 @@ export const ReportDataSchema = z.object({
   evaluation: ReportEvaluationSchema,
   telemetry: ReportTelemetrySchema,
   recommendation: ReportRecommendationSchema,
+  agents: ReportAgentConsensusSchema.optional(),
   // Graphs data
   scoreOverTime: z.array(z.number()),
   confidenceTrend: z.array(z.number()),

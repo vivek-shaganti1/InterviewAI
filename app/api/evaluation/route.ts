@@ -2,17 +2,33 @@ import { NextResponse } from "next/server";
 import { runTechnicalAgent, runBehavioralAgent, runAuthenticityAgent, runRecruiterAgent, runTelemetryAgent } from "@/lib/agents/evaluators";
 import { resolveAgentConsensus } from "@/lib/agents/consensus";
 import { interviewRepository } from "@/lib/db/repositories";
-
-export const runtime = "edge";
+import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
 
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const { question, answer, blueprint, history = [], telemetry = {} } = body;
+        const { question, answer, blueprint, history = [], telemetry = {}, sessionId } = body;
 
         if (!question || !answer) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
+
+        // Securely fetch room configuration from DB
+        let roomConfig = null;
+        if (sessionId) {
+            try {
+                const sessionDetails = await getSessionDetails(sessionId);
+                if (sessionDetails.data && sessionDetails.data.roomConfig) {
+                    roomConfig = sessionDetails.data.roomConfig;
+                }
+            } catch (dbErr) {
+                console.error("Error fetching room config in evaluation route:", dbErr);
+            }
+        }
+
+        const config = roomConfig as any;
+        const gradingStrictness = config?.gradingStrictness ?? 7;
+        const cheatingSensitivity = config?.cheatingSensitivity ?? 8;
 
         // AI Cost Optimization: Token Summarization / Truncation
         let optimizedHistory = history;
@@ -23,10 +39,10 @@ export async function POST(req: Request) {
 
         // Parallel Agent Execution Phase 1
         const [techResult, behavResult, authResult, telemetryResult] = await Promise.all([
-            runTechnicalAgent(question, answer, blueprint),
-            runBehavioralAgent(question, answer, blueprint),
-            runAuthenticityAgent(question, answer, optimizedHistory),
-            runTelemetryAgent(telemetry)
+            runTechnicalAgent(question, answer, blueprint, gradingStrictness),
+            runBehavioralAgent(question, answer, blueprint, gradingStrictness),
+            runAuthenticityAgent(question, answer, optimizedHistory, gradingStrictness),
+            runTelemetryAgent(telemetry, cheatingSensitivity)
         ]);
 
         // Sequential Agent Execution Phase 2 (Recruiter needs previous scores)

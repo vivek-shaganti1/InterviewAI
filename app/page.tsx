@@ -17,6 +17,7 @@ import Navbar from "@/components/ui/Navbar";
 import Hero from "@/components/ui/Hero";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import FeatureCards from "@/components/ui/FeatureCards";
+import Footer from "@/components/ui/Footer";
 
 export default function Home() {
   const [activeChartBar, setActiveChartBar] = useState<number | null>(null);
@@ -61,7 +62,7 @@ export default function Home() {
               <div className="flex h-3 w-3 rounded-full bg-red-400" />
               <div className="flex h-3 w-3 rounded-full bg-yellow-400" />
               <div className="flex h-3 w-3 rounded-full bg-green-400" />
-              <span className="text-xs font-black text-brand-fg/40 ml-2 tracking-widest uppercase">Mock_Session_Preview.log</span>
+              <span className="text-xs font-black text-brand-fg/40 ml-2 tracking-widest uppercase">AI_Analysis_Preview.log</span>
             </div>
 
             <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-brand-fg/5 dark:border-white/5 px-4 py-1.5 text-[10px] font-black tracking-widest text-accent-green uppercase">
@@ -89,7 +90,7 @@ export default function Home() {
                     cx="80"
                     cy="80"
                     r="64"
-                    className="stroke-brand-fg/5 dark:stroke-white/5"
+                    className="stroke-brand-fg/15 dark:stroke-white/15"
                     strokeWidth="10"
                     fill="transparent"
                   />
@@ -264,6 +265,9 @@ export default function Home() {
       <div className="pb-20">
         <FeatureCards />
       </div>
+
+      {/* Premium Footer with Company Details */}
+      <Footer />
     </main>
   );
 }

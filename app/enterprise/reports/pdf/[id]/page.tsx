@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { 
     interviewSessions, 
     candidates, 
@@ -9,15 +9,29 @@ import {
     evaluationReports,
     codingReviews,
     codingAttempts,
-    behavioralTelemetry
+    behavioralTelemetry,
+    users
 } from "@/lib/db/schema";
 import { notFound } from "next/navigation";
+import { createClient } from "@/utils/supabase/server";
 
-export default async function ReportPDFPage({ params }: { params: { id: string } }) {
-    const sessionId = params.id;
+export default async function ReportPDFPage({ params }: { params: Promise<{ id: string }> }) {
+    const { id: sessionId } = await params;
+
+    const dbClient = db!;
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+        notFound();
+    }
+
+    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+    if (!userRec || !userRec.organizationId) {
+        notFound();
+    }
 
     // 1. Fetch Session, Candidate, Org, Decision
-    const dbClient = db!;
     const decisionRecords = await dbClient
         .select({
             decision: hiringDecisions,
@@ -29,7 +43,10 @@ export default async function ReportPDFPage({ params }: { params: { id: string }
         .innerJoin(interviewSessions, eq(hiringDecisions.sessionId, interviewSessions.id))
         .innerJoin(candidates, eq(hiringDecisions.candidateId, candidates.id))
         .innerJoin(organizations, eq(hiringDecisions.organizationId, organizations.id))
-        .where(eq(hiringDecisions.sessionId, sessionId))
+        .where(and(
+            eq(hiringDecisions.sessionId, sessionId),
+            eq(hiringDecisions.organizationId, userRec.organizationId)
+        ))
         .limit(1);
 
     if (!decisionRecords || decisionRecords.length === 0) {

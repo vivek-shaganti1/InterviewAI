@@ -28,60 +28,25 @@ export async function createRoomAction(data: {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    // 1. Ensure an organization exists
-    let orgs = await db.select().from(organizations).limit(1);
-    if (orgs.length === 0) {
-        const [newOrg] = await db.insert(organizations).values({
-            name: "Acme AI Corp",
-            plan: "enterprise",
-        }).returning();
-        orgs = [newOrg];
+    if (!user) throw new Error("Unauthorized");
+
+    // Make sure the auth user has a users row
+    const existingUser = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
+    if (existingUser.length === 0 || !existingUser[0].organizationId) {
+        throw new Error("No organization configured. Please complete onboarding first.");
     }
-    const orgId = orgs[0].id;
+
+    const orgId = existingUser[0].organizationId;
 
     // 2. Ensure a recruiter exists (FK chain: users -> recruiters -> interview_rooms.created_by)
-    let recruiterId: string;
-    if (user) {
-        // Make sure the auth user has a users row
-        const existingUser = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
-        if (existingUser.length === 0) {
-            await db.insert(users).values({
-                id: user.id,
-                email: user.email || "recruiter@acmeai.com",
-                fullName: user.user_metadata?.full_name || "Recruiter",
-                role: "recruiter",
-            } as any);
-        }
-        // Make sure a recruiter row exists for this user
-        const existingRecruiter = await db.select().from(recruiters).where(eq(recruiters.id, user.id)).limit(1);
-        if (existingRecruiter.length === 0) {
-            await db.insert(recruiters).values({
-                id: user.id,
-                department: "Engineering",
-            } as any);
-        }
-        recruiterId = user.id;
-    } else {
-        // No auth user — use or create a demo recruiter
-        const existingRecruiters = await db.select().from(recruiters).limit(1);
-        if (existingRecruiters.length > 0) {
-            recruiterId = existingRecruiters[0].id;
-        } else {
-            // Create a demo user + recruiter
-            const demoUserId = crypto.randomUUID();
-            await db.insert(users).values({
-                id: demoUserId,
-                email: "demo@acmeai.com",
-                fullName: "Demo Recruiter",
-                role: "recruiter",
-            } as any);
-            await db.insert(recruiters).values({
-                id: demoUserId,
-                department: "Engineering",
-            } as any);
-            recruiterId = demoUserId;
-        }
+    const existingRecruiter = await db.select().from(recruiters).where(eq(recruiters.id, user.id)).limit(1);
+    if (existingRecruiter.length === 0) {
+        await db.insert(recruiters).values({
+            id: user.id,
+            department: "Engineering",
+        } as any);
     }
+    const recruiterId = user.id;
 
     // 3. Build room config
     const roomConfig: RoomConfig = {

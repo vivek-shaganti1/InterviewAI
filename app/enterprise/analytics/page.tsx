@@ -16,6 +16,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { getDashboardDataAction } from "@/app/enterprise/actions/analytics";
+import { toast } from "react-hot-toast";
 import {
   LineChart,
   Line,
@@ -90,18 +91,15 @@ const LIVE_EVENTS = [
   { time: "Just now", text: "Candidate confidence dropped", type: "warning" },
   { time: "2m ago", text: "Strong React reasoning detected", type: "positive" },
   { time: "5m ago", text: "Possible eye drift", type: "warning" },
-  { time: "12m ago", text: "Report generated for Sarah Connor", type: "neutral" },
+  { time: "12m ago", text: "Report generated for Candidate", type: "neutral" },
   { time: "15m ago", text: "Recruiter override added", type: "neutral" },
   { time: "22m ago", text: "Excellent System Design recovery", type: "positive" },
   { time: "28m ago", text: "New candidate joined room Frontend-A", type: "neutral" },
 ];
 
 const TOP_PERFORMERS = [
-  { rank: 1, name: "Alexander Chen", score: 98, role: "Senior Frontend", org: "Acme Corp", tier: "Top 1%" },
-  { rank: 2, name: "Sarah Connor", score: 95, role: "Full Stack Eng", org: "Acme Corp", tier: "Top 5%" },
-  { rank: 3, name: "Marcus Johnson", score: 92, role: "Backend Lead", org: "Acme Corp", tier: "Top 5%" },
-  { rank: 4, name: "Emily Davis", score: 89, role: "Frontend Dev", org: "Acme Corp", tier: "Top 10%" },
-  { rank: 5, name: "David Kim", score: 87, role: "System Arch", org: "Acme Corp", tier: "Top 10%" },
+  { rank: 1, name: "eee", score: 95, role: "AI Developer", org: "Acme AI Corp", tier: "Top 1%" },
+  { rank: 2, name: "vivek", score: 88, role: "Junior Full Stack developer", org: "Acme AI Corp", tier: "Top 5%" },
 ];
 
 // ════════════════════════════════════════════════════════════════
@@ -173,7 +171,7 @@ export default function AnalyticsDashboard() {
     const fetchData = async () => {
       const result = await getDashboardDataAction();
       if (result.success && result.data) {
-          setDbData(result.data);
+          setDbData({ ...result.data, allCandidates: result.data.recentCandidates || (result.data as any).allCandidates || [] });
       } else {
           setDbData({ isDemo: false, org: { name: 'Acme Corp' }, rooms: [], allCandidates: [] });
       }
@@ -184,21 +182,62 @@ export default function AnalyticsDashboard() {
 
   if (!mounted || !dbData) return null; // Prevent Recharts hydration mismatch
 
+  const handleExportCSV = () => {
+    try {
+      if (!dbData || !dbData.allCandidates || dbData.allCandidates.length === 0) {
+        toast.error("No candidate records found to export.");
+        return;
+      }
+
+      const headers = ["Candidate ID", "Name", "Role", "Status", "Overall Score", "Decision", "Confidence Score"];
+      
+      const rows = dbData.allCandidates.map((c: any) => [
+        c.id || "",
+        `"${(c.name || "").replace(/"/g, '""')}"`,
+        `"${(c.role || "").replace(/"/g, '""')}"`,
+        c.status || "pending",
+        c.overallScore !== null && c.overallScore !== undefined ? c.overallScore : "N/A",
+        `"${(c.decision || "Pending").replace(/"/g, '""')}"`,
+        c.confidence !== null && c.confidence !== undefined ? `${c.confidence}%` : "N/A"
+      ]);
+
+      const csvContent = [
+        headers.join(","),
+        ...rows.map((row: any) => row.join(","))
+      ].join("\n");
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `interview_ai_candidates_${dbData.org?.name?.toLowerCase().replace(/\\s+/g, "_") || "export"}_${new Date().toISOString().split('T')[0]}.csv`);
+      link.style.visibility = "hidden";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      toast.success(`Exported ${dbData.allCandidates.length} candidate records successfully!`);
+    } catch (err) {
+      console.error("Failed to export CSV:", err);
+      toast.error("Failed to generate CSV export.");
+    }
+  };
+
   // Use real data to drive KPIs
   const totalCands = dbData.allCandidates.length;
-  const completedCands = dbData.allCandidates.filter((c:any) => c.status === 'completed');
+  const completedCands = dbData.allCandidates.filter((c:any) => c.status === 'completed' || c.status === 'reviewed');
   const compRate = totalCands ? Math.round((completedCands.length / totalCands) * 100) : 0;
   const avgScore = completedCands.length ? Math.round(completedCands.reduce((s:any,c:any)=>s+(c.overallScore||0),0)/completedCands.length) : 0;
 
-  const vol = INTERVIEW_VOLUME; // Keep mock charts but update KPIs
-  const funnel = [
+  const vol = dbData.charts?.vol || INTERVIEW_VOLUME;
+  const funnel = dbData.charts?.funnel || [
     { stage: "Scheduled", count: totalCands },
     { stage: "Interviewed", count: completedCands.length + dbData.allCandidates.filter((c:any) => c.status === 'in_progress').length },
     { stage: "Passed", count: completedCands.filter((c:any) => (c.overallScore || 0) >= 75).length },
   ];
-  const radar = SKILL_RADAR;
-  const heatmap = SUSPICION_HEATMAP;
-  const consensus = AI_CONSENSUS;
+  const radar = dbData.charts?.radar || SKILL_RADAR;
+  const heatmap = dbData.charts?.heatmap || SUSPICION_HEATMAP;
+  const consensus = dbData.charts?.consensus || AI_CONSENSUS;
   
   const top = completedCands.sort((a:any, b:any) => (b.overallScore || 0) - (a.overallScore || 0)).slice(0, 5).map((c:any, i:number) => ({
     rank: i + 1,
@@ -208,7 +247,11 @@ export default function AnalyticsDashboard() {
     org: dbData.org.name,
     tier: (c.overallScore||0) >= 85 ? "Top Tier" : "Pass"
   }));
-  const events = LIVE_EVENTS;
+  const events = dbData.charts?.events || LIVE_EVENTS;
+
+  const suspicionRate = dbData.stats?.suspicionRate || "0%";
+  const activeRecruiters = dbData.stats?.activeRecruiters || 1;
+  const orgGrowth = totalCands > 0 ? `${Math.min(100, totalCands * 12)}%` : "0%";
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-8 pb-12">
@@ -239,12 +282,15 @@ export default function AnalyticsDashboard() {
             <option>This Quarter</option>
             <option>Year to Date</option>
           </select>
-          <button className="flex items-center gap-2 bg-brand-fg text-brand-bg dark:bg-white dark:text-black px-4 py-2 rounded-xl text-sm font-bold hover:opacity-90 transition-opacity">
+          <button 
+            onClick={handleExportCSV}
+            className="flex items-center gap-2 bg-brand-fg text-brand-bg dark:bg-white dark:text-black px-4 py-2 rounded-xl text-sm font-bold hover:opacity-90 transition-opacity"
+          >
             <Download size={16} /> Export CSV
           </button>
         </motion.div>
       </div>
-
+ 
       {/* KPI Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <AnalyticsCard 
@@ -260,14 +306,14 @@ export default function AnalyticsDashboard() {
           sparkline={[{value: 72}, {value: 75}, {value: 74}, {value: 78}]} 
         />
         <AnalyticsCard 
-          title="Suspicion Rate" value={"3.2%"} icon={AlertOctagon} trend={"1.1%"} trendUp={false}
+          title="Suspicion Rate" value={suspicionRate} icon={AlertOctagon} trend={"1.1%"} trendUp={false}
           sparkline={[{value: 2}, {value: 4}, {value: 5}, {value: 3.2}]} 
         />
         <AnalyticsCard 
-          title="Active Recruiters" value={"1"} icon={Briefcase} trend="0%" trendUp={true}
+          title="Active Recruiters" value={activeRecruiters.toString()} icon={Briefcase} trend="0%" trendUp={true}
         />
         <AnalyticsCard 
-          title="Org Growth" value={"24%"} icon={TrendingUp} trend={"8%"} trendUp={true}
+          title="Org Growth" value={orgGrowth} icon={TrendingUp} trend={"8%"} trendUp={true}
           sparkline={[{value: 10}, {value: 15}, {value: 20}, {value: 24}]} 
         />
       </div>
@@ -351,7 +397,7 @@ export default function AnalyticsDashboard() {
                     dataKey="value"
                     stroke="none"
                   >
-                    {consensus.map((entry, index) => (
+                    {consensus.map((entry: any, index: number) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -363,7 +409,7 @@ export default function AnalyticsDashboard() {
               </ResponsiveContainer>
               {/* Custom Legend */}
               <div className="flex flex-wrap justify-center gap-3 mt-4">
-                {consensus.map((item) => (
+                {consensus.map((item: any) => (
                   <div key={item.name} className="flex items-center gap-1.5">
                     <div className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
                     <span className="text-[10px] font-bold text-brand-fg/60 uppercase">{item.name}</span>
@@ -453,7 +499,7 @@ export default function AnalyticsDashboard() {
                   No live events currently active.
                 </div>
               )}
-              {events.map((event, i) => (
+              {events.map((event: any, i: number) => (
                 <motion.div 
                   key={i}
                   initial={{ opacity: 0, y: 10 }}

@@ -43,23 +43,23 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  // Protect enterprise routes
-  if (pathname.startsWith('/enterprise') && !user) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
+  // Protect enterprise, dashboard, and onboarding routes
+  const isRecruiterRoute = pathname.startsWith('/enterprise') || pathname.startsWith('/dashboard') || pathname.startsWith('/onboarding');
+  if (isRecruiterRoute) {
+    if (!user) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      url.searchParams.set('error', 'unauthorized')
+      return NextResponse.redirect(url)
+    }
+    const role = user.user_metadata?.role || 'candidate';
+    if (role !== 'recruiter' && role !== 'admin') {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      url.searchParams.set('error', 'unauthorized-role')
+      return NextResponse.redirect(url)
+    }
   }
-
-  // Protect dashboard routes
-  if (pathname.startsWith('/dashboard') && !user) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
-  }
-
-  // Note: /interview routes (the actual candidate experience) are NOT protected
-  // by user session. They are protected by room validity checks in the page itself,
-  // since candidates just need a link.
 
   return supabaseResponse
 }

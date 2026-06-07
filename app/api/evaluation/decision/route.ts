@@ -10,8 +10,11 @@ import {
     behavioralTelemetry,
     candidateInvitations,
     hiringDecisions,
-    candidateResumes
+    candidateResumes,
+    users,
+    organizations
 } from "@/lib/db/schema";
+import { sendEmail, emailTemplates } from "@/lib/email/resend";
 import Groq from "groq-sdk";
 
 export const runtime = "nodejs";
@@ -125,12 +128,15 @@ Return strictly valid JSON matching this structure:
         const structuredResult = JSON.parse(rawJson);
 
         // 6. Save Decision to DB
+        const rawConf = structuredResult.confidence_score || 85;
+        const confidenceScoreInt = Math.round(rawConf <= 1 ? rawConf * 100 : rawConf);
+
         await dbClient.insert(hiringDecisions).values({
             sessionId,
             candidateId,
             organizationId,
             decision: structuredResult.decision,
-            confidenceScore: structuredResult.confidence_score,
+            confidenceScore: confidenceScoreInt,
             whyPassed: structuredResult.why_passed,
             whyFailed: structuredResult.why_failed,
             majorStrengths: structuredResult.major_strengths,
@@ -140,6 +146,55 @@ Return strictly valid JSON matching this structure:
             skillsBreakdown: structuredResult.skills_breakdown,
             executiveSummary: structuredResult.executive_summary,
         });
+
+        // 7. Update Session Status to completed
+        try {
+            await dbClient.update(interviewSessions)
+                .set({ status: 'completed' })
+                .where(eq(interviewSessions.id, sessionId));
+        } catch (dbErr) {
+            console.error("Failed to update session status to completed:", dbErr);
+        }
+
+        // 8. Fetch Organization & Recruiters to send emails
+        try {
+            const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
+            const org = orgs[0] || { name: "AI Interview Prep" };
+
+            const recruitersList = await dbClient.select({
+                email: users.email,
+                fullName: users.fullName
+            })
+            .from(users)
+            .where(eq(users.organizationId, organizationId));
+
+            const recruiterEmail = recruitersList[0]?.email || 'recruiter@example.com';
+            const recruiterName = recruitersList[0]?.fullName || 'Recruiter';
+
+            // Candidate Completion Email
+            if (candidate.email) {
+                await sendEmail({
+                    to: candidate.email,
+                    subject: `Interview Completed - ${org.name}`,
+                    html: emailTemplates.completion(candidate.fullName || "Candidate", org.name),
+                    type: "completion",
+                    organizationId,
+                    candidateId
+                });
+            }
+
+            // Recruiter Notification Email
+            await sendEmail({
+                to: recruiterEmail,
+                subject: `Candidate Assessment Finished: ${candidate.fullName || "Candidate"}`,
+                html: emailTemplates.notification(recruiterName, candidate.fullName || "Candidate", "completed their interview"),
+                type: "notification",
+                organizationId,
+                candidateId
+            });
+        } catch (emailErr) {
+            console.error("Failed to send completion emails:", emailErr);
+        }
 
         return NextResponse.json({ success: true, decision: structuredResult });
 

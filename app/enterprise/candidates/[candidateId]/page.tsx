@@ -16,18 +16,44 @@ import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, 
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { and } from "drizzle-orm";
 
-export default async function CandidateCommandCenter({ params }: { params: { candidateId: string } }) {
-    const candidateId = params.candidateId;
+export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
+    const { candidateId } = await params;
+    
+    // Validate UUID to prevent Postgres runtime errors on invalid IDs like 'invite'
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(candidateId)) {
+        notFound();
+    }
 
     const dbClient = db!;
-    // Fetch Candidate
-    const candidateRecs = await dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1);
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+        notFound();
+    }
+
+    const { users } = await import("@/lib/db/schema");
+    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+    if (!userRec || !userRec.organizationId) {
+        notFound();
+    }
+
+    // Fetch Candidate and verify organization bounds
+    const candidateRecs = await dbClient.select()
+        .from(candidates)
+        .where(and(
+            eq(candidates.id, candidateId),
+            eq(candidates.organizationId, userRec.organizationId)
+        ))
+        .limit(1);
     if (!candidateRecs.length) notFound();
     const candidate = candidateRecs[0];
 
     // Fetch Organization
-    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, candidate.organizationId)).limit(1);
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
     const org = orgs[0];
 
     // Fetch Session

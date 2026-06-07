@@ -1,8 +1,9 @@
 import { db } from "@/lib/db/adapters/postgres";
-import { codingReviews } from "@/lib/db/schema";
+import { codingReviews, codingQuestions, codingAttempts } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import Groq from "groq-sdk";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
 
 export const runtime = "edge";
 
@@ -95,14 +96,50 @@ memory: ${execution?.memory || "N/A"}
 
         const evaluation = CodeEvaluationSchema.parse(JSON.parse(res.choices[0]?.message?.content || "{}"));
 
-        if (attemptId && sessionId && candidateId) {
-            await db.insert(codingReviews).values({
-                attemptId,
-                sessionId,
-                candidateId,
-                aiReview: evaluation,
-                overallScore: evaluation.score
-            });
+        let finalAttemptId = attemptId;
+        if (!finalAttemptId && sessionId && candidateId) {
+            try {
+                let qId;
+                const existingQ = await db.select({ id: codingQuestions.id }).from(codingQuestions).where(eq(codingQuestions.sessionId, sessionId)).limit(1);
+                if (existingQ.length > 0) {
+                    qId = existingQ[0].id;
+                } else {
+                    const [newQ] = await db.insert(codingQuestions).values({
+                        sessionId,
+                        questionText: question || "Coding Question",
+                        category: "Coding",
+                        difficulty: "Medium",
+                    }).returning({ id: codingQuestions.id });
+                    qId = newQ.id;
+                }
+
+                const [newAttempt] = await db.insert(codingAttempts).values({
+                    questionId: qId,
+                    sessionId,
+                    candidateId,
+                    sourceCode: source_code,
+                    language,
+                    executionResult: execution ? execution : null,
+                }).returning({ id: codingAttempts.id });
+                
+                finalAttemptId = newAttempt.id;
+            } catch (dbErr) {
+                console.error("Failed to dynamically insert coding attempt:", dbErr);
+            }
+        }
+
+        if (finalAttemptId && sessionId && candidateId) {
+            try {
+                await db.insert(codingReviews).values({
+                    attemptId: finalAttemptId,
+                    sessionId,
+                    candidateId,
+                    aiReview: evaluation,
+                    overallScore: evaluation.score
+                });
+            } catch (dbErr) {
+                console.error("Failed to insert coding review:", dbErr);
+            }
         }
 
         return NextResponse.json({

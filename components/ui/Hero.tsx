@@ -1,11 +1,53 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
+import toast from "react-hot-toast";
+import { joinWaitlistAction, getWaitlistCountAction } from "@/app/actions/waitlist";
 
 export default function Hero() {
   const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [waitlistCount, setWaitlistCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function fetchCount() {
+      const res = await getWaitlistCountAction();
+      if (res.success && typeof res.count === "number") {
+        setWaitlistCount(res.count);
+      }
+    }
+    fetchCount();
+  }, []);
+
+  const handleWaitlistSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email) {
+      toast.error("Please enter your email.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await joinWaitlistAction(email, "landing_page");
+      if (res.success) {
+        toast.success(res.message || "Successfully joined waitlist!");
+        setEmail("");
+        if (typeof res.signupCount === "number") {
+          setWaitlistCount(res.signupCount);
+        }
+      } else {
+        toast.error(res.error || "Failed to join waitlist.");
+      }
+    } catch (err) {
+      toast.error("An unexpected error occurred.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const containerVariants: any = {
     hidden: { opacity: 0 },
     visible: {
@@ -88,21 +130,35 @@ export default function Hero() {
       <motion.div variants={itemVariants} className="mt-10 flex flex-col items-center gap-6 w-full max-w-md">
         
         {/* Waitlist Capture Form */}
-        <div className="flex w-full relative">
-            <input 
-                type="email" 
-                placeholder="Enter work email for early access" 
-                className="w-full bg-white/5 border border-white/10 rounded-full py-4 pl-6 pr-32 text-white focus:outline-none focus:border-accent-green/50 transition"
-            />
-            <button className="absolute right-2 top-2 bottom-2 bg-white text-black font-bold px-6 rounded-full hover:bg-gray-200 transition text-sm">
-                Join Waitlist
-            </button>
-        </div>
+        <form onSubmit={handleWaitlistSubmit} className="flex flex-col w-full gap-2">
+          <div className="flex w-full relative">
+              <input 
+                  type="email" 
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter work email for early access" 
+                  disabled={loading}
+                  className="w-full bg-brand-fg/[0.05] border border-brand-fg/10 rounded-full py-4 pl-6 pr-32 text-brand-fg placeholder-brand-fg/40 focus:outline-none focus:border-accent-green/50 transition disabled:opacity-55"
+              />
+              <button 
+                  type="submit"
+                  disabled={loading}
+                  className="absolute right-2 top-2 bottom-2 bg-brand-fg text-brand-bg font-bold px-6 rounded-full hover:opacity-90 transition text-sm flex items-center justify-center min-w-[110px]"
+              >
+                  {loading ? <Loader2 size={16} className="animate-spin text-brand-bg" /> : "Join Waitlist"}
+              </button>
+          </div>
+          {waitlistCount !== null && (
+            <p className="text-xs text-brand-fg/50 font-medium mt-1">
+              Join {waitlistCount} recruiters already on the waitlist
+            </p>
+          )}
+        </form>
 
         <div className="flex items-center gap-4 w-full">
-            <div className="h-[1px] bg-white/10 flex-1" />
+            <div className="h-[1px] bg-brand-fg/10 flex-1" />
             <span className="text-xs text-brand-fg/40 uppercase tracking-widest font-mono">or</span>
-            <div className="h-[1px] bg-white/10 flex-1" />
+            <div className="h-[1px] bg-brand-fg/10 flex-1" />
         </div>
 
         {/* Primary CTA: Live Product Flow */}

@@ -1,16 +1,51 @@
 import { NextResponse } from "next/server";
+import { db } from "@/lib/db/adapters/postgres";
+import { hiringDecisions, candidates, interviewSessions } from "@/lib/db/schema";
+import { createClient } from "@/lib/supabase/server";
+import { eq, desc } from "drizzle-orm";
 
 export async function GET() {
-  // Temporary mock data for enterprise reports API
-  // This will eventually be connected to the Database Abstraction Layer
-  const MOCK_REPORTS = [
-    { id: "REP-25-5F18-A73B", candidate: "Nathanial Dough", role: "Software Engineer", score: 86, date: "May 18, 2025", status: "Ready" },
-    { id: "REP-25-8A19-B42C", candidate: "Sarah Jenkins", role: "Backend Developer", score: 42, date: "May 19, 2025", status: "Flagged" },
-    { id: "REP-25-9C20-D51E", candidate: "David Kim", role: "Fullstack Engineer", score: 72, date: "May 20, 2025", status: "Ready" },
-  ];
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  return NextResponse.json({
-    success: true,
-    data: MOCK_REPORTS
-  });
+    const dbClient = db!;
+    const { users } = await import("@/lib/db/schema");
+    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+    if (!userRec || !userRec.organizationId) {
+      return NextResponse.json({ error: "No organization found" }, { status: 403 });
+    }
+
+    const reportsList = await dbClient
+      .select({
+        id: hiringDecisions.sessionId,
+        candidateName: candidates.fullName,
+        roleAppliedFor: interviewSessions.roleAppliedFor,
+        score: hiringDecisions.confidenceScore,
+        decision: hiringDecisions.decision,
+        createdAt: hiringDecisions.createdAt,
+      })
+      .from(hiringDecisions)
+      .innerJoin(interviewSessions, eq(hiringDecisions.sessionId, interviewSessions.id))
+      .innerJoin(candidates, eq(hiringDecisions.candidateId, candidates.id))
+      .where(eq(hiringDecisions.organizationId, userRec.organizationId))
+      .orderBy(desc(hiringDecisions.createdAt));
+
+    return NextResponse.json({
+      success: true,
+      data: reportsList.map(r => ({
+        id: r.id,
+        candidate: r.candidateName,
+        role: r.roleAppliedFor || "Software Engineer",
+        score: r.score || 0,
+        date: r.createdAt.toLocaleDateString(),
+        status: r.decision
+      }))
+    });
+  } catch (error: any) {
+    console.error("Failed to query reports endpoint:", error);
+    return NextResponse.json({ error: error.message || "Failed to query reports" }, { status: 500 });
+  }
 }

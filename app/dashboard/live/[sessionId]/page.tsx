@@ -3,17 +3,14 @@
 import { useState, useEffect, use } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Activity, ShieldAlert, CheckCircle2, MessageSquare, Terminal, Eye, BrainCircuit, HeartPulse, Clock, PlayCircle, Lock, Code } from "lucide-react";
+import { getLatestSessionStateAction } from "@/app/interview/actions/sync";
 
 export default function LiveCommandCenter({ params }: { params: Promise<{ sessionId: string }> }) {
     const { sessionId } = use(params);
     const [elapsed, setElapsed] = useState(0);
     const [isDemo, setIsDemo] = useState(true);
 
-    useEffect(() => {
-        setIsDemo(true);
-    }, []);
-
-    const mockEvents = isDemo ? [
+    const mockEvents = [
         { time: "00:01", type: "system", msg: "Connecting to candidate...", alert: false },
         { time: "00:05", type: "system", msg: "Interview started. AI initializing context...", alert: false },
         { time: "00:15", type: "ai", msg: "Candidate explaining previous experience at Google.", alert: false },
@@ -21,7 +18,7 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
         { time: "00:45", type: "system", msg: "High latency detected in candidate's video feed.", alert: true },
         { time: "01:00", type: "ai", msg: "Candidate struggling with consistency models. Prompting for clarification.", alert: false },
         { time: "01:20", type: "telemetry", msg: "Candidate looking away from screen frequently.", alert: true }
-    ] : [];
+    ];
 
     const [events, setEvents] = useState<typeof mockEvents>([]);
     
@@ -31,8 +28,50 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
     const [cheating, setCheating] = useState(5);
     const [phase, setPhase] = useState("TECHNICAL");
     const [question, setQuestion] = useState("Can you design a scalable microservices architecture for a ride-sharing app?");
+    const [liveTranscriptText, setLiveTranscriptText] = useState<Array<{role: string, text: string}>>([]);
 
-    // Simulate Live Timeline Feed
+    // Poll live state from DB
+    useEffect(() => {
+        const fetchState = async () => {
+            try {
+                const res = await getLatestSessionStateAction(sessionId);
+                if (res.success && res.data) {
+                    setIsDemo(false);
+                    const state = res.data as any;
+                    setConfidence(state.overallConfidence ?? 85);
+                    setFocus(state.visualFocus ?? 90);
+                    setCheating(state.suspicionIndex ?? 5);
+                    setPhase(state.phase ?? "TECHNICAL");
+                    setQuestion(state.question ?? "");
+                    if (state.transcript && Array.isArray(state.transcript)) {
+                        setLiveTranscriptText(state.transcript);
+                    }
+                    // Generate event stream from telemetry history if any
+                    const timeStr = `${Math.floor(elapsed / 60).toString().padStart(2, '0')}:${(elapsed % 60).toString().padStart(2, '0')}`;
+                    
+                    setEvents(prev => {
+                        const newEvent = {
+                            time: timeStr,
+                            type: state.cheatingRisk === "High" ? "telemetry" : "system",
+                            msg: state.cheatingRisk === "High" ? "Candidate looking away from screen frequently." : `State synced. Phase: ${state.phase}`,
+                            alert: state.cheatingRisk === "High"
+                        };
+                        // Prevent duplicates
+                        if (prev.length > 0 && prev[0].msg === newEvent.msg) return prev;
+                        return [newEvent, ...prev].slice(0, 10);
+                    });
+                }
+            } catch (err) {
+                console.error("Failed to fetch live monitoring state:", err);
+            }
+        };
+
+        fetchState();
+        const poll = setInterval(fetchState, 3000);
+        return () => clearInterval(poll);
+    }, [sessionId, elapsed]);
+
+    // Simulate Live Timeline Feed (Only used when isDemo is true)
     useEffect(() => {
         const interval = setInterval(() => {
             setElapsed(prev => prev + 1);
@@ -41,6 +80,7 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
     }, []);
 
     useEffect(() => {
+        if (!isDemo) return;
         if (elapsed > 0 && elapsed % 5 === 0 && events.length < mockEvents.length) {
             setEvents(prev => [mockEvents[prev.length], ...prev]);
             
@@ -55,7 +95,7 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
                 setCheating(prev => Math.max(5, prev - 10));
             }
         }
-    }, [elapsed, events.length]);
+    }, [elapsed, events.length, isDemo]);
 
     const formatTime = (seconds: number) => {
         const m = Math.floor(seconds / 60).toString().padStart(2, '0');
@@ -188,10 +228,23 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
                             </div>
                             
                             <div className="flex-1 p-6 overflow-y-auto font-sans text-brand-fg/80 leading-relaxed text-sm space-y-4">
-                                <p><strong>AI:</strong> Welcome! Let's start with a warm-up. Can you walk me through your experience at Amazon?</p>
-                                <p><strong>Candidate:</strong> Sure. At Amazon I worked on the Prime Video backend, focusing on scalable microservices in Go and DynamoDB...</p>
-                                <p><strong>AI:</strong> That's impressive. How did you handle partition key hotspots in DynamoDB?</p>
-                                <p className="text-white"><strong>Candidate:</strong> We implemented a write-sharding strategy... <span className="text-brand-fg/40 animate-pulse">actually, wait, let me rephrase that...</span></p>
+                                {isDemo ? (
+                                    <>
+                                        <p><strong>AI:</strong> Welcome! Let's start with a warm-up. Can you walk me through your experience at Amazon?</p>
+                                        <p><strong>Candidate:</strong> Sure. At Amazon I worked on the Prime Video backend, focusing on scalable microservices in Go and DynamoDB...</p>
+                                        <p><strong>AI:</strong> That's impressive. How did you handle partition key hotspots in DynamoDB?</p>
+                                        <p className="text-white"><strong>Candidate:</strong> We implemented a write-sharding strategy... <span className="text-brand-fg/40 animate-pulse">actually, wait, let me rephrase that...</span></p>
+                                    </>
+                                ) : (
+                                    liveTranscriptText.map((t, idx) => (
+                                        <p key={idx} className={t.role === "candidate" || t.role === "user" ? "text-white" : ""}>
+                                            <strong>{t.role === "candidate" || t.role === "user" ? "Candidate" : "AI"}:</strong> {t.text}
+                                        </p>
+                                    ))
+                                )}
+                                {!isDemo && liveTranscriptText.length === 0 && (
+                                    <p className="text-brand-fg/40 italic">Waiting for interview conversation to begin...</p>
+                                )}
                             </div>
                             
                             {/* Gradient Fade */}

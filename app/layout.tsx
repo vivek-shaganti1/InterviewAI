@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { RuntimeShield } from "@/components/system/RuntimeShield";
+import { ThemeScript } from "@/components/system/ThemeScript";
 import { Toaster } from "react-hot-toast";
+import { CinematicIntroProvider } from "@/components/system/CinematicIntroProvider";
 
 export const metadata: Metadata = {
   title: "InterviewAI | The Next-Generation Technical Interview Platform",
@@ -16,10 +18,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body className={`font-sans antialiased text-brand-fg bg-brand-bg relative overflow-x-hidden`} suppressHydrationWarning>
         <RuntimeShield />
         <Providers>
+          <CinematicIntroProvider>
             {children}
+          </CinematicIntroProvider>
         </Providers>
             <Toaster position="bottom-right" toastOptions={{
               style: {

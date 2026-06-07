@@ -24,36 +24,43 @@ export async function completeOnboardingAction(formData: FormData) {
     throw new Error("Missing required fields");
   }
 
-  // 1. Create Organization
-  const [org] = await db.insert(organizations).values({
-    name: orgName,
-    slug: orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    ownerId: user.id,
-  }).returning();
+  await db.transaction(async (tx) => {
+    // 1. Create Organization
+    const [org] = await tx.insert(organizations).values({
+      name: orgName,
+      slug: orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      ownerId: user.id,
+    }).returning();
 
-  // 2. Update user name
-  await db.update(users)
-    .set({ fullName: recruiterName, organizationId: org.id })
-    .where(eq(users.id, user.id));
+    // 2. Update user name
+    await tx.update(users)
+      .set({ fullName: recruiterName, organizationId: org.id })
+      .where(eq(users.id, user.id));
 
-  // 3. Add to organizationMembers
-  await db.insert(organizationMembers).values({
-    organizationId: org.id,
-    userId: user.id,
-    role: 'owner',
-    permissions: ["manage_team", "view_reports", "create_rooms"],
-  });
+    // 3. Add to organizationMembers
+    await tx.insert(organizationMembers).values({
+      organizationId: org.id,
+      userId: user.id,
+      role: 'owner',
+      permissions: ["manage_team", "view_reports", "create_rooms"],
+    });
 
-  // 4. Create initial Interview Room
-  await db.insert(interviewRooms).values({
-    organizationId: org.id,
-    createdBy: user.id, // we treat recruiterId as userId in this context
-    name: roleTitle,
-    roomCode: Math.random().toString(36).substring(2, 8).toUpperCase(),
-    roomConfig: {
-      roleTitle,
-      jobDescription: jd,
-      persona: "technical_interviewer"
+    // 4. Create initial Interview Room
+    await tx.insert(interviewRooms).values({
+      organizationId: org.id,
+      createdBy: user.id, // we treat recruiterId as userId in this context
+      name: roleTitle,
+      roomCode: Math.random().toString(36).substring(2, 8).toUpperCase(),
+      roomConfig: {
+        roleTitle,
+        jobDescription: jd,
+        persona: "technical_interviewer"
+      }
+    });
+
+    // 5. Integrity Validation
+    if (!org.ownerId) {
+      throw new Error("CRITICAL ERROR: Organization ownerId is null.");
     }
   });
 

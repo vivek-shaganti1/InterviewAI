@@ -31,6 +31,9 @@ export const users = pgTable('users', {
     fullName: text('full_name'),
     role: text('role').notNull(), // 'recruiter', 'admin', 'candidate'
     organizationId: uuid('organization_id').references(() => organizations.id),
+    avatarUrl: text('avatar_url'),
+    timeZone: text('time_zone').default('UTC'),
+    notificationPreferences: jsonb('notification_preferences').default({ email: true, sms: false }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -339,6 +342,14 @@ export const auditTrail = pgTable('audit_trail', {
     metadata: jsonb('metadata'),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 20.5 Waitlist Signups
+export const waitlistSignups = pgTable('waitlist_signups', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    email: text('email').notNull().unique(),
+    source: text('source').default('landing_page').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

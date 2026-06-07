@@ -26,7 +26,7 @@ export const AuthenticityAgentSchema = z.object({
   buzzword_abuse: z.boolean().default(false),
   fake_seniority_detected: z.boolean().default(false),
   suspicious_claims: z.array(z.string()).default([]),
-  verification_question: z.string().optional()
+  verification_question: z.string().nullable().optional()
 });
 
 export const RecruiterAgentSchema = z.object({

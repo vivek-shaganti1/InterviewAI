@@ -22,6 +22,7 @@ export const NextQuestionSchema = z.object({
 export type NextQuestion = z.infer<typeof NextQuestionSchema>;
 
 export interface InterviewSession {
+    id?: string;
     state: InterviewState;
     question_count: number;
     time_elapsed_seconds: number;

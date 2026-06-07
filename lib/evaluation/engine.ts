@@ -80,7 +80,7 @@ Evaluate this answer. Be extremely critical.`;
                 { role: "system", content: SYSTEM_PROMPT },
                 { role: "user", content: userPrompt }
             ],
-            model: "llama3-70b-8192",
+            model: "llama-3.3-70b-versatile",
             temperature: 0.1,
             response_format: { type: "json_object" },
         });
