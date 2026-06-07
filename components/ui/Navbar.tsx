@@ -29,7 +29,7 @@ export default function Navbar() {
       transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] as const }}
       className="sticky top-5 z-[200] mx-auto w-full max-w-5xl px-4 md:px-0"
     >
-      <div className="w-full rounded-full py-2.5 pl-6 pr-3 flex items-center justify-between border shadow-sm dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.4)] backdrop-blur-[20px] bg-white/70 dark:bg-[rgba(8,8,8,0.65)] border-black/10 dark:border-[rgba(255,255,255,0.08)]">
+      <div className="w-full rounded-full py-2.5 pl-6 pr-3 flex items-center justify-between border border-[rgba(255,255,255,0.08)] bg-[rgba(8,8,8,0.65)] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.4)] backdrop-blur-[20px]">
         
         {/* Logo */}
         <Link href="/" className="flex items-center gap-2 group transition-transform hover:scale-105">
@@ -48,13 +48,13 @@ export default function Navbar() {
                 onMouseEnter={() => setHoveredIndex(idx)}
                 onMouseLeave={() => setHoveredIndex(null)}
                 whileTap={{ scale: 0.95 }}
-                className="relative px-4 py-2 text-sm font-medium text-brand-fg/70 transition-colors duration-300 hover:text-brand-fg rounded-full cursor-pointer"
+                className="relative px-4 py-2 text-sm font-medium text-[rgba(255,255,255,0.65)] transition-colors duration-300 hover:text-white rounded-full cursor-pointer"
               >
                 {/* Active Tab Background */}
                 {activeItem === item.name && (
                   <motion.div
                     layoutId="active-nav"
-                    className="absolute inset-0 bg-accent-green/20 dark:bg-accent-green/10 border border-accent-green/30 rounded-full shadow-[0_0_15px_rgba(0,255,135,0.3)] -z-10"
+                    className="absolute inset-0 bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.1)] rounded-full shadow-inner -z-10"
                     transition={{ type: "spring", stiffness: 380, damping: 30 }}
                   />
                 )}
@@ -67,13 +67,13 @@ export default function Navbar() {
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.9 }}
-                      className="absolute inset-0 bg-accent-green/5 dark:bg-accent-green/5 border border-accent-green/10 rounded-full -z-10"
+                      className="absolute inset-0 bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.05)] rounded-full -z-10"
                       transition={{ duration: 0.2 }}
                     />
                   )}
                 </AnimatePresence>
 
-                <span className={`relative z-10 transition-colors duration-300 ${activeItem === item.name ? "text-accent-green drop-shadow-[0_0_8px_rgba(0,255,135,0.6)]" : ""}`}>
+                <span className={`relative z-10 transition-colors duration-300 ${activeItem === item.name ? "text-white" : ""}`}>
                     {item.name}
                 </span>
               </motion.div>
@@ -87,11 +87,9 @@ export default function Navbar() {
             onClick={() => router.push("/onboarding")}
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.98 }}
-            className="relative inline-flex items-center justify-center rounded-full bg-brand-fg text-brand-bg px-5 py-2 text-xs font-semibold overflow-hidden group shadow-md hover:shadow-[0_0_20px_rgba(0,255,135,0.3)] transition-all duration-300"
+            className="relative inline-flex items-center justify-center rounded-full bg-white text-black px-5 py-2 text-xs font-semibold overflow-hidden shadow-[0_2px_10px_rgba(255,255,255,0.1)] hover:bg-[#f0f0f0] transition-all duration-300"
           >
-            {/* Animated Gradient Background Highlight */}
-            <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-opacity duration-500 animate-glow-border pointer-events-none -z-10" />
-            <span className="relative z-10 flex items-center gap-1 group-hover:text-white transition-colors duration-300">
+            <span className="relative z-10 flex items-center gap-1 transition-colors duration-300">
               Start Interview
             </span>
           </motion.button>

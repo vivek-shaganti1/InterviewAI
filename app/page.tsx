@@ -33,9 +33,22 @@ export default function Home() {
   ];
 
   return (
-    <main className="relative min-h-screen bg-brand-bg text-brand-fg overflow-x-hidden">
-      {/* Luxury Vignette Overlay */}
-      <div className="pointer-events-none fixed inset-0 z-[999] opacity-[0.8] dark:opacity-100 shadow-[inset_0_0_150px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0_300px_rgba(0,0,0,0.8)]" />
+    <main className="relative min-h-screen bg-[#000000] text-brand-fg overflow-x-hidden">
+      {/* Luxury Radial Dark Background */}
+      <div 
+        className="fixed inset-0 pointer-events-none z-0 dark:block hidden"
+        style={{
+          background: "radial-gradient(circle at center, #07120c 0%, #030705 40%, #000000 100%)"
+        }}
+      />
+      
+      {/* Luxury Vignette */}
+      <div 
+        className="fixed inset-0 pointer-events-none z-50"
+        style={{
+          boxShadow: "inset 0 0 300px rgba(0,0,0,0.8)"
+        }}
+      />
 
       {/* Premium Background Effects */}
       <BackgroundEffects />
@@ -52,8 +65,8 @@ export default function Home() {
       {/* Cosmic Glass Dashboard Showcase */}
       <section className="relative z-10 mx-auto mt-20 max-w-5xl px-6 pb-24">
 
-        {/* Massive Warm Mint/Emerald Glow core directly behind the dashboard panel (Toned down) */}
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[350px] w-[500px] md:h-[450px] md:w-[650px] rounded-full bg-gradient-to-r from-accent-green via-accent-emerald to-teal-600 blur-[80px] md:blur-[115px] opacity-[0.05] dark:opacity-[0.08] animate-glow-breath -z-10" />
+        {/* Massive Warm Mint/Emerald Glow core directly behind the dashboard panel */}
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[350px] w-[500px] md:h-[450px] md:w-[650px] rounded-full bg-gradient-to-r from-accent-green via-accent-emerald to-teal-600 blur-[80px] md:blur-[115px] opacity-[0.06] dark:opacity-[0.07] animate-glow-breath -z-10" />
 
         {/* Dashboard Main Wrapper */}
         <motion.div

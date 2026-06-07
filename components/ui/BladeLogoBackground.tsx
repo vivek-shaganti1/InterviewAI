@@ -60,7 +60,7 @@ export default function BladeLogoBackground() {
       <div 
         className="absolute inset-0 z-[1]" 
         style={{
-          opacity: isLight ? 1 : 0.02,
+          opacity: isLight ? 1 : 0.015,
           backgroundImage: isLight 
             ? "linear-gradient(to right, rgba(0,0,0,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.03) 1px, transparent 1px)"
             : "linear-gradient(to right, #00FF88 1px, transparent 1px), linear-gradient(to bottom, #00FF88 1px, transparent 1px)",
@@ -80,7 +80,7 @@ export default function BladeLogoBackground() {
       <motion.div 
         className="absolute inset-0 z-[2] transition-opacity duration-500"
         style={{
-          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, ${isLight ? 'rgba(0,0,0,0.02)' : 'rgba(0,255,136,0.08)'}, transparent 40%)`,
+          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, ${isLight ? 'rgba(0,0,0,0.02)' : 'rgba(0,255,136,0.04)'}, transparent 40%)`,
         }}
       />
 
@@ -110,7 +110,7 @@ export default function BladeLogoBackground() {
           {/* Layer 1: Giant Silhouette */}
           <LogoSVG 
             className="absolute inset-0 w-full h-full text-black blur-[20px] scale-105 transform-gpu" 
-            style={{ opacity: isLight ? 0.02 : 0.05 }}
+            style={{ opacity: isLight ? 0.02 : 0.02 }}
             fill="currentColor"
           />
 
@@ -118,7 +118,7 @@ export default function BladeLogoBackground() {
           <motion.div
             className="absolute inset-0 w-full h-full blur-[80px]"
             style={{ 
-              opacity: isLight ? 0.04 : 0.08,
+              opacity: isLight ? 1 : 0.08,
               color: isLight ? 'rgba(0,0,0,0.04)' : '#00FF88'
             }}
             animate={{ filter: ["brightness(1)", "brightness(1.1)", "brightness(1)"] }}
@@ -130,15 +130,15 @@ export default function BladeLogoBackground() {
           {/* Layer 2: Main Blade Logo (Metallic Glass) */}
           <LogoSVG 
             className="absolute inset-0 w-full h-full drop-shadow-2xl" 
-            style={{ opacity: isLight ? 0.02 : 0.05 }}
+            style={{ opacity: isLight ? 0.04 : 0.05 }}
             fill={isLight ? "rgba(0,0,0,0.08)" : "url(#bladeGradient)"}
-            stroke={isLight ? "rgba(0,0,0,0.1)" : "rgba(0, 255, 136, 0.2)"}
+            stroke={isLight ? "rgba(0,0,0,0.1)" : "rgba(0, 255, 136, 0.1)"}
             strokeWidth="1.5"
           />
 
           {/* Center Glow Orb */}
           <div 
-            className="absolute top-[60%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120px] h-[120px] rounded-full blur-[100px] z-[4]"
+            className="absolute top-[60%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120px] h-[120px] rounded-full blur-[80px] z-[4]"
             style={{ 
               background: isLight ? 'rgba(0,0,0,0.04)' : '#00FF88',
               opacity: isLight ? 1 : 0.2 
