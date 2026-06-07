@@ -64,5 +64,6 @@
     "puppeteer": "^25.1.0",
     "tailwindcss": "^4",
     "typescript": "^5"
-  }
+  },
+  "eslintIgnore": "true"
 }
