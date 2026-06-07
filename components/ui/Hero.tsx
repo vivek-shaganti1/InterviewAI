@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { ArrowRight, Sparkles, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { joinWaitlistAction, getWaitlistCountAction } from "@/app/actions/waitlist";
@@ -161,21 +162,21 @@ export default function Hero() {
             <div className="h-[1px] bg-brand-fg/10 flex-1" />
         </div>
 
-        {/* Primary CTA: Live Product Flow */}
-        <motion.button
-          onClick={() => router.push("/demo")}
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.98 }}
-          className="group relative flex w-full justify-center items-center gap-3 rounded-full bg-brand-fg text-brand-bg px-8 py-4 text-base font-semibold shadow-[0_15px_30px_-10px_rgba(9,14,24,0.3)] dark:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.6)] cursor-pointer hover:shadow-[0_0_30px_rgba(0,255,135,0.35)] transition-all duration-300"
-        >
-          {/* Animated Glow Backdrop */}
-          <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-all duration-500 rounded-full animate-glow-border -z-10" />
-          
-          <span className="group-hover:text-white transition-colors duration-300">
-            Launch Interactive Demo
-          </span>
-          <ArrowRight className="h-5 w-5 group-hover:translate-x-1 group-hover:text-white transition-all duration-300" />
-        </motion.button>
+        <Link href="/demo" className="w-full">
+          <motion.button
+            whileHover={{ scale: 1.04 }}
+            whileTap={{ scale: 0.98 }}
+            className="group relative flex w-full justify-center items-center gap-3 rounded-full bg-brand-fg text-brand-bg px-8 py-4 text-base font-semibold shadow-[0_15px_30px_-10px_rgba(9,14,24,0.3)] dark:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.6)] cursor-pointer hover:shadow-[0_0_30px_rgba(0,255,135,0.35)] transition-all duration-300"
+          >
+            {/* Animated Glow Backdrop */}
+            <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-all duration-500 rounded-full animate-glow-border -z-10" />
+            
+            <span className="group-hover:text-white transition-colors duration-300">
+              Launch Interactive Demo
+            </span>
+            <ArrowRight className="h-5 w-5 group-hover:translate-x-1 group-hover:text-white transition-all duration-300" />
+          </motion.button>
+        </Link>
         {/* Secondary CTA: Enterprise Waitlist/Demo */}
         <motion.button
           onClick={() => router.push("/enterprise/dashboard")}
