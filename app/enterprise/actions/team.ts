@@ -147,7 +147,9 @@ export async function inviteTeamMemberAction(email: string, role: string) {
       role: role
     });
 
-    const inviteLink = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/signup?org=${org.id}&email=${encodeURIComponent(email)}`;
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
+    if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
+    const inviteLink = `${baseUrl}/signup?org=${org.id}&email=${encodeURIComponent(email)}`;
     let emailSent = true;
 
     // Send invitation email

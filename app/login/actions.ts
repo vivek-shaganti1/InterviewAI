@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
-import { organizationMembers, users } from "@/lib/db/schema";
+import { organizationMembers, users, organizations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 export async function login(formData: FormData) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -48,8 +48,29 @@ export async function login(formData: FormData) {
     if (userRole === 'recruiter') {
       const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
       if (memberships.length === 0) {
+        // Auto-create default organization
+        const orgName = `${user.user_metadata?.full_name || 'My'} Organization`;
+        await db.transaction(async (tx) => {
+          const [org] = await tx.insert(organizations).values({
+            name: orgName,
+            slug: orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Math.random().toString(36).substring(2, 6),
+            ownerId: user.id,
+          }).returning();
+
+          await tx.update(users)
+            .set({ organizationId: org.id })
+            .where(eq(users.id, user.id));
+
+          await tx.insert(organizationMembers).values({
+            organizationId: org.id,
+            userId: user.id,
+            role: 'owner',
+            permissions: ["manage_team", "view_reports", "create_rooms"],
+          });
+        });
+        
         revalidatePath('/', 'layout')
-        return { redirect: '/onboarding' }
+        return { redirect: '/enterprise/dashboard' }
       }
     }
   }

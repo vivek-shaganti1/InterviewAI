@@ -47,8 +47,8 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
         const orgName = orgs.length ? orgs[0].name : "InterviewAI";
         const roleTitle = room.roomConfig ? (room.roomConfig as any).roleTitle || room.name : room.name;
         
-        // Use an env variable for base URL if available, else hardcode for local/demo
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
+        if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
         const inviteUrl = `${baseUrl}/join/${room.roomCode}?token=${token}`;
         
         await EmailService.sendInvitation(candidateEmail, {

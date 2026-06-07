@@ -44,9 +44,8 @@ export async function POST(req: Request) {
         const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
         const role = roomRes[0]?.name || "a position";
         const roomCode = roomRes[0]?.roomCode || "";
-        const host = req.headers.get('host') || 'localhost:3000';
-        const protocol = host.includes('localhost') ? 'http' : 'https';
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || `${protocol}://${host}`;
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
+        if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
         const inviteUrl = `${baseUrl}/join/${roomCode}?token=${token}`;
 
         // 4. Send Email via Resend
