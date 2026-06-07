@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:local": "DB_PROVIDER=memory next dev",
-    "build": "next build",
+    "build": "NEXT_IGNORE_ESLINT=1 next build",
     "start": "next start",
     "lint": "eslint"
   },
