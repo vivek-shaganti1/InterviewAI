@@ -2,6 +2,8 @@
 
 import React from "react";
 import { motion } from "framer-motion";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 
@@ -137,16 +139,44 @@ export default function FeaturesPage() {
         </section>
 
         {/* CTA */}
-        <section className="text-center pt-20 pb-10 border-t dark:border-white/5 border-black/5">
+        <section className="relative text-center pt-32 pb-24 border-t dark:border-white/5 border-black/5 overflow-hidden">
+          {/* Animated Glowing Particles Background */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,_var(--tw-gradient-stops))] from-accent-green/20 via-brand-bg to-brand-bg dark:opacity-100 opacity-20 pointer-events-none -z-10" />
+          <motion.div 
+            animate={{ 
+              opacity: [0.3, 0.6, 0.3],
+              scale: [1, 1.1, 1],
+            }}
+            transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
+            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-3/4 h-64 bg-accent-green/30 blur-[120px] rounded-full pointer-events-none -z-10"
+          />
+
           <FadeInScroll>
-            <h2 className="text-4xl font-black mb-8">Ready to upgrade your hiring stack?</h2>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button className="px-8 py-4 dark:bg-white bg-black dark:text-black text-white font-bold rounded-full hover:opacity-90 hover:scale-105 transition-all duration-300">
-                Deploy InterviewAI
-              </button>
-              <button className="px-8 py-4 bg-transparent border dark:border-white/20 border-black/20 dark:text-white text-black font-bold rounded-full dark:hover:bg-white/5 hover:bg-black/5 dark:hover:border-white/40 hover:border-black/40 transition-all duration-300">
-                Read the Docs
-              </button>
+            <div className="inline-flex items-center gap-2 rounded-full border border-accent-green/20 bg-accent-green/10 px-4 py-1.5 text-xs text-accent-green mb-8">
+              <span className="font-mono font-bold tracking-widest uppercase">Start Scaling Today</span>
+            </div>
+            
+            <h2 className="text-5xl md:text-7xl font-black mb-6 tracking-tight">
+              Build the Future of <br className="hidden md:block" />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-accent-green to-accent-emerald">Hiring.</span>
+            </h2>
+            
+            <p className="text-xl md:text-2xl text-brand-fg/60 max-w-3xl mx-auto mb-12 leading-relaxed">
+              Deploy autonomous AI interview infrastructure, eliminate screening bottlenecks, and scale hiring globally.
+            </p>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
+              <Link href="/contact">
+                <button className="px-10 py-5 bg-accent-green text-black font-bold rounded-full hover:bg-accent-emerald hover:scale-105 transition-all duration-300 shadow-[0_0_40px_-10px_rgba(0,255,135,0.6)] flex items-center gap-2">
+                  Book Enterprise Demo
+                  <ArrowRight size={20} />
+                </button>
+              </Link>
+              <Link href="/docs">
+                <button className="px-10 py-5 bg-transparent border dark:border-white/20 border-black/20 dark:text-white text-black font-bold rounded-full dark:hover:bg-white/5 hover:bg-black/5 dark:hover:border-white/40 hover:border-black/40 transition-all duration-300">
+                  Read Documentation
+                </button>
+              </Link>
             </div>
           </FadeInScroll>
         </section>

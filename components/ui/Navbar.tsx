@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { name: "Features", href: "/features" },
   { name: "Enterprise AI", href: "/enterprise/dashboard" },
   { name: "RecruiterOS", href: "/dashboard" },
+  { name: "Docs", href: "/docs" },
 ];
 
 export default function Navbar() {
