@@ -8,31 +8,37 @@ import {
 } from "lucide-react";
 import { getReplaySessionAction } from "@/app/actions/replay";
 import toast from "react-hot-toast";
+import { MOCK_SCENARIOS } from "./mock-data";
 
 export default function ReplayEnginePage() {
     const [loading, setLoading] = useState(true);
     const [sessionData, setSessionData] = useState<any>(null);
     const [playing, setPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0); // in seconds
+    const [selectedScenario, setSelectedScenario] = useState<keyof typeof MOCK_SCENARIOS>("backend");
     const maxTime = 600; // 10 minutes
 
     useEffect(() => {
         async function loadData() {
+            setLoading(true);
             try {
                 const res = await getReplaySessionAction();
-                if (res.success) {
+                if (res.success && res.session) {
                     setSessionData(res);
                 } else {
-                    toast.error(res.error || "Failed to load replay session");
+                    // Fallback to local mock data
+                    console.log("Database empty or failed, loading mock data");
+                    setSessionData(MOCK_SCENARIOS[selectedScenario]);
                 }
             } catch (err) {
-                toast.error("Failed to fetch replay data");
+                console.error("Failed to fetch replay data, falling back to mock", err);
+                setSessionData(MOCK_SCENARIOS[selectedScenario]);
             } finally {
                 setLoading(false);
             }
         }
         loadData();
-    }, []);
+    }, [selectedScenario]);
 
     // Playback loop
     useEffect(() => {
@@ -58,8 +64,8 @@ export default function ReplayEnginePage() {
                     <div className="absolute inset-0 bg-accent-green/20 blur-[50px] rounded-full pointer-events-none animate-pulse" />
                     <Loader2 className="h-12 w-12 animate-spin text-accent-green mb-4" />
                 </div>
-                <h2 className="text-xl font-bold tracking-widest uppercase font-mono text-white">Reconstructing Simulation Matrix</h2>
-                <p className="text-sm text-brand-fg/50 font-mono mt-2 animate-pulse">Pulling telemetry feeds from database...</p>
+                <h2 className="text-xl font-bold tracking-widest uppercase font-mono text-white">Loading Interactive Demo...</h2>
+                <p className="text-sm text-brand-fg/50 font-mono mt-2 animate-pulse">Initializing simulation matrix...</p>
             </div>
         );
     }
@@ -67,9 +73,11 @@ export default function ReplayEnginePage() {
     if (!sessionData) {
         return (
             <div className="min-h-screen bg-brand-bg text-brand-fg flex flex-col items-center justify-center p-6">
-                <AlertOctagon className="h-12 w-12 text-red-500 mb-4" />
-                <h2 className="text-xl font-bold uppercase tracking-widest font-mono text-white">No Simulation Found</h2>
-                <p className="text-sm text-brand-fg/50 mt-2">Could not find seeded session records in the database.</p>
+                <div className="relative">
+                    <div className="absolute inset-0 bg-accent-green/20 blur-[50px] rounded-full pointer-events-none animate-pulse" />
+                    <Loader2 className="h-12 w-12 animate-spin text-accent-green mb-4" />
+                </div>
+                <h2 className="text-xl font-bold tracking-widest uppercase font-mono text-white">Loading Interactive Demo...</h2>
             </div>
         );
     }
@@ -105,9 +113,19 @@ export default function ReplayEnginePage() {
                     <div>
                         <div className="flex items-center gap-3">
                             <span className="px-3 py-1 rounded-full bg-accent-green/20 text-accent-green text-[10px] font-mono tracking-widest uppercase border border-accent-green/30">
-                                Simulated Replay (DB-Backed)
+                                Simulated Replay
                             </span>
                             <span className="text-xs text-brand-fg/40 font-mono">ID: {session.id}</span>
+                            
+                            {/* Scenario Selector */}
+                            <select 
+                                value={selectedScenario} 
+                                onChange={(e) => setSelectedScenario(e.target.value as any)}
+                                className="bg-black/60 border border-white/10 text-white text-xs font-mono px-3 py-1 rounded-full outline-none focus:border-accent-green transition-colors"
+                            >
+                                <option value="backend">Backend Engineer</option>
+                                <option value="frontend">Frontend Engineer</option>
+                            </select>
                         </div>
                         <h1 className="text-3xl font-black tracking-tight text-white mt-2 flex items-center gap-2">
                             {candidate.fullName} <span className="text-brand-fg/50 font-normal text-lg">/ {session.roleAppliedFor}</span>
