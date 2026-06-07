@@ -2,7 +2,7 @@ import Groq from "groq-sdk";
 import { RecruiterReportSchema, RecruiterReport } from "./types";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 export async function generateRecruiterReport(

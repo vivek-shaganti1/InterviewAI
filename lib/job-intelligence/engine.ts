@@ -3,7 +3,7 @@ import { InterviewBlueprintSchema, InterviewBlueprint } from "./validation";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 const SYSTEM_PROMPT = `You are an elite Technical Hiring Manager at a top-tier tech company.

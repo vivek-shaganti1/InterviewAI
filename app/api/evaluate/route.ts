@@ -1,9 +1,14 @@
 import Groq from "groq-sdk";
 import { NextResponse } from "next/server";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
-});
+function getGroqClient() {
+    if (!process.env.GROQ_API_KEY) {
+        throw new Error("GROQ_API_KEY missing");
+    }
+    return new Groq({
+        apiKey: process.env.GROQ_API_KEY
+    });
+}
 
 export async function POST(req: Request) {
 
@@ -12,6 +17,7 @@ export async function POST(req: Request) {
         const body = await req.json();
 
         const { question, answer, history, difficulty } = body;
+        const groq = getGroqClient();
         const completion =
             await groq.chat.completions.create({
 

@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 export const runtime = "edge";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 const CodeEvaluationSchema = z.object({

@@ -3,7 +3,7 @@ import { CandidateMemoryStateSchema, CandidateMemoryState } from "./types";
 import type { EvaluationResult } from "@/lib/evaluation/validation";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 export async function compressCandidateMemory(

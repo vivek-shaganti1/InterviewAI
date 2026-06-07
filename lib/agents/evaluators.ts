@@ -3,7 +3,7 @@ import { TechnicalAgentSchema, BehavioralAgentSchema, AuthenticityAgentSchema, R
 import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 export async function runTechnicalAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness = 7) {

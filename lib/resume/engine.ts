@@ -2,7 +2,7 @@ import Groq from "groq-sdk";
 import { CandidateIntelligenceSchema, CandidateIntelligence } from "./validation";
 
 const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY,
+    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
 });
 
 const SYSTEM_PROMPT = `You are a Senior Technical Recruiter and Expert Fraud Analyst. 
