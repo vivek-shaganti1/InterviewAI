@@ -10,9 +10,13 @@ export const metadata: Metadata = {
   title: "InterviewAI",
   description: "Enterprise AI Hiring OS",
   icons: {
-    icon: "/favicon.ico",
-    apple: "/apple-icon.png",
-  },
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" }
+    ],
+    apple: "/apple-icon.png"
+  }
 };
 
 export default function RootLayout({
