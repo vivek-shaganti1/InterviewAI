@@ -18,6 +18,7 @@ import Hero from "@/components/ui/Hero";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import FeatureCards from "@/components/ui/FeatureCards";
 import Footer from "@/components/ui/Footer";
+import BladeLogoBackground from "@/components/ui/BladeLogoBackground";
 
 export default function Home() {
   const [activeChartBar, setActiveChartBar] = useState<number | null>(null);
@@ -35,6 +36,9 @@ export default function Home() {
     <main className="relative min-h-screen overflow-hidden bg-brand-bg text-brand-fg">
       {/* Premium Background Effects */}
       <BackgroundEffects />
+      
+      {/* Giant Parallax Blade Logo */}
+      <BladeLogoBackground />
 
       {/* Glass Capsule Floating Navbar */}
       <Navbar />
