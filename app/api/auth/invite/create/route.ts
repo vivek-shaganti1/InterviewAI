@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { candidateInvitations, auditTrail } from "@/lib/db/schema";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { sendEmail, emailTemplates } from "@/lib/email/resend";
 import { organizations, interviewRooms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
 
-        const token = uuidv4();
+        const token = randomUUID();
         
         // 1. Create Invite
         const [invite] = await db.insert(candidateInvitations).values({

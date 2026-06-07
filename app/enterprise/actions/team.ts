@@ -4,7 +4,7 @@ import { db } from "@/lib/db/adapters/postgres";
 import { users, organizationMembers, organizations, candidateInvitations } from "@/lib/db/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
 import { sendEmail, emailTemplates } from "@/lib/email/resend";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
 
 export async function getTeamData() {
@@ -128,7 +128,7 @@ export async function inviteTeamMemberAction(email: string, role: string) {
       userIdToLink = existingUser.id;
     } else {
       // Generate a temporary user ID
-      userIdToLink = uuidv4();
+      userIdToLink = randomUUID();
 
       // Create the user placeholder
       await dbClient.insert(users).values({
