@@ -6,7 +6,7 @@ function getGroqClient() {
         throw new Error("GROQ_API_KEY missing");
     }
     return new Groq({
-        apiKey: process.env.GROQ_API_KEY
+        apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build"
     });
 }
 
