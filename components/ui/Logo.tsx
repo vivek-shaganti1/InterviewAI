@@ -52,7 +52,7 @@ export function Logo({ size = 32, variant = "symbol", className = "" }: LogoProp
           strokeWidth="1" 
         />
 
-        <g>
+        <g filter="url(#neonStaticGlow)">
           {/* Static Left Bar of futuristic V */}
           <line
             x1="25"
@@ -118,13 +118,13 @@ export function Logo({ size = 32, variant = "symbol", className = "" }: LogoProp
 
       {/* Optional Brand Text labels */}
       {variant === "lockup" && (
-        <span className="font-black text-sm tracking-tight text-brand-fg dark:text-white select-none">
+        <span className="font-black text-sm tracking-tight text-white select-none">
           Interview<span className="text-accent-green">AI</span>
         </span>
       )}
 
       {variant === "user" && (
-        <span className="font-mono text-xs font-bold tracking-wider text-brand-fg/70 dark:text-white/70 select-none">
+        <span className="font-mono text-xs font-bold tracking-wider text-brand-fg/70 select-none">
           vivek<span className="text-accent-green">@interview</span>
         </span>
       )}

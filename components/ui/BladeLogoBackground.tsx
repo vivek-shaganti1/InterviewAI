@@ -80,7 +80,7 @@ export default function BladeLogoBackground() {
       <motion.div 
         className="absolute inset-0 z-[2] transition-opacity duration-500"
         style={{
-          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, ${isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.02)'}, transparent 40%)`,
+          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, ${isLight ? 'rgba(0,0,0,0.02)' : 'rgba(0,255,136,0.08)'}, transparent 40%)`,
         }}
       />
 
