@@ -35,9 +35,9 @@ export default function RecruiterDashboardMock() {
   };
 
   return (
-    <div className="w-full bg-[#0a0a0c] border dark:border-white/10 border-black/10 rounded-[2rem] overflow-hidden shadow-2xl flex flex-col font-sans">
+    <div className="w-full dark:bg-[#0a0a0c] bg-white border dark:border-white/10 border-black/10 rounded-[2rem] overflow-hidden shadow-2xl flex flex-col font-sans">
       {/* Top Nav Mock */}
-      <div className="h-14 border-b dark:border-white/5 border-black/5 flex items-center justify-between px-6 bg-white/[0.02]">
+      <div className="h-14 border-b dark:border-white/5 border-black/5 flex items-center justify-between px-6 dark:bg-white/[0.02] bg-black/5">
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded-full bg-red-500" />
           <div className="w-3 h-3 rounded-full bg-amber-500" />
@@ -97,7 +97,7 @@ export default function RecruiterDashboardMock() {
                   <motion.div 
                     key={cand.id}
                     layout
-                    className="grid grid-cols-12 gap-4 px-6 py-4 items-center hover:bg-white/[0.02] transition-colors cursor-pointer"
+                    className="grid grid-cols-12 gap-4 px-6 py-4 items-center dark:hover:bg-white/[0.02] hover:bg-black/[0.02] transition-colors cursor-pointer"
                   >
                     <div className="col-span-5 flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-gray-700 to-gray-500 flex items-center justify-center text-[10px] font-bold dark:text-white text-black shadow-inner">

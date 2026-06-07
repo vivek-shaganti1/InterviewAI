@@ -137,14 +137,14 @@ export default function FeaturesPage() {
         </section>
 
         {/* CTA */}
-        <section className="text-center pt-20 pb-10 border-t border-white/5">
+        <section className="text-center pt-20 pb-10 border-t dark:border-white/5 border-black/5">
           <FadeInScroll>
             <h2 className="text-4xl font-black mb-8">Ready to upgrade your hiring stack?</h2>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button className="px-8 py-4 bg-white text-black font-bold rounded-full hover:bg-white/90 hover:scale-105 transition-all duration-300">
+              <button className="px-8 py-4 dark:bg-white bg-black dark:text-black text-white font-bold rounded-full hover:opacity-90 hover:scale-105 transition-all duration-300">
                 Deploy InterviewAI
               </button>
-              <button className="px-8 py-4 bg-transparent border border-white/20 text-white font-bold rounded-full hover:bg-white/5 hover:border-white/40 transition-all duration-300">
+              <button className="px-8 py-4 bg-transparent border dark:border-white/20 border-black/20 dark:text-white text-black font-bold rounded-full dark:hover:bg-white/5 hover:bg-black/5 dark:hover:border-white/40 hover:border-black/40 transition-all duration-300">
                 Read the Docs
               </button>
             </div>

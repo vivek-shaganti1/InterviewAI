@@ -73,7 +73,7 @@ export default function LiveTelemetryDemo() {
   };
 
   return (
-    <div className="w-full bg-[#0a0a0a] border border-[#222] rounded-3xl p-8 relative overflow-hidden shadow-2xl">
+    <div className="w-full dark:bg-[#0a0a0a] bg-white border dark:border-[#222] border-black/10 rounded-3xl p-8 relative overflow-hidden shadow-2xl">
       {/* Cyberpunk grid overlay */}
       <div className="absolute inset-0 bg-[url('https://transparenttextures.com/patterns/carbon-fibre.png')] opacity-20 pointer-events-none" />
       <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#00ff87] to-transparent opacity-50" />

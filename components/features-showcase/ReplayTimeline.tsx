@@ -104,14 +104,14 @@ export default function ReplayTimeline() {
               initial={{ opacity: 0, y: 10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 5, scale: 0.95 }}
-              className="absolute top-[-140px] w-64 bg-[#111] border dark:border-white/10 border-black/10 rounded-2xl p-4 shadow-2xl z-50 pointer-events-none"
+              className="absolute top-[-140px] w-64 dark:bg-[#111] bg-white border dark:border-white/10 border-black/10 rounded-2xl p-4 shadow-2xl z-50 pointer-events-none"
               style={{ 
                 left: `${(hoveredEvent.seconds / totalSeconds) * 100}%`,
                 x: "-50%" // Center it over the marker
               }}
             >
               {/* Little triangle pointing down */}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#111] border-b border-r dark:border-white/10 border-black/10 transform rotate-45" />
+              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 dark:bg-[#111] bg-white border-b border-r dark:border-white/10 border-black/10 transform rotate-45" />
               
               <div className="flex items-center gap-2 mb-3 border-b dark:border-white/5 border-black/5 pb-3">
                 {getTypeIcon(hoveredEvent.type)}
