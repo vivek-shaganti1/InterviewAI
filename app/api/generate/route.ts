@@ -1,13 +1,11 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { NextResponse } from "next/server";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function POST(req: Request) {
 
-    try {
+        const groq = getGroqClient();
+try {
 
         const {
             role,

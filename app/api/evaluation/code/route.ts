@@ -1,15 +1,12 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { codingReviews, codingQuestions, codingAttempts } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 
 export const runtime = "edge";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 const CodeEvaluationSchema = z.object({
     score: z.number(), // Overall score
@@ -29,7 +26,8 @@ const CodeEvaluationSchema = z.object({
 });
 
 export async function POST(req: Request) {
-    try {
+        const groq = getGroqClient();
+try {
         const body = await req.json();
         const { question, source_code, language, execution, expected_output, attemptId, sessionId, candidateId } = body;
 

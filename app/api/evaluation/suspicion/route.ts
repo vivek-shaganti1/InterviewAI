@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { z } from "zod";
 
 export const runtime = "nodejs";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 const SuspicionSchema = z.object({
     suspicionScore: z.number(),
@@ -16,7 +13,8 @@ const SuspicionSchema = z.object({
 });
 
 export async function POST(req: Request) {
-    try {
+        const groq = getGroqClient();
+try {
         const body = await req.json();
         const { telemetryEvents, interviewDuration, questionsAsked } = body;
 

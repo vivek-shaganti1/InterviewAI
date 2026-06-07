@@ -1,14 +1,5 @@
-import Groq from "groq-sdk";
 import { NextResponse } from "next/server";
-
-function getGroqClient() {
-    if (!process.env.GROQ_API_KEY) {
-        throw new Error("GROQ_API_KEY missing");
-    }
-    return new Groq({
-        apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build"
-    });
-}
+import { getGroqClient } from "@/lib/groqClient";
 
 export async function POST(req: Request) {
 

@@ -1,10 +1,7 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { CandidateMemoryStateSchema, CandidateMemoryState } from "./types";
 import type { EvaluationResult } from "@/lib/evaluation/validation";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function compressCandidateMemory(
     previousState: CandidateMemoryState | null,
@@ -12,7 +9,8 @@ export async function compressCandidateMemory(
     latestAnswer: string,
     latestEvaluation: EvaluationResult
 ): Promise<CandidateMemoryState> {
-    const SYSTEM_PROMPT = `You are the Memory Compression Layer for an elite AI Interviewer.
+        const groq = getGroqClient();
+const SYSTEM_PROMPT = `You are the Memory Compression Layer for an elite AI Interviewer.
 Your job is to continuously update the long-term intelligence profile of the candidate.
 
 You will receive:

@@ -1,9 +1,6 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { CandidateIntelligenceSchema, CandidateIntelligence } from "./validation";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 const SYSTEM_PROMPT = `You are a Senior Technical Recruiter and Expert Fraud Analyst. 
 Your job is to deeply analyze a candidate's resume text and extract structured intelligence.
@@ -47,7 +44,8 @@ Schema:
 `;
 
 export async function generateResumeIntelligence(resumeText: string): Promise<CandidateIntelligence> {
-    try {
+        const groq = getGroqClient();
+try {
         const chatCompletion = await groq.chat.completions.create({
             messages: [
                 {

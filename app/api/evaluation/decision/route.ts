@@ -15,16 +15,14 @@ import {
     organizations
 } from "@/lib/db/schema";
 import { sendEmail, emailTemplates } from "@/lib/email/resend";
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 
 export const runtime = "nodejs";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function POST(req: Request) {
-    try {
+        const groq = getGroqClient();
+try {
         const { sessionId, organizationId, candidateId } = await req.json();
 
         if (!sessionId || !organizationId || !candidateId) {

@@ -1,10 +1,7 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { EvaluationResultSchema, EvaluationResult } from "./validation";
 import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function evaluateAnswer(
     question: string,
@@ -12,7 +9,8 @@ export async function evaluateAnswer(
     blueprint: InterviewBlueprint | null,
     history: any[] = []
 ): Promise<EvaluationResult> {
-    const SYSTEM_PROMPT = `You are an elite, highly critical Principal Engineer and Hiring Manager.
+        const groq = getGroqClient();
+const SYSTEM_PROMPT = `You are an elite, highly critical Principal Engineer and Hiring Manager.
 Your sole purpose is to evaluate the TRUE intelligence and conceptual depth of the candidate's answer.
 DO NOT use shallow keyword matching. A candidate might mention all the right buzzwords but completely fail to explain how they connect.
 

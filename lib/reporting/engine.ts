@@ -1,16 +1,14 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { RecruiterReportSchema, RecruiterReport } from "./types";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function generateRecruiterReport(
     interviewTranscript: any[],
     evaluationScores: any[],
     behavioralTelemetry: any
 ): Promise<RecruiterReport> {
-    const SYSTEM_PROMPT = `You are a Principal Tech Recruiter generating a final hiring decision report.
+        const groq = getGroqClient();
+const SYSTEM_PROMPT = `You are a Principal Tech Recruiter generating a final hiring decision report.
 You will be provided with:
 1. The full interview transcript
 2. Semantic Evaluation Scores per question

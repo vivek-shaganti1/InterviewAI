@@ -1,10 +1,7 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { InterviewBlueprintSchema, InterviewBlueprint } from "./validation";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 const SYSTEM_PROMPT = `You are an elite Technical Hiring Manager at a top-tier tech company.
 Your job is to analyze a Job Description (JD) and a Candidate's Resume Intelligence, and generate a strategic Interview Blueprint.
@@ -35,7 +32,8 @@ export async function generateJobIntelligence(
     jdText: string, 
     candidateIntelligence: CandidateIntelligence | null
 ): Promise<InterviewBlueprint> {
-    const userPrompt = `
+        const groq = getGroqClient();
+const userPrompt = `
 JOB DESCRIPTION:
 ${jdText}
 

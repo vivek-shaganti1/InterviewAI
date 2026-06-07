@@ -1,17 +1,15 @@
-import Groq from "groq-sdk";
+import { getGroqClient } from "@/lib/groqClient";
 import { NextQuestionSchema, NextQuestion, InterviewSession, InterviewState } from "./types";
 import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY || "gsk_dummy_key_for_build",
-});
 
 export async function generateNextQuestion(
     session: InterviewSession,
     blueprint: InterviewBlueprint | null,
     roomConfig?: any
 ): Promise<NextQuestion> {
-    const currentState = session.state || InterviewState.INTRODUCTION;
+        const groq = getGroqClient();
+const currentState = session.state || InterviewState.INTRODUCTION;
     const historyLength = session.history ? session.history.length : 0;
 
     // 1. Question Count Enforcer
