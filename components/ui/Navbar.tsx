@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import ThemeToggle from "./ThemeToggle";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -89,9 +88,7 @@ export default function Navbar() {
           ))}
         </nav>
 
-        {/* Action Panel */}
         <div className="flex items-center gap-2">
-          <ThemeToggle />
           
           <motion.button 
             onClick={() => router.push("/onboarding")}
