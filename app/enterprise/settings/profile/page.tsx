@@ -10,6 +10,7 @@ import { getEnterpriseUser } from "@/app/enterprise/actions/team";
 import { updateProfileSettings, updateOrganizationSettings } from "@/app/enterprise/actions/settings";
 import { createBrowserClient } from "@supabase/ssr";
 import { ImageUpload } from "@/components/ui/ImageUpload";
+import Link from "next/link";
 
 const TIMEZONES = [
   "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
@@ -467,9 +468,9 @@ export default function EnterpriseControlCenter() {
                   <p className="text-sm text-brand-fg/50 max-w-md mx-auto">
                     Role-based access control and team member management has been moved to the dedicated Enterprise Admin dashboard.
                   </p>
-                  <button className="mt-6 px-6 py-2 bg-white/5 border border-white/10 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors">
+                  <Link href="/enterprise/team" className="mt-6 inline-block px-6 py-2 bg-white/5 border border-white/10 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors">
                     Go to Team Dashboard
-                  </button>
+                  </Link>
                 </div>
               )}
             </motion.div>
