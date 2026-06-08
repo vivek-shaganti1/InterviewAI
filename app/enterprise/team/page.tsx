@@ -18,7 +18,7 @@ interface TeamMember {
 export default function TeamManagementPage() {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('recruiter');
+  const [inviteRole, setInviteRole] = useState('manager');
   const [inviteStatus, setInviteStatus] = useState<'idle'|'loading'|'success'>('idle');
   const [searchQuery, setSearchQuery] = useState("");
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
@@ -148,7 +148,7 @@ export default function TeamManagementPage() {
               <Users className="w-8 h-8 text-accent-green" />
               Team Management
             </h1>
-            <p className="text-brand-fg/60 mt-1 font-medium">Manage recruiters, admins, and organization roles.</p>
+            <p className="text-brand-fg/60 mt-1 font-medium">Manage managers, admins, and organization roles.</p>
           </div>
           <motion.button
             whileHover={{ scale: 1.02 }}
@@ -251,9 +251,8 @@ export default function TeamManagementPage() {
                         </td>
                         <td className="px-6 py-4">
                           <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            member.role === 'owner' || member.role === 'org_admin' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
-                            member.role === 'admin' ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20' :
-                            'bg-brand-fg/5 text-brand-fg/70 border border-brand-fg/10'
+                            member.role === 'admin' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
+                            'bg-blue-500/10 text-blue-500 border border-blue-500/20'
                           }`}>
                             {member.role.replace('_', ' ')}
                           </span>
@@ -414,9 +413,8 @@ export default function TeamManagementPage() {
                         onChange={(e) => setInviteRole(e.target.value)}
                         className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-accent-green transition-colors appearance-none"
                       >
-                        <option value="recruiter">Recruiter (Standard)</option>
+                        <option value="manager">Manager (Standard)</option>
                         <option value="admin">Admin (Manage Team)</option>
-                        <option value="viewer">Viewer (Read Only)</option>
                       </select>
                     </div>
                   </div>
@@ -477,7 +475,7 @@ export default function TeamManagementPage() {
                     </div>
                     <div>
                       <h2 className="text-xl font-black">Edit Profile</h2>
-                      <p className="text-sm text-white/50">Update your recruiter name details.</p>
+                      <p className="text-sm text-white/50">Update your manager name details.</p>
                     </div>
                   </div>
 

@@ -41,11 +41,11 @@ export async function getTeamData() {
     .innerJoin(users, eq(organizationMembers.userId, users.id))
     .where(eq(organizationMembers.organizationId, org.id));
 
-    // Map roles: if member is the owner of the organization, they get the 'owner' role
+    // Map roles: if member is the owner of the organization, they get the 'admin' role
     const mappedMembers = members.map(m => {
       let role = m.role;
       if (m.userId === org.ownerId) {
-        role = 'owner';
+        role = 'admin';
       }
       return {
         ...m,
@@ -56,8 +56,7 @@ export async function getTeamData() {
     // Calculate metrics
     const totalMembers = mappedMembers.filter(m => m.name !== "Pending Invite").length;
     const admins = mappedMembers.filter(m => 
-      (m.role === 'owner' || m.role === 'org_admin' || m.role === 'admin' || m.role === 'super_admin') && 
-      m.name !== "Pending Invite"
+      m.role === 'admin' && m.name !== "Pending Invite"
     ).length;
     const pendingInvites = mappedMembers.filter(m => m.name === "Pending Invite").length;
 
@@ -135,7 +134,7 @@ export async function inviteTeamMemberAction(email: string, role: string) {
         id: userIdToLink,
         email,
         fullName: "Pending Invite",
-        role: "recruiter",
+        role: "manager",
         organizationId: org.id
       });
     }
@@ -161,7 +160,7 @@ export async function inviteTeamMemberAction(email: string, role: string) {
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background-color: #0b0f19; color: #f4f4f5; border-radius: 24px; border: 1px solid rgba(255,255,255,0.05); padding: 40px;">
             <h2 style="color: #ffffff; text-align: center;">Join ${org.name}</h2>
             <p>Hi,</p>
-            <p>You have been invited to join the recruiter team for <strong>${org.name}</strong> as a <strong>${role}</strong>.</p>
+            <p>You have been invited to join the manager team for <strong>${org.name}</strong> as a <strong>${role}</strong>.</p>
             <div style="text-align: center; margin: 30px 0;">
               <a href="${inviteLink}" style="display: inline-block; background-color: #00FF87; color: #000; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Accept Invitation</a>
             </div>
@@ -250,7 +249,7 @@ export async function getEnterpriseUser() {
     }
 
     // Get role in organizationMembers
-    let role = "Recruiter";
+    let role = "Manager";
     if (userRec.organizationId) {
       const members = await dbClient.select().from(organizationMembers)
         .where(and(
@@ -261,9 +260,9 @@ export async function getEnterpriseUser() {
       if (members.length > 0) {
         const member = members[0];
         role = member.role;
-        // If owner of organization, override to owner/admin
+        // If owner of organization, override to admin
         if (org && org.ownerId === user.id) {
-          role = "owner";
+          role = "admin";
         }
       }
     }

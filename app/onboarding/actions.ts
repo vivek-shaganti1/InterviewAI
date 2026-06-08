@@ -41,7 +41,7 @@ export async function completeOnboardingAction(formData: FormData) {
     await tx.insert(organizationMembers).values({
       organizationId: org.id,
       userId: user.id,
-      role: 'owner',
+      role: 'admin',
       permissions: ["manage_team", "view_reports", "create_rooms"],
     });
 

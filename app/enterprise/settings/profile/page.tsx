@@ -263,7 +263,7 @@ export default function EnterpriseControlCenter() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
-              className="glass-panel rounded-[32px] border border-white/5 bg-[#0a0a0c]/80 backdrop-blur-2xl p-8 md:p-10 shadow-2xl relative overflow-hidden"
+              className="glass-panel rounded-[32px] border border-brand-fg/5 dark:border-white/5 bg-white/80 dark:bg-[#0a0a0c]/80 backdrop-blur-2xl p-8 md:p-10 shadow-2xl relative overflow-hidden"
             >
               {/* Background gradient blur */}
               <div className="absolute -top-40 -right-40 w-96 h-96 bg-accent-green/5 rounded-full blur-3xl pointer-events-none" />
@@ -309,7 +309,7 @@ export default function EnterpriseControlCenter() {
                     <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Company Description</label>
                     <textarea 
                       value={description} onChange={(e) => setDescription(e.target.value)} rows={4}
-                      className="w-full bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
+                      className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
                     />
                   </div>
 
@@ -317,7 +317,7 @@ export default function EnterpriseControlCenter() {
                     <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Brand Accent Color</label>
                     <div className="flex items-center gap-4">
                       <input type="color" value={brandColor} onChange={(e) => setBrandColor(e.target.value)} className="w-12 h-12 rounded-xl cursor-pointer bg-transparent border-0 p-0" />
-                      <div className="flex-1 h-12 rounded-xl flex items-center px-4 border border-white/10" style={{ backgroundColor: brandColor + '20', color: brandColor }}>
+                      <div className="flex-1 h-12 rounded-xl flex items-center px-4 border border-brand-fg/10 dark:border-white/10" style={{ backgroundColor: brandColor + '20', color: brandColor }}>
                         <span className="font-mono text-sm font-bold">{brandColor.toUpperCase()}</span>
                       </div>
                     </div>
@@ -450,7 +450,7 @@ export default function EnterpriseControlCenter() {
                           type={showPassword ? "text" : "password"}
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
-                          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
+                          className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
                         />
                       </div>
                     </div>
@@ -468,7 +468,7 @@ export default function EnterpriseControlCenter() {
                   <p className="text-sm text-brand-fg/50 max-w-md mx-auto">
                     Role-based access control and team member management has been moved to the dedicated Enterprise Admin dashboard.
                   </p>
-                  <Link href="/enterprise/team" className="mt-6 inline-block px-6 py-2 bg-white/5 border border-white/10 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors">
+                  <Link href="/enterprise/team" className="mt-6 inline-block px-6 py-2 bg-brand-fg/5 dark:bg-white/5 border border-brand-fg/10 dark:border-white/10 rounded-xl text-sm font-semibold hover:bg-brand-fg/10 dark:hover:bg-white/10 transition-colors">
                     Go to Team Dashboard
                   </Link>
                 </div>
@@ -493,7 +493,7 @@ function InputField({ label, icon: Icon, value, onChange, placeholder }: any) {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
+          className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
         />
       </div>
     </div>
@@ -507,10 +507,10 @@ function SelectField({ label, value, onChange, options }: any) {
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300 appearance-none"
+        className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300 appearance-none"
       >
         <option value="" disabled>Select {label}</option>
-        {options.map((opt: string) => <option key={opt} value={opt} className="bg-black text-white">{opt}</option>)}
+        {options.map((opt: string) => <option key={opt} value={opt} className="bg-brand-bg text-brand-fg">{opt}</option>)}
       </select>
     </div>
   );
@@ -525,7 +525,7 @@ function SliderField({ label, value, onChange }: any) {
       </div>
       <input
         type="range" min="0" max="100" value={value} onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-accent-green h-2 bg-white/10 rounded-full appearance-none cursor-pointer"
+        className="w-full accent-accent-green h-2 bg-brand-fg/10 dark:bg-white/10 rounded-full appearance-none cursor-pointer"
       />
     </div>
   );
@@ -533,12 +533,12 @@ function SliderField({ label, value, onChange }: any) {
 
 function ToggleCard({ title, desc, checked, onChange }: any) {
   return (
-    <label className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/10 rounded-2xl cursor-pointer hover:border-white/20 transition-all">
+    <label className="flex items-center justify-between p-4 bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-2xl cursor-pointer hover:border-brand-fg/20 dark:hover:border-white/20 transition-all">
       <div>
         <div className="text-sm font-bold">{title}</div>
         <div className="text-[11px] text-brand-fg/50 mt-1">{desc}</div>
       </div>
-      <div className={`w-12 h-6 rounded-full transition-colors relative ${checked ? 'bg-accent-green' : 'bg-white/10'}`}>
+      <div className={`w-12 h-6 rounded-full transition-colors relative ${checked ? 'bg-accent-green' : 'bg-brand-fg/10 dark:bg-white/10'}`}>
         <motion.div layout className={`absolute top-1 w-4 h-4 rounded-full bg-white ${checked ? 'right-1 bg-black' : 'left-1'}`} />
       </div>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="hidden" />

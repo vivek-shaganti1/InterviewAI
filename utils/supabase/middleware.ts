@@ -53,7 +53,7 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.redirect(url)
     }
     const role = user.user_metadata?.role || 'candidate';
-    if (role !== 'recruiter' && role !== 'admin') {
+    if (role !== 'manager' && role !== 'admin') {
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized-role')

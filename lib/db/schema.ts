@@ -25,7 +25,7 @@ export const organizationMembers = pgTable('organization_members', {
     id: uuid('id').primaryKey().defaultRandom(),
     organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
     userId: uuid('user_id').notNull(), // Will reference users.id
-    role: text('role').notNull().default('recruiter'), // 'owner', 'admin', 'recruiter', 'viewer'
+    role: text('role').notNull().default('manager'), // 'admin', 'manager'
     permissions: jsonb('permissions'), // ["manage_team", "view_reports", "create_rooms"]
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -39,7 +39,7 @@ export const users = pgTable('users', {
     bio: text('bio'),
     linkedIn: text('linkedin'),
     phoneNumber: text('phone_number'),
-    role: text('role').notNull(), // 'recruiter', 'admin', 'candidate'
+    role: text('role').notNull(), // 'admin', 'manager', 'candidate'
     organizationId: uuid('organization_id').references(() => organizations.id),
     avatarUrl: text('avatar_url'),
     timeZone: text('time_zone').default('UTC'),

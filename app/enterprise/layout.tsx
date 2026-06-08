@@ -342,7 +342,7 @@ export default function EnterpriseLayout({
           </Link>
 
           {/* Organization Settings Link */}
-          {user && ["owner", "admin", "org admin", "super admin"].includes(user.role.toLowerCase()) && (
+          {user && ["admin"].includes(user.role.toLowerCase()) && (
             <Link
               href="/enterprise/settings/organization"
               onClick={() => {

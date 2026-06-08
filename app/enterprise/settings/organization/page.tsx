@@ -26,7 +26,7 @@ export default function OrganizationSettingsPage() {
           
           // Only load team if they have admin access to avoid errors
           const roleUpper = userRes.data.role.toLowerCase();
-          if (roleUpper === "owner" || roleUpper === "admin" || roleUpper === "org admin" || roleUpper === "super admin") {
+          if (roleUpper === "admin") {
             const teamRes = await getTeamData();
             if (teamRes.data) {
               setTeamData(teamRes.data);
@@ -76,7 +76,7 @@ export default function OrganizationSettingsPage() {
 
   // Authorize: Only Owner or Admin roles allowed
   const roleLower = profile.role.toLowerCase();
-  const isAuthorized = roleLower === "owner" || roleLower === "admin" || roleLower === "org admin" || roleLower === "super admin";
+  const isAuthorized = roleLower === "admin";
 
   if (!isAuthorized) {
     return (
@@ -87,7 +87,7 @@ export default function OrganizationSettingsPage() {
           </div>
           <h2 className="text-xl font-black tracking-tight text-brand-fg">Access Denied</h2>
           <p className="text-xs text-brand-fg/60 font-semibold mt-2 max-w-xs leading-relaxed">
-            Organization Settings can only be modified by the organization **Owner** or **Administrators**. Your current role is **{profile.role}**.
+            Organization Settings can only be modified by the organization **Administrators**. Your current role is **{profile.role}**.
           </p>
         </div>
       </div>
@@ -102,7 +102,7 @@ export default function OrganizationSettingsPage() {
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
         <h1 className="text-3xl font-black tracking-tight">Organization Profile</h1>
         <p className="mt-1 text-sm text-brand-fg/60 font-semibold">
-          Modify your team's company branding profile and view organizational recruiters.
+          Modify your team's company branding profile and view organizational managers.
         </p>
       </motion.div>
 

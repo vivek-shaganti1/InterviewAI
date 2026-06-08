@@ -32,14 +32,14 @@ export async function GET(request: Request) {
             set: { role: userRole }
           });
           
-          if (userRole === 'recruiter') {
+          if (userRole === 'manager') {
             await tx.insert(recruiters).values({
               id: user.id
             }).onConflictDoNothing();
           }
         });
 
-        if (userRole === 'recruiter') {
+        if (userRole === 'manager' || userRole === 'admin') {
           const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
           if (memberships.length === 0) {
             redirectUrl = '/onboarding';

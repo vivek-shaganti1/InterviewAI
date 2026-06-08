@@ -13,7 +13,7 @@ export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<'candidate' | 'recruiter'>('candidate');
+  const [role, setRole] = useState<'candidate' | 'manager'>('candidate');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -110,9 +110,9 @@ export default function SignupPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRole('recruiter')}
+                  onClick={() => setRole('manager')}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all duration-300 ${
-                    role === 'recruiter' 
+                    role === 'manager' 
                       ? 'bg-brand-fg text-brand-bg shadow-md' 
                       : 'text-brand-fg/50 hover:text-brand-fg'
                   }`}
@@ -146,7 +146,7 @@ export default function SignupPage() {
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={role === 'recruiter' ? "recruiter@enterprise.com" : "candidate@gmail.com"}
+                      placeholder={role === 'manager' ? "manager@enterprise.com" : "candidate@gmail.com"}
                       required
                       className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium text-brand-fg placeholder:text-brand-fg/30 focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
                     />

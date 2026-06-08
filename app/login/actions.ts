@@ -45,7 +45,7 @@ export async function login(formData: FormData) {
       return { redirect: '/login?error=candidate-login-restricted' }
     }
 
-    if (userRole === 'recruiter') {
+    if (userRole === 'manager') {
       const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
       if (memberships.length === 0) {
         // Auto-create default organization
@@ -64,7 +64,7 @@ export async function login(formData: FormData) {
           await tx.insert(organizationMembers).values({
             organizationId: org.id,
             userId: user.id,
-            role: 'owner',
+            role: 'admin',
             permissions: ["manage_team", "view_reports", "create_rooms"],
           });
         });
