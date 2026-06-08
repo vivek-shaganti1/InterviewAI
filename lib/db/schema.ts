@@ -39,7 +39,7 @@ export const users = pgTable('users', {
     bio: text('bio'),
     linkedIn: text('linkedin'),
     phoneNumber: text('phone_number'),
-    role: text('role').notNull(), // 'admin', 'manager', 'candidate'
+    role: text('role').notNull().default('candidate'), // 'admin', 'manager', 'candidate'
     organizationId: uuid('organization_id').references(() => organizations.id),
     avatarUrl: text('avatar_url'),
     timeZone: text('time_zone').default('UTC'),
@@ -261,12 +261,12 @@ export const roomCandidates = pgTable('room_candidates', {
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// 14d. Recruiter Team Members
+// 14d. Recruiter Team Members (Legacy/Deprecated, use organization_members instead)
 export const recruiterMembers = pgTable('recruiter_members', {
     id: uuid('id').primaryKey().defaultRandom(),
     organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
     userId: uuid('user_id').references(() => users.id).notNull(),
-    role: text('role').default('recruiter').notNull(), // 'recruiter', 'senior_recruiter', 'hiring_manager', 'org_admin', 'super_admin'
+    role: text('role').default('manager').notNull(), // 'admin', 'manager'
     permissions: jsonb('permissions'), // fine-grained permission overrides
     invitedBy: uuid('invited_by').references(() => users.id),
     joinedAt: timestamp('joined_at').defaultNow().notNull(),

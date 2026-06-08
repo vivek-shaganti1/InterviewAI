@@ -341,33 +341,7 @@ export default function EnterpriseLayout({
             </div>
           </Link>
 
-          {/* Organization Settings Link */}
-          {user && ["admin"].includes(user.role.toLowerCase()) && (
-            <Link
-              href="/enterprise/settings/organization"
-              onClick={() => {
-                playFeedbackSound("click");
-                setSidebarOpen(false);
-              }}
-              onMouseEnter={() => playFeedbackSound("hover")}
-            >
-              <div
-                className={`group relative flex items-center gap-3 rounded-2xl px-3 py-3 text-xs transition-all duration-300 cursor-pointer overflow-hidden ${
-                  pathname === "/enterprise/settings/organization"
-                    ? "text-emerald-700 dark:text-accent-green font-extrabold shadow-sm bg-emerald-500/15 dark:bg-accent-green/10 border-l-4 border-emerald-500 dark:border-accent-green"
-                    : "text-zinc-800 hover:text-black dark:text-white/45 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5 font-bold"
-                }`}
-              >
-                <motion.div 
-                  whileHover={{ scale: 1.15, rotate: 5 }} 
-                  className={`shrink-0 ${pathname === "/enterprise/settings/organization" ? "text-emerald-600 dark:text-accent-green" : "text-zinc-700 dark:text-white/40"}`}
-                >
-                  <Building2 size={16} />
-                </motion.div>
-                {!isCollapsed && <span className="flex-1">Organization Settings</span>}
-              </div>
-            </Link>
-          )}
+          {/* Organization Settings link removed - Consolidated into Profile Settings */}
         </nav>
 
         {/* BOTTOM: Recruiter / User Capsule Info with Glowing Avatar */}

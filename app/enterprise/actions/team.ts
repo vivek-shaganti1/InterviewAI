@@ -1,7 +1,7 @@
 'use server'
 
 import { db } from "@/lib/db/adapters/postgres";
-import { users, organizationMembers, organizations, candidateInvitations } from "@/lib/db/schema";
+import { users, organizationMembers, organizations, candidateInvitations, candidates } from "@/lib/db/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
 import { sendEmail, emailTemplates } from "@/lib/email/resend";
 import { randomUUID } from "crypto";
@@ -60,6 +60,10 @@ export async function getTeamData() {
     ).length;
     const pendingInvites = mappedMembers.filter(m => m.name === "Pending Invite").length;
 
+    // Get candidate count
+    const candidateRecs = await dbClient.select({ id: candidates.id }).from(candidates).where(eq(candidates.organizationId, org.id));
+    const totalCandidates = candidateRecs.length;
+
     return {
       data: {
         organization: org,
@@ -74,7 +78,8 @@ export async function getTeamData() {
         metrics: {
           totalMembers,
           admins,
-          pendingInvites
+          pendingInvites,
+          totalCandidates
         }
       },
       error: null
@@ -208,6 +213,29 @@ export async function removeTeamMemberAction(memberId: string) {
       return { success: false, error: "Member not found in organization" };
     }
     const member = memberRecs[0];
+
+    // Count how many admins there are to prevent deleting the last admin
+    if (member.role === 'admin' || member.userId === userRec.organizationId) { // owner is implicitly admin, but just checking role
+      const allMembers = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, userRec.organizationId));
+      let adminCount = 0;
+      for (const m of allMembers) {
+        if (m.role === 'admin') adminCount++;
+      }
+      
+      // Also consider the owner as an admin
+      const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
+      const org = orgs[0];
+      if (org && org.ownerId && org.ownerId === member.userId) {
+         // The owner is implicitly an admin and cannot be removed without transferring ownership first
+         if (adminCount <= 1) {
+            return { success: false, error: "Cannot remove the organization owner or the last administrator." };
+         }
+      }
+
+      if (member.role === 'admin' && adminCount <= 1) {
+        return { success: false, error: "Cannot remove the last administrator." };
+      }
+    }
 
     // Delete recruiter member record
     await dbClient.delete(organizationMembers).where(eq(organizationMembers.id, memberId));
