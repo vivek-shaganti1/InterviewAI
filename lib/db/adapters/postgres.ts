@@ -23,7 +23,7 @@ import {
   LeaderboardEntryData,
 } from '../interfaces/database.interface';
 
-const connectionString = process.env.DATABASE_URL || '';
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 
 // Prevent initializing multiple connections in development due to hot reloading
 const globalForDb = globalThis as unknown as {
