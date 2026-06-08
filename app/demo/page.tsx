@@ -20,6 +20,7 @@ export default function PublicDemoPage() {
 
     const playBeep = (freq: number, type: OscillatorType, duration: number, vol: number = 0.1) => {
         try {
+            if (typeof navigator !== "undefined" && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
             const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();

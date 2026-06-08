@@ -32,12 +32,21 @@ const NAV_ITEMS = [
 ];
 
 // Web Audio API Synthesizer for high-tech UI feedback
+let sharedAudioCtx: AudioContext | null = null;
+
 const playFeedbackSound = (type: "hover" | "click") => {
   if (typeof window === "undefined") return;
+  if (typeof navigator !== "undefined" && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
+    if (!sharedAudioCtx) {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextClass) return;
+      sharedAudioCtx = new AudioContextClass();
+    }
+    const ctx = sharedAudioCtx;
+    if (ctx.state === "suspended") ctx.resume();
+    
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);

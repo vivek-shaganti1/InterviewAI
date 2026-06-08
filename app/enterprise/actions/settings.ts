@@ -9,6 +9,10 @@ import { revalidatePath } from "next/cache";
 export async function updateProfileSettings(payload: {
   fullName: string;
   avatarUrl?: string;
+  jobTitle?: string;
+  bio?: string;
+  linkedIn?: string;
+  phoneNumber?: string;
   timeZone: string;
   notificationPreferences: { email: boolean; sms: boolean };
 }) {
@@ -24,6 +28,10 @@ export async function updateProfileSettings(payload: {
       .set({
         fullName: payload.fullName,
         avatarUrl: payload.avatarUrl,
+        jobTitle: payload.jobTitle,
+        bio: payload.bio,
+        linkedIn: payload.linkedIn,
+        phoneNumber: payload.phoneNumber,
         timeZone: payload.timeZone,
         notificationPreferences: payload.notificationPreferences
       })
@@ -37,7 +45,16 @@ export async function updateProfileSettings(payload: {
   }
 }
 
-export async function updateOrganizationSettings(payload: { name: string }) {
+export async function updateOrganizationSettings(payload: { 
+  name: string;
+  logoUrl?: string;
+  website?: string;
+  industry?: string;
+  companySize?: string;
+  description?: string;
+  brandColor?: string;
+  aiConfiguration?: any;
+}) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -70,7 +87,16 @@ export async function updateOrganizationSettings(payload: { name: string }) {
     }
 
     await dbClient.update(organizations)
-      .set({ name: payload.name })
+      .set({ 
+        name: payload.name,
+        logoUrl: payload.logoUrl,
+        website: payload.website,
+        industry: payload.industry,
+        companySize: payload.companySize,
+        description: payload.description,
+        brandColor: payload.brandColor,
+        aiConfiguration: payload.aiConfiguration
+      })
       .where(eq(organizations.id, userRec.organizationId));
 
     revalidatePath("/", "layout");

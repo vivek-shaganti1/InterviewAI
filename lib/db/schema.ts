@@ -8,6 +8,12 @@ export const organizations = pgTable('organizations', {
     slug: text('slug').unique(),
     domain: text('domain'),
     logoUrl: text('logo_url'),
+    website: text('website'),
+    industry: text('industry'),
+    companySize: text('company_size'),
+    description: text('description'),
+    brandColor: text('brand_color').default('#00FF87'),
+    aiConfiguration: jsonb('ai_configuration').default({ difficulty: 'Medium', strictness: 50, antiCheat: 'High', weights: { technical: 50, communication: 25, architecture: 25 } }),
     plan: text('plan').default('pro').notNull(),
     ownerId: uuid('owner_id'), // Will reference users.id, but omitted fk to prevent circular dep initially
     maxSeats: integer('max_seats').default(10).notNull(),
@@ -29,6 +35,10 @@ export const users = pgTable('users', {
     id: uuid('id').primaryKey(), // maps to auth.users.id
     email: text('email').notNull().unique(),
     fullName: text('full_name'),
+    jobTitle: text('job_title'),
+    bio: text('bio'),
+    linkedIn: text('linkedin'),
+    phoneNumber: text('phone_number'),
     role: text('role').notNull(), // 'recruiter', 'admin', 'candidate'
     organizationId: uuid('organization_id').references(() => organizations.id),
     avatarUrl: text('avatar_url'),

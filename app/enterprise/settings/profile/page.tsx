@@ -1,55 +1,66 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { User, Lock, Mail, Building, Bell, Calendar, Shield, Save, CheckCircle2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { 
+  User, Lock, Bell, Building, Palette, Shield, 
+  Save, CheckCircle2, Sliders, Users, Settings2, Sparkles, BrainCircuit, Activity, Eye, EyeOff
+} from "lucide-react";
 import { getEnterpriseUser } from "@/app/enterprise/actions/team";
-import { updateProfileSettings } from "@/app/enterprise/actions/settings";
+import { updateProfileSettings, updateOrganizationSettings } from "@/app/enterprise/actions/settings";
 import { createBrowserClient } from "@supabase/ssr";
-
-const AVATAR_PRESETS = [
-  "from-pink-500 to-rose-500",
-  "from-purple-500 to-indigo-500",
-  "from-blue-500 to-cyan-500",
-  "from-emerald-500 to-teal-500",
-  "from-amber-500 to-orange-500",
-  "from-violet-600 to-purple-800"
-];
+import { ImageUpload } from "@/components/ui/ImageUpload";
 
 const TIMEZONES = [
-  "UTC",
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "Europe/London",
-  "Europe/Paris",
-  "Asia/Kolkata",
-  "Asia/Tokyo",
-  "Australia/Sydney"
+  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "Europe/London", "Europe/Paris", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney"
 ];
 
-export default function ProfileSettingsPage() {
+const INDUSTRIES = ["Technology", "Healthcare", "Finance", "Education", "Retail", "Manufacturing", "Other"];
+const SIZES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"];
+
+export default function EnterpriseControlCenter() {
+  const [activeTab, setActiveTab] = useState("company");
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
 
-  // Profile fields state
+  // Profile Form
   const [fullName, setFullName] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [bio, setBio] = useState("");
+  const [linkedIn, setLinkedIn] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [timeZone, setTimeZone] = useState("UTC");
+
+  // Organization Form
+  const [orgName, setOrgName] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [website, setWebsite] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [companySize, setCompanySize] = useState("");
+  const [description, setDescription] = useState("");
+  const [brandColor, setBrandColor] = useState("#00FF87");
+
+  // AI Configuration Form
+  const [aiDifficulty, setAiDifficulty] = useState("Medium");
+  const [aiStrictness, setAiStrictness] = useState(50);
+  const [aiAntiCheat, setAiAntiCheat] = useState("High");
+  const [weightTech, setWeightTech] = useState(50);
+  const [weightComm, setWeightComm] = useState(25);
+  const [weightArch, setWeightArch] = useState(25);
+
+  // Notifications
   const [emailNotif, setEmailNotif] = useState(true);
   const [smsNotif, setSmsNotif] = useState(false);
 
-  // Password fields state
-  const [currentPassword, setCurrentPassword] = useState("");
+  // Security
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordLoading, setPasswordLoading] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -57,331 +68,469 @@ export default function ProfileSettingsPage() {
   );
 
   useEffect(() => {
-    async function loadProfile() {
+    async function loadData() {
       try {
         const res = await getEnterpriseUser();
         if (res.data) {
           setProfile(res.data);
-          setFullName(res.data.name);
+          
+          // User states
+          setFullName(res.data.fullName || res.data.name || "");
+          setJobTitle(res.data.jobTitle || "");
+          setBio(res.data.bio || "");
+          setLinkedIn(res.data.linkedIn || "");
+          setPhoneNumber(res.data.phoneNumber || "");
           setAvatarUrl(res.data.avatarUrl || "");
           setTimeZone(res.data.timeZone || "UTC");
           setEmailNotif(res.data.notificationPreferences?.email ?? true);
           setSmsNotif(res.data.notificationPreferences?.sms ?? false);
+
+          // Org states
+          if (res.data.organization) {
+            const org = res.data.organization;
+            setOrgName(org.name || "");
+            setLogoUrl(org.logoUrl || "");
+            setWebsite(org.website || "");
+            setIndustry(org.industry || "");
+            setCompanySize(org.companySize || "");
+            setDescription(org.description || "");
+            setBrandColor(org.brandColor || "#00FF87");
+            
+            if (org.aiConfiguration) {
+              const aiConf = org.aiConfiguration as any;
+              setAiDifficulty(aiConf.difficulty || "Medium");
+              setAiStrictness(aiConf.strictness || 50);
+              setAiAntiCheat(aiConf.antiCheat || "High");
+              setWeightTech(aiConf.weights?.technical || 50);
+              setWeightComm(aiConf.weights?.communication || 25);
+              setWeightArch(aiConf.weights?.architecture || 25);
+            }
+          }
         }
       } catch (err) {
-        console.error("Failed to load profile settings:", err);
+        console.error(err);
       } finally {
         setLoading(false);
       }
     }
-    loadProfile();
+    loadData();
   }, []);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const triggerSuccess = (msg: string) => {
+    setSuccess(msg);
+    setTimeout(() => setSuccess(null), 3000);
+  };
+
+  const saveProfile = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setSaving(true);
     setError(null);
-    setSuccess(false);
-
     try {
       const res = await updateProfileSettings({
-        fullName,
-        avatarUrl,
-        timeZone,
-        notificationPreferences: {
-          email: emailNotif,
-          sms: smsNotif
-        }
+        fullName, jobTitle, bio, linkedIn, phoneNumber, avatarUrl, timeZone,
+        notificationPreferences: { email: emailNotif, sms: smsNotif }
       });
-
-      if (!res.success) {
-        throw new Error(res.error || "Failed to update profile settings.");
-      }
-
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
+      if (!res.success) throw new Error(res.error);
+      triggerSuccess("Profile updated successfully");
     } catch (err: any) {
-      setError(err.message || "Something went wrong.");
+      setError(err.message);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword !== confirmPassword) {
-      setPasswordError("New passwords do not match.");
-      return;
-    }
-
-    setPasswordLoading(true);
-    setPasswordError(null);
-    setPasswordSuccess(false);
-
+  const saveOrganization = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setSaving(true);
+    setError(null);
     try {
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: newPassword
+      const res = await updateOrganizationSettings({
+        name: orgName, logoUrl, website, industry, companySize, description, brandColor,
+        aiConfiguration: { difficulty: aiDifficulty, strictness: aiStrictness, antiCheat: aiAntiCheat, weights: { technical: weightTech, communication: weightComm, architecture: weightArch } }
       });
-
-      if (updateError) throw updateError;
-
-      setPasswordSuccess(true);
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setTimeout(() => setPasswordSuccess(false), 3000);
+      if (!res.success) throw new Error(res.error);
+      triggerSuccess("Organization settings saved");
     } catch (err: any) {
-      setPasswordError(err.message || "Failed to update password.");
+      setError(err.message);
     } finally {
-      setPasswordLoading(false);
+      setSaving(false);
     }
   };
 
-  if (loading) {
-    return <div className="p-12 text-brand-fg/50 animate-pulse font-mono">Loading Profile Settings...</div>;
-  }
+  const saveSecurity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+      if (updateError) throw updateError;
+      setNewPassword("");
+      setConfirmPassword("");
+      triggerSuccess("Password updated securely");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  if (!profile) {
-    return <div className="p-12 text-red-400 font-mono">Failed to resolve authenticated profile details.</div>;
-  }
+  const tabs = [
+    { id: "company", label: "Company Branding", icon: Building },
+    { id: "profile", label: "Recruiter Profile", icon: User },
+    { id: "ai", label: "AI Configuration", icon: BrainCircuit },
+    { id: "notifications", label: "Notifications", icon: Bell },
+    { id: "security", label: "Security Center", icon: Shield },
+    { id: "team", label: "Team & Roles", icon: Users },
+  ];
 
-  const userInitials = fullName
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .substring(0, 2)
-    .toUpperCase();
-
-  const selectedPresetIdx = AVATAR_PRESETS.findIndex(p => avatarUrl === p);
+  if (loading) return <div className="p-12 text-brand-fg/50 animate-pulse font-mono flex items-center justify-center h-[50vh]"><Activity className="mr-2 animate-spin" /> Initializing Control Center...</div>;
 
   return (
-    <div className="space-y-8 max-w-4xl pb-16">
-      {/* Header */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-        <h1 className="text-3xl font-black tracking-tight">Profile Settings</h1>
-        <p className="mt-1 text-sm text-brand-fg/60 font-semibold">
-          Manage your enterprise recruiter profile details, notifications, and credentials.
-        </p>
-      </motion.div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        
-        {/* Left Column: Avatar & Account Metadata Card */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ delay: 0.1 }}
-          className="md:col-span-1 space-y-6"
-        >
-          <div className="glass-panel p-6 rounded-[24px] border border-brand-fg/5 text-center flex flex-col items-center">
-            {/* Avatar Preview */}
-            <div className={`h-24 w-24 rounded-3xl bg-gradient-to-br ${avatarUrl || "from-violet-600 to-purple-800"} flex items-center justify-center text-3xl font-black text-white shadow-lg`}>
-              {userInitials || "U"}
-            </div>
-            
-            <h3 className="mt-4 font-bold text-lg">{fullName || "Recruiter"}</h3>
-            <p className="text-xs text-brand-fg/50 font-semibold">{profile.email}</p>
-
-            <div className="mt-6 w-full divide-y divide-brand-fg/5 text-left text-xs space-y-3 pt-3">
-              <div className="flex items-center justify-between py-2.5">
-                <span className="text-brand-fg/40 font-bold uppercase tracking-wider">Role</span>
-                <span className="flex items-center gap-1 font-semibold text-accent-green bg-accent-green/10 px-2.5 py-0.5 rounded-full border border-accent-green/20">
-                  <Shield size={10} /> {profile.role}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <span className="text-brand-fg/40 font-bold uppercase tracking-wider">Company</span>
-                <span className="font-semibold text-brand-fg/80">{profile.organization?.name || "No Organization"}</span>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <span className="text-brand-fg/40 font-bold uppercase tracking-wider">Joined</span>
-                <span className="font-semibold text-brand-fg/80">{profile.joinedAt}</span>
-              </div>
-            </div>
+    <div className="flex flex-col lg:flex-row gap-8 max-w-7xl mx-auto pb-24 text-brand-fg">
+      {/* Sidebar Navigation */}
+      <motion.aside 
+        initial={{ opacity: 0, x: -20 }} 
+        animate={{ opacity: 1, x: 0 }} 
+        className="lg:w-64 flex-shrink-0"
+      >
+        <div className="sticky top-6">
+          <div className="mb-8">
+            <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
+              <Settings2 className="text-accent-green" /> Control Center
+            </h1>
+            <p className="text-xs text-brand-fg/50 font-semibold mt-1">Manage workspace & preferences</p>
           </div>
 
-          {/* Quick Gradients Selector Card */}
-          <div className="glass-panel p-6 rounded-[24px] border border-brand-fg/5">
-            <h4 className="text-xs font-bold uppercase tracking-widest text-brand-fg/50 mb-3 ml-1">Theme Gradient</h4>
-            <div className="grid grid-cols-3 gap-2">
-              {AVATAR_PRESETS.map((preset, idx) => (
+          <nav className="space-y-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
                 <button
-                  key={preset}
-                  onClick={() => setAvatarUrl(preset)}
-                  className={`h-12 rounded-xl bg-gradient-to-br ${preset} border-2 transition-all ${
-                    avatarUrl === preset ? 'border-accent-green scale-105 shadow-md' : 'border-transparent hover:scale-102'
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition-all duration-300 ${
+                    isActive 
+                      ? "bg-accent-green text-black shadow-[0_0_20px_rgba(0,255,135,0.15)]" 
+                      : "text-brand-fg/60 hover:text-brand-fg hover:bg-white/[0.03]"
                   }`}
-                />
-              ))}
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right Column: Editing Form & Password Forms */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ delay: 0.15 }}
-          className="md:col-span-2 space-y-6"
-        >
-          {/* General Form */}
-          <div className="glass-panel p-6 md:p-8 rounded-[24px] border border-brand-fg/5">
-            <h2 className="text-lg font-bold flex items-center gap-2 mb-6">
-              <User size={18} className="text-accent-green" /> Profile Credentials
-            </h2>
-
-            <form onSubmit={handleSaveProfile} className="space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Recruiter Name</label>
-                  <div className="relative">
-                    <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      required
-                      className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Time Zone</label>
-                  <select
-                    value={timeZone}
-                    onChange={(e) => setTimeZone(e.target.value)}
-                    className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
-                  >
-                    {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              {/* Notification Preferences */}
-              <div className="space-y-3 pt-3 border-t border-brand-fg/5">
-                <h3 className="text-xs font-bold uppercase tracking-widest text-brand-fg/50 flex items-center gap-1.5">
-                  <Bell size={13} /> Notification Subscriptions
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <label className="flex items-center justify-between p-3.5 bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl cursor-pointer">
-                    <div>
-                      <div className="text-sm font-bold">Email Alerts</div>
-                      <div className="text-[10px] text-brand-fg/50">Receive report summaries via email</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={emailNotif}
-                      onChange={(e) => setEmailNotif(e.target.checked)}
-                      className="h-4 w-4 accent-accent-green cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between p-3.5 bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl cursor-pointer">
-                    <div>
-                      <div className="text-sm font-bold">SMS Notifications</div>
-                      <div className="text-[10px] text-brand-fg/50">SMS logs for candidate statuses</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={smsNotif}
-                      onChange={(e) => setSmsNotif(e.target.checked)}
-                      className="h-4 w-4 accent-accent-green cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {error && (
-                <div className="text-xs font-semibold text-red-400 bg-red-400/10 border border-red-400/20 rounded-xl p-3 text-center">
-                  {error}
-                </div>
-              )}
-
-              {success && (
-                <div className="text-xs font-semibold text-accent-green bg-accent-green/10 border border-accent-green/20 rounded-xl p-3 text-center flex items-center justify-center gap-2">
-                  <CheckCircle2 size={16} /> Changes saved successfully!
-                </div>
-              )}
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex items-center gap-2 bg-brand-fg text-brand-bg hover:opacity-90 font-bold px-6 py-3.5 rounded-xl text-sm transition-all"
                 >
-                  <Save size={16} /> {saving ? "Saving..." : "Save Settings"}
+                  <Icon size={18} className={isActive ? "text-black" : "text-brand-fg/40"} />
+                  {tab.label}
                 </button>
-              </div>
-            </form>
-          </div>
+              );
+            })}
+          </nav>
+        </div>
+      </motion.aside>
 
-          {/* Password Security Form */}
-          <div className="glass-panel p-6 md:p-8 rounded-[24px] border border-brand-fg/5">
-            <h2 className="text-lg font-bold flex items-center gap-2 mb-6">
-              <Lock size={18} className="text-accent-green" /> Password Credentials
-            </h2>
+      {/* Main Content Area */}
+      <main className="flex-1 min-w-0">
+        <div className="relative">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+              className="glass-panel rounded-[32px] border border-white/5 bg-[#0a0a0c]/80 backdrop-blur-2xl p-8 md:p-10 shadow-2xl relative overflow-hidden"
+            >
+              {/* Background gradient blur */}
+              <div className="absolute -top-40 -right-40 w-96 h-96 bg-accent-green/5 rounded-full blur-3xl pointer-events-none" />
 
-            <form onSubmit={handleUpdatePassword} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">New Password</label>
-                  <div className="relative">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      required
-                      minLength={6}
-                      placeholder="••••••••"
-                      className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
+              {/* Status Banners */}
+              <AnimatePresence>
+                {error && (
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-6 overflow-hidden">
+                    <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-semibold p-4 rounded-2xl flex items-center gap-2">
+                      <Shield size={16} /> {error}
+                    </div>
+                  </motion.div>
+                )}
+                {success && (
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-6 overflow-hidden">
+                    <div className="bg-accent-green/10 border border-accent-green/20 text-accent-green text-sm font-semibold p-4 rounded-2xl flex items-center gap-2">
+                      <CheckCircle2 size={16} /> {success}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* TAB: COMPANY BRANDING */}
+              {activeTab === "company" && (
+                <form onSubmit={saveOrganization} className="space-y-8 relative z-10">
+                  <div className="flex items-center justify-between border-b border-white/5 pb-6">
+                    <div>
+                      <h2 className="text-xl font-bold">Company Branding</h2>
+                      <p className="text-sm text-brand-fg/50 mt-1">Configure your organization's public presence.</p>
+                    </div>
+                    <ImageUpload label="Organization Logo" bucket="logos" value={logoUrl} onChange={setLogoUrl} aspectRatio={1} />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <InputField label="Company Name" icon={Building} value={orgName} onChange={setOrgName} />
+                    <InputField label="Website URL" icon={Building} value={website} onChange={setWebsite} placeholder="https://" />
+                    
+                    <SelectField label="Industry" value={industry} onChange={setIndustry} options={INDUSTRIES} />
+                    <SelectField label="Company Size" value={companySize} onChange={setCompanySize} options={SIZES} />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Company Description</label>
+                    <textarea 
+                      value={description} onChange={(e) => setDescription(e.target.value)} rows={4}
+                      className="w-full bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
                     />
                   </div>
-                </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Confirm New Password</label>
-                  <div className="relative">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
-                    <input
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                      minLength={6}
-                      placeholder="••••••••"
-                      className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
+                  <div className="space-y-3">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Brand Accent Color</label>
+                    <div className="flex items-center gap-4">
+                      <input type="color" value={brandColor} onChange={(e) => setBrandColor(e.target.value)} className="w-12 h-12 rounded-xl cursor-pointer bg-transparent border-0 p-0" />
+                      <div className="flex-1 h-12 rounded-xl flex items-center px-4 border border-white/10" style={{ backgroundColor: brandColor + '20', color: brandColor }}>
+                        <span className="font-mono text-sm font-bold">{brandColor.toUpperCase()}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <SaveButton saving={saving} />
+                </form>
+              )}
+
+              {/* TAB: RECRUITER PROFILE */}
+              {activeTab === "profile" && (
+                <form onSubmit={saveProfile} className="space-y-8 relative z-10">
+                  <div className="flex items-center justify-between border-b border-white/5 pb-6">
+                    <div>
+                      <h2 className="text-xl font-bold">Recruiter Profile</h2>
+                      <p className="text-sm text-brand-fg/50 mt-1">Manage your personal identity on the platform.</p>
+                    </div>
+                    <ImageUpload label="Profile Avatar" bucket="avatars" value={avatarUrl} onChange={setAvatarUrl} aspectRatio={1} />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <InputField label="Full Name" icon={User} value={fullName} onChange={setFullName} />
+                    <InputField label="Job Title" icon={User} value={jobTitle} onChange={setJobTitle} />
+                    <InputField label="LinkedIn URL" icon={User} value={linkedIn} onChange={setLinkedIn} />
+                    <InputField label="Phone Number" icon={User} value={phoneNumber} onChange={setPhoneNumber} />
+                    <SelectField label="Time Zone" value={timeZone} onChange={setTimeZone} options={TIMEZONES} />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Professional Bio</label>
+                    <textarea 
+                      value={bio} onChange={(e) => setBio(e.target.value)} rows={3}
+                      className="w-full bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
                     />
                   </div>
-                </div>
-              </div>
 
-              {passwordError && (
-                <div className="text-xs font-semibold text-red-400 bg-red-400/10 border border-red-400/20 rounded-xl p-3 text-center">
-                  {passwordError}
-                </div>
+                  <SaveButton saving={saving} />
+                </form>
               )}
 
-              {passwordSuccess && (
-                <div className="text-xs font-semibold text-accent-green bg-accent-green/10 border border-accent-green/20 rounded-xl p-3 text-center flex items-center justify-center gap-2">
-                  <CheckCircle2 size={16} /> Password updated successfully!
-                </div>
+              {/* TAB: AI CONFIGURATION */}
+              {activeTab === "ai" && (
+                <form onSubmit={saveOrganization} className="space-y-8 relative z-10">
+                  <div className="border-b border-white/5 pb-6">
+                    <h2 className="text-xl font-bold flex items-center gap-2"><Sparkles className="text-accent-green" /> AI Interview Engine</h2>
+                    <p className="text-sm text-brand-fg/50 mt-1">Fine-tune the behavior of your autonomous interviewers globally.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <SelectField label="Base Difficulty" value={aiDifficulty} onChange={setAiDifficulty} options={["Easy", "Medium", "Hard", "Expert"]} />
+                    <SelectField label="Anti-Cheat Sensitivity" value={aiAntiCheat} onChange={setAiAntiCheat} options={["Low", "Medium", "High", "Paranoid"]} />
+                  </div>
+
+                  <div className="space-y-6 pt-4">
+                    <SliderField label="AI Strictness (Forgiveness vs Pedantic)" value={aiStrictness} onChange={setAiStrictness} />
+                    
+                    <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-6">
+                      <h3 className="text-sm font-bold uppercase tracking-widest text-brand-fg/50">Scoring Algorithm Weights</h3>
+                      <SliderField label="Technical Accuracy Weight" value={weightTech} onChange={setWeightTech} />
+                      <SliderField label="Communication Skill Weight" value={weightComm} onChange={setWeightComm} />
+                      <SliderField label="Architecture/Design Weight" value={weightArch} onChange={setWeightArch} />
+                      
+                      {weightTech + weightComm + weightArch !== 100 && (
+                        <p className="text-xs text-amber-400 flex items-center gap-1"><Shield size={12} /> Weights should ideally sum to 100% (Current: {weightTech + weightComm + weightArch}%)</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <SaveButton saving={saving} />
+                </form>
               )}
 
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={passwordLoading}
-                  className="flex items-center gap-2 bg-brand-fg text-brand-bg hover:opacity-90 font-bold px-6 py-3.5 rounded-xl text-sm transition-all"
-                >
-                  {passwordLoading ? "Updating..." : "Update Password"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </motion.div>
+              {/* TAB: NOTIFICATIONS */}
+              {activeTab === "notifications" && (
+                <form onSubmit={saveProfile} className="space-y-8 relative z-10">
+                  <div className="border-b border-white/5 pb-6">
+                    <h2 className="text-xl font-bold">Notification Preferences</h2>
+                    <p className="text-sm text-brand-fg/50 mt-1">Control how you receive updates about candidates.</p>
+                  </div>
+
+                  <div className="space-y-4">
+                    <ToggleCard 
+                      title="Email Alerts" 
+                      desc="Receive comprehensive interview reports via email immediately after completion."
+                      checked={emailNotif} 
+                      onChange={setEmailNotif} 
+                    />
+                    <ToggleCard 
+                      title="SMS Notifications" 
+                      desc="Get instant text messages for critical candidate status changes."
+                      checked={smsNotif} 
+                      onChange={setSmsNotif} 
+                    />
+                  </div>
+
+                  <SaveButton saving={saving} />
+                </form>
+              )}
+
+              {/* TAB: SECURITY */}
+              {activeTab === "security" && (
+                <form onSubmit={saveSecurity} className="space-y-8 relative z-10">
+                  <div className="border-b border-white/5 pb-6">
+                    <h2 className="text-xl font-bold">Security Center</h2>
+                    <p className="text-sm text-brand-fg/50 mt-1">Update your authentication credentials.</p>
+                  </div>
+
+                  <div className="space-y-4 max-w-md">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">New Password</label>
+                      <div className="relative">
+                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
+                        />
+                        <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-brand-fg/40 hover:text-white">
+                          {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Confirm Password</label>
+                      <div className="relative">
+                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <SaveButton saving={saving} label="Update Password" />
+                </form>
+              )}
+
+              {/* TAB: TEAM */}
+              {activeTab === "team" && (
+                <div className="space-y-8 relative z-10 text-center py-12">
+                  <Users size={48} className="mx-auto text-brand-fg/20 mb-4" />
+                  <h2 className="text-xl font-bold">Organization Management</h2>
+                  <p className="text-sm text-brand-fg/50 max-w-md mx-auto">
+                    Role-based access control and team member management has been moved to the dedicated Enterprise Admin dashboard.
+                  </p>
+                  <button className="mt-6 px-6 py-2 bg-white/5 border border-white/10 rounded-xl text-sm font-semibold hover:bg-white/10 transition-colors">
+                    Go to Team Dashboard
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// Helper Components
+function InputField({ label, icon: Icon, value, onChange, placeholder }: any) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+      <div className="relative">
+        <Icon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
+        />
       </div>
+    </div>
+  );
+}
+
+function SelectField({ label, value, onChange, options }: any) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300 appearance-none"
+      >
+        <option value="" disabled>Select {label}</option>
+        {options.map((opt: string) => <option key={opt} value={opt} className="bg-black text-white">{opt}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function SliderField({ label, value, onChange }: any) {
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-between items-end">
+        <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+        <span className="text-xs font-mono font-bold text-accent-green">{value}%</span>
+      </div>
+      <input
+        type="range" min="0" max="100" value={value} onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-accent-green h-2 bg-white/10 rounded-full appearance-none cursor-pointer"
+      />
+    </div>
+  );
+}
+
+function ToggleCard({ title, desc, checked, onChange }: any) {
+  return (
+    <label className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/10 rounded-2xl cursor-pointer hover:border-white/20 transition-all">
+      <div>
+        <div className="text-sm font-bold">{title}</div>
+        <div className="text-[11px] text-brand-fg/50 mt-1">{desc}</div>
+      </div>
+      <div className={`w-12 h-6 rounded-full transition-colors relative ${checked ? 'bg-accent-green' : 'bg-white/10'}`}>
+        <motion.div layout className={`absolute top-1 w-4 h-4 rounded-full bg-white ${checked ? 'right-1 bg-black' : 'left-1'}`} />
+      </div>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="hidden" />
+    </label>
+  );
+}
+
+function SaveButton({ saving, label = "Save Configuration" }: { saving: boolean, label?: string }) {
+  return (
+    <div className="flex justify-end pt-4">
+      <button
+        type="submit" disabled={saving}
+        className="group relative flex items-center gap-2 bg-accent-green text-black font-bold px-8 py-3.5 rounded-xl text-sm transition-all hover:scale-105 shadow-[0_0_20px_rgba(0,255,135,0.2)] hover:shadow-[0_0_30px_rgba(0,255,135,0.4)] disabled:opacity-50 disabled:hover:scale-100"
+      >
+        <Save size={16} className={saving ? "animate-spin" : ""} />
+        {saving ? "Processing..." : label}
+      </button>
     </div>
   );
 }

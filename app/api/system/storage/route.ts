@@ -1,0 +1,41 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
+
+export async function POST(req: Request) {
+  try {
+    const formData = await req.formData();
+    const file = formData.get('file') as File;
+    const bucket = formData.get('bucket') as string;
+
+    if (!file || !bucket) {
+      return NextResponse.json({ error: 'Missing file or bucket' }, { status: 400 });
+    }
+
+    const buffer = await file.arrayBuffer();
+    const fileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
+
+    const { data, error } = await supabaseAdmin.storage
+      .from(bucket)
+      .upload(fileName, buffer, {
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (error) {
+      console.error('Supabase storage error:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const { data: publicUrlData } = supabaseAdmin.storage.from(bucket).getPublicUrl(data.path);
+
+    return NextResponse.json({ url: publicUrlData.publicUrl });
+  } catch (err: any) {
+    console.error('Storage upload failed:', err);
+    return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
+  }
+}

@@ -132,7 +132,7 @@ const AnalyticsCard = ({ title, value, icon: Icon, trend, trendUp, sparkline }: 
     {/* Abstract Sparkline Background overlay */}
     {sparkline && (
       <div className="absolute -bottom-4 -right-4 w-32 h-16 opacity-20 pointer-events-none">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" minWidth={1}>
           <AreaChart data={sparkline}>
             <Area type="monotone" dataKey="value" stroke={trendUp ? "#10b981" : "#ef4444"} fill={trendUp ? "#10b981" : "#ef4444"} />
           </AreaChart>
@@ -325,7 +325,7 @@ export default function AnalyticsDashboard() {
           {/* Top Row Charts */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <EnterpriseChartCard title="Interview Volume Trend" delay={0.1}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <LineChart data={vol}>
                   <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" vertical={false} />
                   <XAxis dataKey="name" stroke="currentColor" className="opacity-40 text-xs" tickLine={false} axisLine={false} />
@@ -340,7 +340,7 @@ export default function AnalyticsDashboard() {
             </EnterpriseChartCard>
 
             <EnterpriseChartCard title="Candidate Funnel" delay={0.2}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <BarChart data={funnel} layout="vertical" margin={{ left: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="opacity-10" horizontal={false} />
                   <XAxis type="number" stroke="currentColor" className="opacity-40 text-xs" tickLine={false} axisLine={false} />
@@ -358,7 +358,7 @@ export default function AnalyticsDashboard() {
           {/* Bottom Row Charts */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <EnterpriseChartCard title="Suspicion Heatmap" delay={0.3}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <AreaChart data={heatmap}>
                   <defs>
                     <linearGradient id="colorAlerts" x1="0" y1="0" x2="0" y2="1">
@@ -374,7 +374,7 @@ export default function AnalyticsDashboard() {
             </EnterpriseChartCard>
 
             <EnterpriseChartCard title="Skill Radar" delay={0.4}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radar}>
                   <PolarGrid stroke="currentColor" className="opacity-10" />
                   <PolarAngleAxis dataKey="subject" stroke="currentColor" className="opacity-60 text-[9px] font-bold" />
@@ -385,7 +385,7 @@ export default function AnalyticsDashboard() {
             </EnterpriseChartCard>
 
             <EnterpriseChartCard title="AI Consensus" delay={0.5}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <PieChart>
                   <Pie
                     data={consensus}

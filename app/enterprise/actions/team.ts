@@ -273,6 +273,11 @@ export async function getEnterpriseUser() {
         id: userRec.id,
         email: userRec.email,
         name: userRec.fullName || "Recruiter",
+        fullName: userRec.fullName,
+        jobTitle: userRec.jobTitle,
+        bio: userRec.bio,
+        linkedIn: userRec.linkedIn,
+        phoneNumber: userRec.phoneNumber,
         role: role.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase()),
         avatarUrl: userRec.avatarUrl,
         timeZone: userRec.timeZone || "UTC",
@@ -281,6 +286,13 @@ export async function getEnterpriseUser() {
         organization: org ? {
           id: org.id,
           name: org.name,
+          logoUrl: org.logoUrl,
+          website: org.website,
+          industry: org.industry,
+          companySize: org.companySize,
+          description: org.description,
+          brandColor: org.brandColor,
+          aiConfiguration: org.aiConfiguration,
           plan: org.plan.toUpperCase()
         } : null
       },
