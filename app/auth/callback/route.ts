@@ -11,15 +11,31 @@ export async function GET(request: Request) {
   const next = searchParams.get('next') ?? '/dashboard'
 
   if (code) {
+    console.log("[Auth Callback] Received code:", code ? "YES" : "NO");
     const supabase = await createClient()
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { error, data: sessionData } = await supabase.auth.exchangeCodeForSession(code)
+    
+    console.log("[Auth Callback] exchangeCodeForSession error:", error?.message || "None");
+    console.log("[Auth Callback] session exists?:", !!sessionData?.session);
+    
+    if (sessionData?.session) {
+      console.log("[Auth Callback] Session User ID:", sessionData.session.user.id);
+      console.log("[Auth Callback] Session Email:", sessionData.session.user.email);
+      console.log("[Auth Callback] Session User Metadata:", JSON.stringify(sessionData.session.user.user_metadata));
+    }
+
     if (!error) {
       // Check if user has an organization
       const { data: { user } } = await supabase.auth.getUser();
       let redirectUrl = next;
       if (user) {
-        // Upsert user
-        const userRole = user.user_metadata?.role || 'candidate';
+        // Legacy role compatibility mapping
+        let userRole = user.user_metadata?.role || 'candidate';
+        if (userRole === "owner") userRole = "admin";
+        if (userRole === "recruiter") userRole = "manager";
+        if (userRole === "viewer") userRole = "candidate";
+        
+        console.log("[Auth Callback] Mapped userRole:", userRole);
         
         await db.transaction(async (tx) => {
           await tx.insert(users).values({
@@ -49,14 +65,18 @@ export async function GET(request: Request) {
 
       const forwardedHost = request.headers.get('x-forwarded-host') // original origin before load balancer
       const isLocalEnv = process.env.NODE_ENV === 'development'
+      
+      let finalRedirect = "";
       if (isLocalEnv) {
-        // we can be sure that there is no load balancer in between, so no need to watch for X-Forwarded-Host
-        return NextResponse.redirect(`${origin}${redirectUrl}`)
+        finalRedirect = `${origin}${redirectUrl}`;
       } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${redirectUrl}`)
+        finalRedirect = `https://${forwardedHost}${redirectUrl}`;
       } else {
-        return NextResponse.redirect(`${origin}${redirectUrl}`)
+        finalRedirect = `${origin}${redirectUrl}`;
       }
+      
+      console.log("[Auth Callback] Final Redirect URL:", finalRedirect);
+      return NextResponse.redirect(finalRedirect);
     }
   }
 

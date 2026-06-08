@@ -10,6 +10,7 @@ import { getEnterpriseUser } from "@/app/enterprise/actions/team";
 import { updateProfileSettings, updateOrganizationSettings } from "@/app/enterprise/actions/settings";
 import { createBrowserClient } from "@supabase/ssr";
 import { ImageUpload } from "@/components/ui/ImageUpload";
+import { TeamTab } from "./TeamTab";
 import Link from "next/link";
 
 const TIMEZONES = [
@@ -227,7 +228,7 @@ export default function EnterpriseControlCenter() {
             <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
               <Settings2 className="text-accent-green" /> Control Center
             </h1>
-            <p className="text-xs text-brand-fg/50 font-semibold mt-1">Manage workspace & preferences</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold mt-1">Manage workspace & preferences</p>
           </div>
 
           <nav className="space-y-1">
@@ -263,10 +264,10 @@ export default function EnterpriseControlCenter() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
-              className="glass-panel rounded-[32px] border border-brand-fg/5 dark:border-white/5 bg-white/80 dark:bg-[#0a0a0c]/80 backdrop-blur-2xl p-8 md:p-10 shadow-2xl relative overflow-hidden"
+              className="bg-[#FFFFFF] dark:bg-[#0A0A0A] rounded-3xl border border-[#E2E8F0] dark:border-[#222222] p-8 md:p-12 shadow-sm relative overflow-hidden"
             >
               {/* Background gradient blur */}
-              <div className="absolute -top-40 -right-40 w-96 h-96 bg-accent-green/5 rounded-full blur-3xl pointer-events-none" />
+              
 
               {/* Status Banners */}
               <AnimatePresence>
@@ -289,12 +290,14 @@ export default function EnterpriseControlCenter() {
               {/* TAB: COMPANY BRANDING */}
               {activeTab === "company" && (
                 <form onSubmit={saveOrganization} className="space-y-8 relative z-10">
-                  <div className="flex items-center justify-between border-b border-white/5 pb-6">
-                    <div>
-                      <h2 className="text-xl font-bold">Company Branding</h2>
-                      <p className="text-sm text-brand-fg/50 mt-1">Configure your organization's public presence.</p>
-                    </div>
-                    <ImageUpload label="Organization Logo" bucket="logos" value={logoUrl} onChange={setLogoUrl} aspectRatio={1} />
+                  <div className="border-b border-[#E2E8F0] dark:border-[#222222] pb-6 mb-8">
+                    <h2 className="text-2xl font-bold text-zinc-900 dark:text-white text-zinc-900 dark:text-white">Company Branding</h2>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Configure your organization's public presence.</p>
+                  </div>
+                  <div className="bg-white dark:bg-[#111111] border border-[#E2E8F0] dark:border-[#222222] rounded-2xl p-6 flex flex-col items-start shadow-sm">
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-white mb-1">Organization Logo</h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-6">PNG/JPG up to 5MB. This logo will appear on your candidate portals.</p>
+                    <ImageUpload label="" bucket="logos" value={logoUrl} onChange={setLogoUrl} aspectRatio={1} />
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -306,18 +309,18 @@ export default function EnterpriseControlCenter() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Company Description</label>
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">Company Description</label>
                     <textarea 
                       value={description} onChange={(e) => setDescription(e.target.value)} rows={4}
-                      className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
+                      className="w-full bg-white dark:bg-[#111111] border border-[#D1D5DB] dark:border-[#333333] rounded-xl p-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#00FF87] focus:border-transparent transition-all shadow-sm outline-none resize-none"
                     />
                   </div>
 
                   <div className="space-y-3">
-                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Brand Accent Color</label>
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">Brand Accent Color</label>
                     <div className="flex items-center gap-4">
                       <input type="color" value={brandColor} onChange={(e) => setBrandColor(e.target.value)} className="w-12 h-12 rounded-xl cursor-pointer bg-transparent border-0 p-0" />
-                      <div className="flex-1 h-12 rounded-xl flex items-center px-4 border border-brand-fg/10 dark:border-white/10" style={{ backgroundColor: brandColor + '20', color: brandColor }}>
+                      <div className="flex-1 h-12 rounded-xl flex items-center px-4 border border-brand-fg/10 dark:border-[#E2E8F0] dark:border-[#333333]" style={{ backgroundColor: brandColor + '20', color: brandColor }}>
                         <span className="font-mono text-sm font-bold">{brandColor.toUpperCase()}</span>
                       </div>
                     </div>
@@ -330,10 +333,10 @@ export default function EnterpriseControlCenter() {
               {/* TAB: RECRUITER PROFILE */}
               {activeTab === "profile" && (
                 <form onSubmit={saveProfile} className="space-y-8 relative z-10">
-                  <div className="flex items-center justify-between border-b border-white/5 pb-6">
+                  <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#222222] pb-6">
                     <div>
-                      <h2 className="text-xl font-bold">Recruiter Profile</h2>
-                      <p className="text-sm text-brand-fg/50 mt-1">Manage your personal identity on the platform.</p>
+                      <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">Recruiter Profile</h2>
+                      <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Manage your personal identity on the platform.</p>
                     </div>
                     <ImageUpload label="Profile Avatar" bucket="avatars" value={avatarUrl} onChange={setAvatarUrl} aspectRatio={1} />
                   </div>
@@ -347,10 +350,10 @@ export default function EnterpriseControlCenter() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Professional Bio</label>
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">Professional Bio</label>
                     <textarea 
                       value={bio} onChange={(e) => setBio(e.target.value)} rows={3}
-                      className="w-full bg-white/[0.02] border border-white/10 rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
+                      className="w-full bg-white dark:bg-[#111111] border border-[#E2E8F0] dark:border-[#333333] rounded-2xl p-4 text-sm focus:border-accent-green/50 focus:bg-accent-green/5 transition-all outline-none resize-none"
                     />
                   </div>
 
@@ -361,9 +364,9 @@ export default function EnterpriseControlCenter() {
               {/* TAB: AI CONFIGURATION */}
               {activeTab === "ai" && (
                 <form onSubmit={saveOrganization} className="space-y-8 relative z-10">
-                  <div className="border-b border-white/5 pb-6">
-                    <h2 className="text-xl font-bold flex items-center gap-2"><Sparkles className="text-accent-green" /> AI Interview Engine</h2>
-                    <p className="text-sm text-brand-fg/50 mt-1">Fine-tune the behavior of your autonomous interviewers globally.</p>
+                  <div className="border-b border-[#E2E8F0] dark:border-[#222222] pb-6">
+                    <h2 className="text-2xl font-bold text-zinc-900 dark:text-white flex items-center gap-2"><Sparkles className="text-accent-green" /> AI Interview Engine</h2>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Fine-tune the behavior of your autonomous interviewers globally.</p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -374,8 +377,8 @@ export default function EnterpriseControlCenter() {
                   <div className="space-y-6 pt-4">
                     <SliderField label="AI Strictness (Forgiveness vs Pedantic)" value={aiStrictness} onChange={setAiStrictness} />
                     
-                    <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 space-y-6">
-                      <h3 className="text-sm font-bold uppercase tracking-widest text-brand-fg/50">Scoring Algorithm Weights</h3>
+                    <div className="p-6 rounded-2xl bg-white dark:bg-[#111111] border border-[#E2E8F0] dark:border-[#222222] space-y-6">
+                      <h3 className="text-sm font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">Scoring Algorithm Weights</h3>
                       <SliderField label="Technical Accuracy Weight" value={weightTech} onChange={setWeightTech} />
                       <SliderField label="Communication Skill Weight" value={weightComm} onChange={setWeightComm} />
                       <SliderField label="Architecture/Design Weight" value={weightArch} onChange={setWeightArch} />
@@ -393,9 +396,9 @@ export default function EnterpriseControlCenter() {
               {/* TAB: NOTIFICATIONS */}
               {activeTab === "notifications" && (
                 <form onSubmit={saveProfile} className="space-y-8 relative z-10">
-                  <div className="border-b border-white/5 pb-6">
-                    <h2 className="text-xl font-bold">Notification Preferences</h2>
-                    <p className="text-sm text-brand-fg/50 mt-1">Control how you receive updates about candidates.</p>
+                  <div className="border-b border-[#E2E8F0] dark:border-[#222222] pb-6">
+                    <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">Notification Preferences</h2>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Control how you receive updates about candidates.</p>
                   </div>
 
                   <div className="space-y-4">
@@ -420,21 +423,21 @@ export default function EnterpriseControlCenter() {
               {/* TAB: SECURITY */}
               {activeTab === "security" && (
                 <form onSubmit={saveSecurity} className="space-y-8 relative z-10">
-                  <div className="border-b border-white/5 pb-6">
-                    <h2 className="text-xl font-bold">Security Center</h2>
-                    <p className="text-sm text-brand-fg/50 mt-1">Update your authentication credentials.</p>
+                  <div className="border-b border-[#E2E8F0] dark:border-[#222222] pb-6">
+                    <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">Security Center</h2>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Update your authentication credentials.</p>
                   </div>
 
                   <div className="space-y-4 max-w-md">
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">New Password</label>
+                      <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">New Password</label>
                       <div className="relative">
                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
                         <input
                           type={showPassword ? "text" : "password"}
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
+                          className="w-full bg-white dark:bg-[#111111] border border-[#E2E8F0] dark:border-[#333333] rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
                         />
                         <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-brand-fg/40 hover:text-white">
                           {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -443,14 +446,14 @@ export default function EnterpriseControlCenter() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Confirm Password</label>
+                      <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">Confirm Password</label>
                       <div className="relative">
                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
                         <input
                           type={showPassword ? "text" : "password"}
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
-                          className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
+                          className="w-full bg-brand-fg/[0.02] dark:bg-white dark:bg-[#111111] border border-brand-fg/10 dark:border-[#E2E8F0] dark:border-[#333333] rounded-xl py-3.5 pl-11 pr-12 text-sm focus:border-accent-green/50 outline-none transition-all"
                         />
                       </div>
                     </div>
@@ -461,18 +464,7 @@ export default function EnterpriseControlCenter() {
               )}
 
               {/* TAB: TEAM */}
-              {activeTab === "team" && (
-                <div className="space-y-8 relative z-10 text-center py-12">
-                  <Users size={48} className="mx-auto text-brand-fg/20 mb-4" />
-                  <h2 className="text-xl font-bold">Organization Management</h2>
-                  <p className="text-sm text-brand-fg/50 max-w-md mx-auto">
-                    Role-based access control and team member management has been moved to the dedicated Enterprise Admin dashboard.
-                  </p>
-                  <Link href="/enterprise/team" className="mt-6 inline-block px-6 py-2 bg-brand-fg/5 dark:bg-white/5 border border-brand-fg/10 dark:border-white/10 rounded-xl text-sm font-semibold hover:bg-brand-fg/10 dark:hover:bg-white/10 transition-colors">
-                    Go to Team Dashboard
-                  </Link>
-                </div>
-              )}
+              {activeTab === "team" && <TeamTab />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -485,7 +477,7 @@ export default function EnterpriseControlCenter() {
 function InputField({ label, icon: Icon, value, onChange, placeholder }: any) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+      <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">{label}</label>
       <div className="relative">
         <Icon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-fg/40" />
         <input
@@ -493,7 +485,7 @@ function InputField({ label, icon: Icon, value, onChange, placeholder }: any) {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300"
+          className="w-full bg-white dark:bg-[#111111] border border-[#D1D5DB] dark:border-[#333333] rounded-xl h-12 pl-11 pr-4 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#00FF87] focus:border-transparent transition-all shadow-sm"
         />
       </div>
     </div>
@@ -503,11 +495,11 @@ function InputField({ label, icon: Icon, value, onChange, placeholder }: any) {
 function SelectField({ label, value, onChange, options }: any) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+      <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">{label}</label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:border-accent-green/50 focus:bg-accent-green/5 transition-all duration-300 appearance-none"
+        className="w-full bg-white dark:bg-[#111111] border border-[#D1D5DB] dark:border-[#333333] rounded-xl h-12 px-4 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#00FF87] focus:border-transparent transition-all shadow-sm appearance-none"
       >
         <option value="" disabled>Select {label}</option>
         {options.map((opt: string) => <option key={opt} value={opt} className="bg-brand-bg text-brand-fg">{opt}</option>)}
@@ -520,7 +512,7 @@ function SliderField({ label, value, onChange }: any) {
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-end">
-        <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">{label}</label>
+        <label className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400 ml-1">{label}</label>
         <span className="text-xs font-mono font-bold text-accent-green">{value}%</span>
       </div>
       <input
@@ -533,10 +525,10 @@ function SliderField({ label, value, onChange }: any) {
 
 function ToggleCard({ title, desc, checked, onChange }: any) {
   return (
-    <label className="flex items-center justify-between p-4 bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-2xl cursor-pointer hover:border-brand-fg/20 dark:hover:border-white/20 transition-all">
+    <label className="flex items-center justify-between p-4 bg-brand-fg/[0.02] dark:bg-white dark:bg-[#111111] border border-brand-fg/10 dark:border-[#E2E8F0] dark:border-[#333333] rounded-2xl cursor-pointer hover:border-brand-fg/20 dark:hover:border-white/20 transition-all">
       <div>
         <div className="text-sm font-bold">{title}</div>
-        <div className="text-[11px] text-brand-fg/50 mt-1">{desc}</div>
+        <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">{desc}</div>
       </div>
       <div className={`w-12 h-6 rounded-full transition-colors relative ${checked ? 'bg-accent-green' : 'bg-brand-fg/10 dark:bg-white/10'}`}>
         <motion.div layout className={`absolute top-1 w-4 h-4 rounded-full bg-white ${checked ? 'right-1 bg-black' : 'left-1'}`} />
@@ -551,7 +543,7 @@ function SaveButton({ saving, label = "Save Configuration" }: { saving: boolean,
     <div className="flex justify-end pt-4">
       <button
         type="submit" disabled={saving}
-        className="group relative flex items-center gap-2 bg-accent-green text-black font-bold px-8 py-3.5 rounded-xl text-sm transition-all hover:scale-105 shadow-[0_0_20px_rgba(0,255,135,0.2)] hover:shadow-[0_0_30px_rgba(0,255,135,0.4)] disabled:opacity-50 disabled:hover:scale-100"
+        className="group relative flex items-center gap-2 bg-[#00D26A] hover:bg-[#00B95D] text-white font-bold px-8 h-12 rounded-xl text-sm transition-all shadow-sm disabled:opacity-50"
       >
         <Save size={16} className={saving ? "animate-spin" : ""} />
         {saving ? "Processing..." : label}

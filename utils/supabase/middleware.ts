@@ -47,13 +47,24 @@ export async function updateSession(request: NextRequest) {
   const isRecruiterRoute = pathname.startsWith('/enterprise') || pathname.startsWith('/dashboard') || pathname.startsWith('/onboarding');
   if (isRecruiterRoute) {
     if (!user) {
+      console.log(`[Middleware] Redirecting from ${pathname} - Reason: No user session`);
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized')
       return NextResponse.redirect(url)
     }
-    const role = user.user_metadata?.role || 'candidate';
+    
+    let role = user.user_metadata?.role || 'candidate';
+    
+    // Legacy role mapping
+    if (role === "owner") role = "admin";
+    if (role === "recruiter") role = "manager";
+    if (role === "viewer") role = "candidate";
+
+    console.log(`[Middleware] Path: ${pathname} | User Role: ${role} | Original Role: ${user.user_metadata?.role}`);
+
     if (role !== 'manager' && role !== 'admin') {
+      console.log(`[Middleware] Redirecting from ${pathname} - Reason: Role "${role}" is not manager or admin`);
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized-role')
