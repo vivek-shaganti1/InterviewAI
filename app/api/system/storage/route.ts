@@ -19,6 +19,8 @@ export async function POST(req: Request) {
     const buffer = await file.arrayBuffer();
     const fileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
 
+    console.log(`[Storage API] Attempting upload to bucket: '${bucket}' with path: '${fileName}'`);
+
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
       .upload(fileName, buffer, {
@@ -27,9 +29,16 @@ export async function POST(req: Request) {
       });
 
     if (error) {
-      console.error('Supabase storage error:', error);
+      console.error('[Storage API] Supabase storage error details:', {
+        message: error.message,
+        name: error.name,
+        bucket,
+        path: fileName
+      });
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    console.log(`[Storage API] Upload successful. Response data:`, data);
 
     const { data: publicUrlData } = supabaseAdmin.storage.from(bucket).getPublicUrl(data.path);
 
