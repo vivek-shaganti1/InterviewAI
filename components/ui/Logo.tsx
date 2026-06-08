@@ -118,7 +118,7 @@ export function Logo({ size = 32, variant = "symbol", className = "" }: LogoProp
 
       {/* Optional Brand Text labels */}
       {variant === "lockup" && (
-        <span className="font-black text-sm tracking-tight text-white select-none">
+        <span className="font-black text-sm tracking-tight text-black dark:text-white select-none">
           Interview<span className="text-accent-green">AI</span>
         </span>
       )}

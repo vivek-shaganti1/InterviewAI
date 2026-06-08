@@ -26,10 +26,7 @@ const CinematicOverlay = dynamic(
   { ssr: false }
 );
 
-const AIAtmosphere = dynamic(
-  () => import("./AIAtmosphere"),
-  { ssr: false }
-);
+
 
 interface CinematicContextType {
   isIntroRunning: boolean;
@@ -54,7 +51,13 @@ export function CinematicIntroProvider({ children }: { children: React.ReactNode
   const pathname = usePathname();
   const prevPathname = useRef(pathname);
 
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    setMounted(true);
+    // Only run intro if we haven't seen it in this session
+    if (sessionStorage.getItem("interviewai_intro_played")) {
+      setIsIntroRunning(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!mounted) return;
@@ -69,6 +72,7 @@ export function CinematicIntroProvider({ children }: { children: React.ReactNode
 
   const handleIntroComplete = useCallback(() => {
     setIsIntroRunning(false);
+    sessionStorage.setItem("interviewai_intro_played", "true");
   }, []);
 
   const contextValue = React.useMemo(
@@ -78,19 +82,6 @@ export function CinematicIntroProvider({ children }: { children: React.ReactNode
 
   return (
     <CinematicContext.Provider value={contextValue}>
-      {/* ═══ LAYER 1: PERSISTENT R3F ATMOSPHERE ═══ */}
-      {mounted && (
-        <div
-          className="fixed inset-0 z-0 pointer-events-none"
-          style={{
-            opacity: isIntroRunning ? 0 : 1,
-            transition: "opacity 2.5s cubic-bezier(0.16, 1, 0.3, 1)",
-          }}
-        >
-          <AIAtmosphere />
-        </div>
-      )}
-
       {/* ═══ LAYER 2: PAGE CONTENT ═══ */}
       <div
         style={{
