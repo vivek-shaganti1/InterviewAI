@@ -79,8 +79,9 @@ export default function EnterpriseLayout({
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
-  const [org, setOrg] = useState<{ name: string; plan: string } | null>(null);
+  const [user, setUser] = useState<{ name: string; role: string; avatarUrl?: string | null } | null>(null);
+  const [org, setOrg] = useState<{ name: string; plan: string; logoUrl?: string | null } | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Parallax glow effect tracking mouse movement relative to the sidebar
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -103,31 +104,34 @@ export default function EnterpriseLayout({
       try {
         const res = await getEnterpriseUser();
         if (res.data) {
-          setUser({ name: res.data.name, role: res.data.role });
+          setUser({ name: res.data.name, role: res.data.role, avatarUrl: (res.data as any).avatarUrl });
           if (res.data.organization) {
             setOrg({
               name: res.data.organization.name,
               plan: res.data.organization.plan,
+              logoUrl: (res.data.organization as any).logoUrl
             });
           }
         }
       } catch (err) {
         console.error("Failed to load enterprise user details:", err);
+      } finally {
+        setIsLoading(false);
       }
     }
     loadUser();
   }, []);
 
-  const displayOrg = org || { name: "Loading...", plan: "FREE" };
-  const displayUser = user || { name: "Loading...", role: "" };
-  const userInitials = displayUser.name === "Loading..."
-    ? "..."
-    : displayUser.name
+  const displayOrg = org || { name: "", plan: "" };
+  const displayUser = user || { name: "", role: "" };
+  const userInitials = displayUser.name
+    ? displayUser.name
         .split(" ")
         .map((n) => n[0])
         .join("")
         .substring(0, 2)
-        .toUpperCase();
+        .toUpperCase()
+    : "";
 
   return (
     <div className="min-h-screen bg-brand-bg text-brand-fg flex relative overflow-hidden font-sans select-none">
@@ -204,18 +208,27 @@ export default function EnterpriseLayout({
                   exit={{ opacity: 0 }}
                   className="flex flex-col min-w-0"
                 >
-                  <span className="text-xs font-black tracking-tight bg-gradient-to-r from-zinc-950 to-zinc-800 dark:from-white dark:to-white/70 bg-clip-text text-transparent truncate">
-                    {displayOrg.name}
-                  </span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="relative flex h-1.5 w-1.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent-green"></span>
-                    </span>
-                    <span className="text-[8px] font-black uppercase tracking-widest text-accent-green bg-accent-green/10 px-1.5 py-0.5 rounded border border-accent-green/20">
-                      {displayOrg.plan}
-                    </span>
-                  </div>
+                  {isLoading ? (
+                    <>
+                      <div className="h-4 w-24 bg-zinc-200 dark:bg-white/10 rounded animate-pulse" />
+                      <div className="h-3 w-12 bg-zinc-200 dark:bg-white/10 rounded animate-pulse mt-1" />
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs font-black tracking-tight bg-gradient-to-r from-zinc-950 to-zinc-800 dark:from-white dark:to-white/70 bg-clip-text text-transparent truncate">
+                        {displayOrg.name}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="relative flex h-1.5 w-1.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
+                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent-green"></span>
+                        </span>
+                        <span className="text-[8px] font-black uppercase tracking-widest text-accent-green bg-accent-green/10 px-1.5 py-0.5 rounded border border-accent-green/20">
+                          {displayOrg.plan}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </motion.div>
               )}
             </div>
@@ -362,8 +375,14 @@ export default function EnterpriseLayout({
           <div className="bg-zinc-100 dark:bg-white/[0.01] p-2.5 rounded-2xl border border-zinc-300/80 dark:border-white/5 flex items-center gap-3 relative overflow-hidden group shadow-[0_2px_8px_rgba(0,0,0,0.02)] dark:shadow-none">
             {/* Circular Avatar with Animated Gradient Border */}
             <div className="relative h-9 w-9 shrink-0 rounded-full p-[1.5px] bg-gradient-to-tr from-purple-500 via-violet-600 to-accent-green animate-gradient-spin">
-              <div className="h-full w-full rounded-full bg-neutral-900 flex items-center justify-center text-xs font-black text-white uppercase font-mono tracking-wider">
-                {userInitials}
+              <div className="h-full w-full rounded-full bg-neutral-900 flex items-center justify-center text-xs font-black text-white uppercase font-mono tracking-wider overflow-hidden">
+                {isLoading ? (
+                  <div className="h-full w-full bg-white/10 animate-pulse" />
+                ) : displayUser.avatarUrl ? (
+                  <img src={displayUser.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  userInitials
+                )}
               </div>
               {/* Online status indicator */}
               <span className="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-accent-green border-2 border-neutral-900 shadow-[0_0_6px_#00ff88]" />
@@ -376,13 +395,22 @@ export default function EnterpriseLayout({
                 animate={{ opacity: 1 }}
                 className="flex-1 min-w-0"
               >
-                <div className="text-xs font-black text-zinc-950 dark:text-white leading-tight truncate">
-                  {displayUser.name}
-                </div>
-                <div className="flex items-center gap-1 text-[9px] font-bold text-zinc-800 dark:text-white/50 uppercase tracking-widest mt-0.5">
-                  <Shield size={9} className="text-accent-green shrink-0" />
-                  {displayUser.role}
-                </div>
+                {isLoading ? (
+                  <>
+                    <div className="h-4 w-20 bg-zinc-200 dark:bg-white/10 rounded animate-pulse" />
+                    <div className="h-3 w-16 bg-zinc-200 dark:bg-white/10 rounded animate-pulse mt-1" />
+                  </>
+                ) : (
+                  <>
+                    <div className="text-xs font-black text-zinc-950 dark:text-white leading-tight truncate">
+                      {displayUser.name}
+                    </div>
+                    <div className="flex items-center gap-1 text-[9px] font-bold text-zinc-800 dark:text-white/50 uppercase tracking-widest mt-0.5">
+                      <Shield size={9} className="text-accent-green shrink-0" />
+                      {displayUser.role}
+                    </div>
+                  </>
+                )}
               </motion.div>
             )}
           </div>

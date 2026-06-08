@@ -187,7 +187,31 @@ export default function EnterpriseControlCenter() {
     { id: "team", label: "Team & Roles", icon: Users },
   ];
 
-  if (loading) return <div className="p-12 text-brand-fg/50 animate-pulse font-mono flex items-center justify-center h-[50vh]"><Activity className="mr-2 animate-spin" /> Initializing Control Center...</div>;
+  if (loading) {
+    return (
+      <div className="flex flex-col lg:flex-row gap-8 max-w-7xl mx-auto pb-24">
+        {/* Skeleton Sidebar */}
+        <div className="lg:w-64 flex-shrink-0 animate-pulse">
+          <div className="h-8 w-48 bg-zinc-200 dark:bg-white/10 rounded mb-6" />
+          <div className="space-y-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="h-10 w-full bg-zinc-200 dark:bg-white/5 rounded-xl" />
+            ))}
+          </div>
+        </div>
+        {/* Skeleton Main Content */}
+        <div className="flex-1 animate-pulse">
+          <div className="h-64 w-full bg-zinc-200 dark:bg-white/5 rounded-3xl mb-8" />
+          <div className="space-y-6">
+            <div className="h-12 w-3/4 bg-zinc-200 dark:bg-white/5 rounded-xl" />
+            <div className="h-12 w-full bg-zinc-200 dark:bg-white/5 rounded-xl" />
+            <div className="h-32 w-full bg-zinc-200 dark:bg-white/5 rounded-xl" />
+            <div className="h-12 w-1/2 bg-zinc-200 dark:bg-white/5 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col lg:flex-row gap-8 max-w-7xl mx-auto pb-24 text-brand-fg">
