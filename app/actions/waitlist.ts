@@ -63,7 +63,7 @@ export async function joinWaitlistAction(email: string, source: string = "landin
 
         console.error("Waitlist error:", e);
         const underlyingError = String(e.cause || e);
-        return { success: false, error: \`Database Error: \${underlyingError}\` };
+        return { success: false, error: `Database Error: ${underlyingError}` };
     }
 }
 
