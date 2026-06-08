@@ -6,7 +6,7 @@ import { buildPasswordResetTemplate } from './templates/password-reset';
 import { buildReminderTemplate } from './templates/reminder';
 import { buildCompletionTemplate } from './templates/completion';
 
-const FROM_EMAIL = 'InterviewAI <no-reply@interviewai.com>';
+import { EMAIL_FROM } from './config';
 
 interface EmailResponse {
   mode: "mock" | "production";
@@ -38,7 +38,7 @@ class EmailServiceClass {
 
     try {
       const { data, error } = await this.resend.emails.send({
-        from: FROM_EMAIL,
+        from: EMAIL_FROM,
         to: [to],
         subject,
         html,

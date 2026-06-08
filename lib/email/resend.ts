@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import { db } from "@/lib/db/adapters/postgres";
 import { emailLogs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { EMAIL_FROM } from './config';
 
 const apiKey = process.env.RESEND_API_KEY || '';
 const resend = new Resend(apiKey);
@@ -38,11 +39,8 @@ export async function sendEmail({
     }
 
     try {
-        // Fallback email handles local testing with mock servers/etc.
-        const fromEmail = process.env.RESEND_FROM_EMAIL || 'AI Interview Prep <noreply@vivekshaganti.com>';
-
         const data = await resend.emails.send({
-            from: fromEmail,
+            from: EMAIL_FROM,
             to,
             subject,
             html,
