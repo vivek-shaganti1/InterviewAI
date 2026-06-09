@@ -3,7 +3,7 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { users, organizationMembers, organizations, candidateInvitations, candidates } from "@/lib/db/schema";
 import { eq, and, or, inArray } from "drizzle-orm";
-import { sendEmail, emailTemplates } from "@/lib/email/resend";
+import { sendOrganizationInviteEmail } from "@/lib/email/resend";
 import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
 
@@ -158,25 +158,13 @@ export async function inviteTeamMemberAction(email: string, role: string) {
 
     // Send invitation email
     try {
-      await sendEmail({
-        to: email,
-        subject: `You have been invited to join ${org.name}`,
-        html: `
-          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background-color: #0b0f19; color: #f4f4f5; border-radius: 24px; border: 1px solid rgba(255,255,255,0.05); padding: 40px;">
-            <h2 style="color: #ffffff; text-align: center;">Join ${org.name}</h2>
-            <p>Hi,</p>
-            <p>You have been invited to join the manager team for <strong>${org.name}</strong> as a <strong>${role}</strong>.</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${inviteLink}" style="display: inline-block; background-color: #00FF87; color: #000; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Accept Invitation</a>
-            </div>
-            <p style="font-size: 12px; color: #71717a;">If you did not expect this invitation, please ignore this email.</p>
-          </div>
-        `,
-        type: "invitation",
-        organizationId: org.id
-      });
+      const emailResult = await sendOrganizationInviteEmail(email, role, org.name, inviteLink, org.id);
+      if (!emailResult.success) {
+        emailSent = false;
+        console.error("[Email Error] Failed to send team invitation email:", emailResult.error);
+      }
     } catch (emailErr) {
-      console.error("Failed to send team invitation email:", emailErr);
+      console.error("[Email Error] Exception while sending team invitation email:", emailErr);
       emailSent = false;
     }
 

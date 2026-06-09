@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { candidateInvitations, auditTrail } from "@/lib/db/schema";
 import { randomUUID } from "crypto";
-import { sendEmail, emailTemplates } from "@/lib/email/resend";
+import { sendInterviewLinkEmail } from "@/lib/email/resend";
 import { organizations, interviewRooms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
@@ -51,16 +51,17 @@ export async function POST(req: Request) {
         // 4. Send Email via Resend
         let emailSent = false;
         try {
-            const emailResult = await sendEmail({
-                to: candidateEmail,
-                subject: `You've been invited to interview at ${orgName}`,
-                html: emailTemplates.invitation(candidateName, orgName, role, inviteUrl),
-                type: 'invitation',
+            const emailResult = await sendInterviewLinkEmail(
+                candidateEmail,
+                candidateName,
+                orgName,
+                role,
+                inviteUrl,
                 organizationId
-            });
+            );
             emailSent = emailResult.success;
         } catch (emailErr) {
-            console.error("Failed to send invitation email (non-blocking):", emailErr);
+            console.error("[Email Error] Failed to send interview link email (non-blocking):", emailErr);
         }
 
         // 5. Send Notification to Recruiter

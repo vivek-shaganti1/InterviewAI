@@ -2,7 +2,7 @@
 
 import { db } from "@/lib/db/adapters/postgres";
 import { waitlistSignups } from "@/lib/db/schema";
-import { sendEmail, emailTemplates } from "@/lib/email/resend";
+import { sendWaitlistConfirmationEmail, sendFounderNotificationEmail } from "@/lib/email/resend";
 import { count } from "drizzle-orm";
 
 export async function joinWaitlistAction(email: string, source: string = "landing_page") {
@@ -24,21 +24,11 @@ export async function joinWaitlistAction(email: string, source: string = "landin
         const signupCount = result[0]?.value || 1;
 
         // 3. Send confirmation email to subscriber via Resend
-        await sendEmail({
-            to: email,
-            subject: "You're on the waitlist! — AI Interview OS",
-            html: emailTemplates.waitlist_confirmation(email, signupCount),
-            type: "notification"
-        });
+        await sendWaitlistConfirmationEmail(email, signupCount);
 
         // 4. Notify founder
         const founderEmail = process.env.FOUNDER_NOTIFY_EMAIL || "vivekshaganti@gmail.com";
-        await sendEmail({
-            to: founderEmail,
-            subject: "New Lead Signed Up! 🚀",
-            html: emailTemplates.founder_notification(email, signupCount, source),
-            type: "notification"
-        });
+        await sendFounderNotificationEmail(founderEmail, email, signupCount, source);
 
         return { 
             success: true, 

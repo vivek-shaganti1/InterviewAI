@@ -14,7 +14,7 @@ import {
     users,
     organizations
 } from "@/lib/db/schema";
-import { sendEmail, emailTemplates } from "@/lib/email/resend";
+import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
 import { getGroqClient } from "@/lib/groqClient";
 
 export const runtime = "nodejs";
@@ -171,27 +171,27 @@ Return strictly valid JSON matching this structure:
 
             // Candidate Completion Email
             if (candidate.email) {
-                await sendEmail({
-                    to: candidate.email,
-                    subject: `Interview Completed - ${org.name}`,
-                    html: emailTemplates.completion(candidate.fullName || "Candidate", org.name),
-                    type: "completion",
+                await sendCandidateCompletionEmail(
+                    candidate.email,
+                    candidate.fullName || "Candidate",
+                    org.name,
                     organizationId,
                     candidateId
-                });
+                );
             }
 
             // Recruiter Notification Email
-            await sendEmail({
-                to: recruiterEmail,
-                subject: `Candidate Assessment Finished: ${candidate.fullName || "Candidate"}`,
-                html: emailTemplates.notification(recruiterName, candidate.fullName || "Candidate", "completed their interview"),
-                type: "notification",
+            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://interviewai.qzz.io";
+            await sendEvaluationReportEmail(
+                recruiterEmail,
+                candidate.fullName || "Candidate",
+                org.name,
+                `${baseUrl}/enterprise/candidates/${candidateId}`,
                 organizationId,
                 candidateId
-            });
+            );
         } catch (emailErr) {
-            console.error("Failed to send completion emails:", emailErr);
+            console.error("[Email Error] Failed to send completion emails:", emailErr);
         }
 
         return NextResponse.json({ success: true, decision: structuredResult });

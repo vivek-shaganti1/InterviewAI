@@ -20,10 +20,10 @@ export const maxDuration = 120; // Allow 120 seconds for LaTeX compilation (pgfp
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const download = searchParams.get('download') === 'true';
-  const reportId = searchParams.get('reportId');
+  const reportId = searchParams.get('reportId') || searchParams.get('sessionId');
 
   if (!reportId) {
-    return NextResponse.json({ error: "Missing reportId parameter" }, { status: 400 });
+    return NextResponse.json({ error: "Missing reportId or sessionId parameter" }, { status: 400 });
   }
 
   try {

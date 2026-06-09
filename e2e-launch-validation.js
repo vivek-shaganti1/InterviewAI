@@ -1,4 +1,4 @@
-import dotenv from "dotenv"; dotenv.config({ path: ".env.local" });
+import "./load-env.js";
 
 import { db } from "./lib/db/adapters/postgres.js";
 import { 

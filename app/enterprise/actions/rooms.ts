@@ -4,7 +4,7 @@ import { db } from "@/lib/db/adapters/postgres";
 import { candidateInvitations, interviewRooms, organizations, users } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import crypto from "crypto";
-import { EmailService } from "@/lib/email/email.service";
+import { sendInterviewLinkEmail } from "@/lib/email/resend";
 import { createClient } from "@/utils/supabase/server";
 
 export async function inviteCandidateAction(roomId: string, candidateEmail: string, candidateName: string) {
@@ -51,13 +51,14 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
         if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
         const inviteUrl = `${baseUrl}/join/${room.roomCode}?token=${token}`;
         
-        await EmailService.sendInvitation(candidateEmail, {
+        await sendInterviewLinkEmail(
+            candidateEmail,
             candidateName,
             orgName,
             roleTitle,
             inviteUrl,
-            expiryHours: 48
-        });
+            room.organizationId
+        );
 
         return { success: true, invitation: inviteResult[0] };
     } catch (e: any) {

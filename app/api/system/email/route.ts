@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
-import { EmailService } from '@/lib/email/email.service';
 
 export async function GET() {
-    const status = EmailService.getStatus();
+    const isConfigured = !!process.env.RESEND_API_KEY;
+    const provider = isConfigured ? 'resend' : 'mock';
 
-    return NextResponse.json(status, { status: 200 });
+    return NextResponse.json({ 
+        configured: isConfigured,
+        provider,
+        domain: "interviewai.qzz.io"
+    }, { status: 200 });
 }

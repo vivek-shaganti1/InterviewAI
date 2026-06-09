@@ -491,7 +491,7 @@ export const emailLogs = pgTable("email_logs", {
     candidateId: uuid("candidate_id").references(() => candidates.id),
     emailType: text("email_type").notNull(), // 'invitation', 'verification', 'reminder', 'completion', 'notification'
     recipient: text("recipient").notNull(),
-    deliveryStatus: text("delivery_status").notNull().default('pending'), // 'pending', 'delivered', 'failed'
+    deliveryStatus: text("delivery_status").notNull().default('pending'), // 'pending', 'sent', 'delivered', 'failed'
     providerId: text("provider_id"),
     metadata: jsonb("metadata").default({}),
     createdAt: timestamp("created_at").defaultNow().notNull(),
