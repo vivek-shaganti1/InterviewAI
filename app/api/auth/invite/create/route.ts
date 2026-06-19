@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 
 export async function POST(req: Request) {
     try {
-        const { organizationId, roomId, candidateEmail, candidateName } = await req.json();
+        const { organizationId, roomId, candidateEmail, candidateName, recruiterEmail } = await req.json();
 
         if (!organizationId || !roomId || !candidateEmail || !candidateName) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -27,6 +27,13 @@ export async function POST(req: Request) {
             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days expiration
         }).returning();
 
+        console.log("[INVITE_CREATED] Invitation record written to database", {
+            inviteId: invite.id,
+            organizationId,
+            roomId,
+            candidateEmail
+        });
+
         // 2. Audit Trail
         await db.insert(auditTrail).values({
             candidateEmail,
@@ -44,12 +51,41 @@ export async function POST(req: Request) {
         const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
         const role = roomRes[0]?.name || "a position";
         const roomCode = roomRes[0]?.roomCode || "";
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
-        if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
+
+        // Fallback resolution strategy for base URL:
+        // Priority 1: process.env.NEXT_PUBLIC_APP_URL
+        // Priority 2: req.headers.get("origin")
+        // Priority 3: req.headers.get("host")
+        let baseUrl = process.env.NEXT_PUBLIC_APP_URL || req.headers.get("origin") || "";
+        if (!baseUrl) {
+            const host = req.headers.get("host");
+            if (host) {
+                baseUrl = `https://${host}`;
+            } else {
+                console.warn("[Invite Warning] Both origin and host headers are missing. Falling back to default URL.");
+                baseUrl = "https://interviewai.qzz.io";
+            }
+        }
+
         const inviteUrl = `${baseUrl}/join/${roomCode}?token=${token}`;
+
+        console.log("[INVITE_LINK_GENERATED] Verification URL generated", {
+            inviteId: invite.id,
+            organizationId,
+            roomId,
+            candidateEmail,
+            inviteUrl
+        });
 
         // 4. Send Email via Resend
         let emailSent = false;
+        console.log("[EMAIL_DISPATCH_STARTED] Initiating email delivery via Resend provider", {
+            inviteId: invite.id,
+            organizationId,
+            roomId,
+            candidateEmail
+        });
+
         try {
             const emailResult = await sendInterviewLinkEmail(
                 candidateEmail,
@@ -57,21 +93,44 @@ export async function POST(req: Request) {
                 orgName,
                 role,
                 inviteUrl,
-                organizationId
+                organizationId,
+                undefined,
+                recruiterEmail || undefined
             );
+            
             emailSent = emailResult.success;
-        } catch (emailErr) {
-            console.error("[Email Error] Failed to send interview link email (non-blocking):", emailErr);
+            if (emailSent) {
+                console.log("[EMAIL_DISPATCH_SUCCESS] Email dispatched successfully", {
+                    inviteId: invite.id,
+                    organizationId,
+                    roomId,
+                    candidateEmail,
+                    providerId: emailResult.id
+                });
+            } else {
+                console.warn("[EMAIL_DISPATCH_FAILED] Email dispatch failed", {
+                    inviteId: invite.id,
+                    organizationId,
+                    roomId,
+                    candidateEmail,
+                    error: emailResult.error || "Unknown provider error"
+                });
+            }
+        } catch (emailErr: any) {
+            console.error("[EMAIL_DISPATCH_FAILED] Email dispatch threw exception", {
+                inviteId: invite.id,
+                organizationId,
+                roomId,
+                candidateEmail,
+                error: emailErr instanceof Error ? emailErr.message : String(emailErr)
+            });
         }
-
-        // 5. Send Notification to Recruiter
-        // In a real app we'd fetch the recruiter's email
-        // For now we simulate it if we had their email.
 
         return NextResponse.json({
             success: true,
             inviteToken: token,
             inviteUrl,
+            invitationCreated: true,
             emailSent
         });
 

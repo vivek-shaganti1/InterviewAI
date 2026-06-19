@@ -57,7 +57,9 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
             orgName,
             roleTitle,
             inviteUrl,
-            room.organizationId
+            room.organizationId,
+            undefined,
+            user?.email || undefined
         );
 
         return { success: true, invitation: inviteResult[0] };

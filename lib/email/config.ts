@@ -1,1 +1,1 @@
-export const EMAIL_FROM = process.env.EMAIL_FROM || "Interview AI <noreply@interviewai.qzz.io>";
+export const EMAIL_FROM = process.env.EMAIL_FROM || "Hiring Team via InterviewAI <noreply@interviewai.qzz.io>";

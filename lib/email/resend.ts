@@ -16,7 +16,9 @@ async function sendBaseEmail({
     text,
     type,
     organizationId,
-    candidateId
+    candidateId,
+    replyTo,
+    from
 }: {
     to: string;
     subject: string;
@@ -25,6 +27,8 @@ async function sendBaseEmail({
     type: EmailType;
     organizationId?: string;
     candidateId?: string;
+    replyTo?: string;
+    from?: string;
 }) {
     let logId: string | null = null;
 
@@ -59,11 +63,12 @@ async function sendBaseEmail({
 
     try {
         const data = await resend.emails.send({
-            from: EMAIL_FROM,
+            from: from || EMAIL_FROM,
             to,
             subject,
             html,
             text,
+            replyTo: replyTo || 'hiring@interviewai.qzz.io'
         });
 
         if (data.error) {
@@ -103,10 +108,10 @@ async function sendBaseEmail({
 // ---------------------------------------------------------------------------
 
 function wrapInShell(title: string, bodyContent: string) {
-    const logoUrl = "https://interviewai.qzz.io/apple-icon-v2.png";
+    const logoUrl = "https://interviewai.qzz.io/brand/logo.png";
     return `
         <!DOCTYPE html>
-        <html>
+        <html lang="en">
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -116,6 +121,11 @@ function wrapInShell(title: string, bodyContent: string) {
                 table, td { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
                 img { border: 0; height: auto; line-height: 100%; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
                 p { display: block; margin: 13px 0; }
+                a { color: #00FF87; text-decoration: none; }
+                @media only screen and (max-width: 600px) {
+                    .email-container { width: 100% !important; border-radius: 0 !important; border-left: none !important; border-right: none !important; }
+                    .email-padding { padding: 24px !important; }
+                }
             </style>
             <!--[if mso]>
             <xml>
@@ -127,20 +137,20 @@ function wrapInShell(title: string, bodyContent: string) {
             <![endif]-->
         </head>
         <body style="margin: 0; padding: 40px 0; width: 100% !important; background-color: #05070f;">
-            <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #0b0f19; border: 1px solid rgba(255,255,255,0.06); border-radius: 24px; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.45);">
+            <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-container" style="max-width: 600px; margin: 0 auto; background-color: #0b0f19; border: 1px solid rgba(255,255,255,0.06); border-radius: 24px; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.45);">
                 <!-- Header -->
                 <tr>
-                    <td align="center" style="padding: 40px 40px 20px 40px; border-bottom: 1px solid rgba(255,255,255,0.04); background-color: rgba(255,255,255,0.01);">
+                    <td align="center" class="email-padding" style="padding: 40px 40px 20px 40px; border-bottom: 1px solid rgba(255,255,255,0.04); background-color: rgba(255,255,255,0.01);">
                         <table border="0" cellpadding="0" cellspacing="0" width="100%">
                             <tr>
                                 <td align="center" style="padding-bottom: 12px;">
-                                    <img src="${logoUrl}" alt="InterviewAI" width="48" height="48" style="display: block; border-radius: 12px; box-shadow: 0 0 15px rgba(0, 255, 136, 0.2);" />
+                                    <img src="${logoUrl}" alt="InterviewAI Logo" width="48" height="48" border="0" style="display: block; border: 0; outline: none; text-decoration: none; width: 48px; height: 48px; border-radius: 12px;" />
                                 </td>
                             </tr>
                             <tr>
                                 <td align="center">
-                                    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; font-weight: 900; letter-spacing: 0.15em; color: #00FF87; text-transform: uppercase;">
-                                        AI Interview OS
+                                    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 800; letter-spacing: 0.15em; color: #00FF87; text-transform: uppercase;">
+                                        InterviewAI OS
                                     </div>
                                 </td>
                             </tr>
@@ -149,18 +159,18 @@ function wrapInShell(title: string, bodyContent: string) {
                 </tr>
                 <!-- Body -->
                 <tr>
-                    <td style="padding: 40px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                    <td class="email-padding" style="padding: 40px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                         ${bodyContent}
                     </td>
                 </tr>
                 <!-- Footer -->
                 <tr>
-                    <td align="center" style="padding: 30px 40px; border-top: 1px solid rgba(255,255,255,0.04); background-color: rgba(0,0,0,0.15);">
-                        <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; color: #515d6c; margin: 0; line-height: 1.6;">
+                    <td align="center" class="email-padding" style="padding: 30px 40px; border-top: 1px solid rgba(255,255,255,0.04); background-color: rgba(0,0,0,0.15);">
+                        <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; color: #515d6c; margin: 0; line-height: 1.6;">
                             This is an automated operational transmission from <strong>InterviewAI OS</strong>.<br/>
-                            Empowering technical hiring with autonomous multi-agent evaluations.
+                            Empowering technical hiring with secure, state-of-the-art assessments.
                         </p>
-                        <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #3b4554; margin-top: 10px; margin-bottom: 0;">
+                        <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11px; color: #3b4554; margin-top: 10px; margin-bottom: 0;">
                             © 2026 InterviewAI Inc. All rights reserved. • <a href="https://interviewai.qzz.io" style="color: #00FF87; text-decoration: none;">Platform Link</a>
                         </p>
                     </td>
@@ -171,12 +181,12 @@ function wrapInShell(title: string, bodyContent: string) {
     `;
 }
 
-export async function sendOrganizationInviteEmail(to: string, role: string, orgName: string, inviteLink: string, organizationId: string) {
+export async function sendOrganizationInviteEmail(to: string, role: string, orgName: string, inviteLink: string, organizationId: string, replyTo?: string) {
     const subject = `You have been invited to join ${orgName}`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Team Collaboration Invite</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Team Invitation</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            You have been invited to join the management workspace for <strong>${orgName}</strong> on the AI Interview platform.
+            You have been invited to join the management workspace for <strong>${orgName}</strong> on the InterviewAI platform.
         </p>
         
         <table align="center" border="0" cellpadding="0" cellspacing="0" style="width: 100%; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; background-color: rgba(255,255,255,0.01);">
@@ -198,30 +208,40 @@ export async function sendOrganizationInviteEmail(to: string, role: string, orgN
 
         <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto 30px auto;">
             <tr>
-                <td align="center" bgcolor="#00FF87" style="border-radius: 10px; box-shadow: 0 0 15px rgba(0, 255, 136, 0.25);">
-                    <a href="${inviteLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 900; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
-                        Accept & Join Team
+                <td align="center" bgcolor="#00FF87" style="border-radius: 10px;">
+                    <a href="${inviteLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 800; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
+                        Accept Invitation
                     </a>
                 </td>
             </tr>
         </table>
         
         <p style="color: #515d6c; font-size: 12px; line-height: 1.5; margin-bottom: 0; text-align: center;">
-            This invitation link is intended strictly for the recipient. If you did not expect this, you can safely ignore this email.
+            This invitation link is intended strictly for your account email. If you did not request this, please disregard this email.
         </p>
     `;
     const html = wrapInShell(subject, bodyContent);
     const text = `Hi,\n\nYou have been invited to join the management workspace for ${orgName} as a ${role}.\n\nAccept your invitation here: ${inviteLink}\n\nIf you did not expect this invitation, please ignore this email.`;
 
-    return sendBaseEmail({ to, subject, html, text, type: 'organization_invite', organizationId });
+    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    return sendBaseEmail({ to, subject, html, text, type: 'organization_invite', organizationId, replyTo, from });
 }
 
-export async function sendInterviewLinkEmail(to: string, candidateName: string, orgName: string, roleAppliedFor: string, interviewLink: string, organizationId: string, candidateId?: string) {
+export async function sendInterviewLinkEmail(
+    to: string,
+    candidateName: string,
+    orgName: string,
+    roleAppliedFor: string,
+    interviewLink: string,
+    organizationId: string,
+    candidateId?: string,
+    replyTo?: string
+) {
     const subject = `Technical Assessment: ${roleAppliedFor} at ${orgName}`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Technical Assessment Invite</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Technical Assessment</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            Hi <strong>${candidateName}</strong>, you have been invited to complete an automated technical assessment for the following position:
+            Hi <strong>${candidateName}</strong>, you have been invited to complete a technical assessment for the following position:
         </p>
 
         <table align="center" border="0" cellpadding="0" cellspacing="0" style="width: 100%; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; background-color: rgba(255,255,255,0.01);">
@@ -230,7 +250,7 @@ export async function sendInterviewLinkEmail(to: string, candidateName: string, 
                     <table border="0" cellpadding="0" cellspacing="0" width="100%">
                         <tr>
                             <td style="font-size: 12px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; padding-bottom: 4px;">Target Position</td>
-                            <td style="font-size: 12px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; padding-bottom: 4px; text-align: right;">Hiring Team</td>
+                            <td style="font-size: 12px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; padding-bottom: 4px; text-align: right;">Hiring Company</td>
                         </tr>
                         <tr>
                             <td style="font-size: 16px; color: #ffffff; font-weight: 700;">${roleAppliedFor}</td>
@@ -241,36 +261,37 @@ export async function sendInterviewLinkEmail(to: string, candidateName: string, 
             </tr>
         </table>
 
-        <div style="font-size: 13px; line-height: 1.6; color: #8f9cae; background-color: rgba(0, 255, 135, 0.02); border-left: 3px solid #00FF87; padding: 14px 18px; border-radius: 0 12px 12px 0; margin-bottom: 30px;">
-            <strong>Interview Format:</strong> This session consists of interactive AI-led behavioral questioning followed by a real-time coding round in our secure online editor environment.
+        <div style="font-size: 13px; line-height: 1.6; color: #8f9cae; background-color: rgba(255, 255, 255, 0.02); border-left: 3px solid #00FF87; padding: 14px 18px; border-radius: 0 12px 12px 0; margin-bottom: 30px;">
+            <strong>Assessment Format:</strong> The session includes interactive coding exercises and technical questions designed to evaluate engineering skills in a realistic development environment.
         </div>
 
         <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto 30px auto;">
             <tr>
-                <td align="center" bgcolor="#00FF87" style="border-radius: 10px; box-shadow: 0 0 15px rgba(0, 255, 136, 0.25);">
-                    <a href="${interviewLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 900; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
-                        Enter Secure Interview Room
+                <td align="center" bgcolor="#00FF87" style="border-radius: 10px;">
+                    <a href="${interviewLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 800; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
+                        Start Technical Assessment
                     </a>
                 </td>
             </tr>
         </table>
 
         <p style="color: #515d6c; font-size: 12px; line-height: 1.5; margin-bottom: 0; text-align: center;">
-            Please ensure you are in a quiet environment with a stable internet connection. Good luck!
+            Please ensure you have a stable internet connection and are in a quiet environment before starting.
         </p>
     `;
     const html = wrapInShell(subject, bodyContent);
-    const text = `Hi ${candidateName},\n\nYou have been invited by ${orgName} to complete an automated technical assessment for the role of ${roleAppliedFor}.\n\nEnter Secure Interview Room: ${interviewLink}`;
+    const text = `Hi ${candidateName},\n\nYou have been invited by the hiring team at ${orgName} to complete a technical assessment for the role of ${roleAppliedFor}.\n\nAccess your assessment: ${interviewLink}\n\nBest regards,\n${orgName} Hiring Team`;
 
-    return sendBaseEmail({ to, subject, html, text, type: 'interview_link', organizationId, candidateId });
+    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    return sendBaseEmail({ to, subject, html, text, type: 'interview_link', organizationId, candidateId, replyTo, from });
 }
 
-export async function sendEvaluationReportEmail(to: string, candidateName: string, orgName: string, reportLink: string, organizationId: string, candidateId?: string) {
-    const subject = `Interview Evaluation Ready: ${candidateName}`;
+export async function sendEvaluationReportEmail(to: string, candidateName: string, orgName: string, reportLink: string, organizationId: string, candidateId?: string, replyTo?: string) {
+    const subject = `Interview Evaluation Completed: ${candidateName}`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Evaluation Dossier Synthesized</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Interview Evaluation Complete</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            The autonomous evaluation for candidate <strong>${candidateName}</strong> is complete. The Unified Decision Engine has compiled the results.
+            The technical assessment for candidate <strong>${candidateName}</strong> is complete and the evaluation summary is now available.
         </p>
 
         <!-- Candidate Score Summary Card -->
@@ -284,8 +305,8 @@ export async function sendEvaluationReportEmail(to: string, candidateName: strin
                                 <div style="font-size: 18px; color: #ffffff; font-weight: 800; margin-top: 2px;">${candidateName}</div>
                             </td>
                             <td align="right">
-                                <span style="background-color: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.2); color: #00FF87; padding: 6px 12px; border-radius: 8px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em;">
-                                    Report Compiled
+                                <span style="background-color: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.2); color: #00FF87; padding: 6px 12px; border-radius: 8px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">
+                                    Evaluation Ready
                                 </span>
                             </td>
                         </tr>
@@ -298,21 +319,21 @@ export async function sendEvaluationReportEmail(to: string, candidateName: strin
                         <tr>
                             <td style="width: 50%; padding-bottom: 16px; padding-right: 10px;">
                                 <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Technical Execution</div>
-                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">Evaluated (Judge0 Scored)</div>
+                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">Code Submission Scored</div>
                             </td>
                             <td style="width: 50%; padding-bottom: 16px; padding-left: 10px;">
                                 <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">System Design</div>
-                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">AI Analyzed & Checked</div>
+                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">Architecture Analysis</div>
                             </td>
                         </tr>
                         <tr>
                             <td style="width: 50%; padding-right: 10px;">
                                 <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Communication</div>
-                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">Confidence & Logic Score</div>
+                                <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">Logic & Reasoning Review</div>
                             </td>
                             <td style="width: 50%; padding-left: 10px;">
-                                <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Security & Proctoring</div>
-                                <div style="font-size: 14px; color: #00FF87; font-weight: 700; margin-top: 2px;">Fully Monitored</div>
+                                <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Security & Integrity</div>
+                                <div style="font-size: 14px; color: #00FF87; font-weight: 700; margin-top: 2px;">Assessment Logged</div>
                             </td>
                         </tr>
                     </table>
@@ -322,18 +343,19 @@ export async function sendEvaluationReportEmail(to: string, candidateName: strin
 
         <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto 30px auto;">
             <tr>
-                <td align="center" bgcolor="#00FF87" style="border-radius: 10px; box-shadow: 0 0 15px rgba(0, 255, 136, 0.25);">
-                    <a href="${reportLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 900; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
-                        Open Recruiter Dashboard
+                <td align="center" bgcolor="#00FF87" style="border-radius: 10px;">
+                    <a href="${reportLink}" target="_blank" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 800; color: #000000; text-decoration: none; padding: 14px 32px; display: inline-block;">
+                        Review Assessment Results
                     </a>
                 </td>
             </tr>
         </table>
     `;
     const html = wrapInShell(subject, bodyContent);
-    const text = `Hi,\n\nThe AI Interview for ${candidateName} has concluded and the evaluation report is now ready for your review.\n\nView Full Report: ${reportLink}`;
+    const text = `Hi,\n\nThe technical assessment for ${candidateName} is completed. The evaluation report is ready for your review.\n\nView Results: ${reportLink}`;
 
-    return sendBaseEmail({ to, subject, html, text, type: 'evaluation_report', organizationId, candidateId });
+    const from = `Hiring Team via InterviewAI <noreply@interviewai.qzz.io>`;
+    return sendBaseEmail({ to, subject, html, text, type: 'evaluation_report', organizationId, candidateId, replyTo, from });
 }
 
 export async function sendTestEmail(to: string) {
@@ -341,7 +363,7 @@ export async function sendTestEmail(to: string) {
     const bodyContent = `
         <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Integration Active</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            This is a test email sent from the newly configured InterviewAI Resend integration using the production domain.
+            This is a test email confirming the InterviewAI Resend integration is active and operating.
         </p>
     `;
     const html = wrapInShell(subject, bodyContent);
@@ -350,54 +372,55 @@ export async function sendTestEmail(to: string) {
     return sendBaseEmail({ to, subject, html, text, type: 'test' });
 }
 
-export async function sendCandidateCompletionEmail(to: string, candidateName: string, orgName: string, organizationId?: string, candidateId?: string) {
+export async function sendCandidateCompletionEmail(to: string, candidateName: string, orgName: string, organizationId?: string, candidateId?: string, replyTo?: string) {
     const subject = `Assessment Completed — ${orgName}`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Assessment Concluded</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Assessment Submitted</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            Hi <strong>${candidateName}</strong>, thank you for completing your technical assessment. Your response is secure.
+            Hi <strong>${candidateName}</strong>, thank you for completing your technical assessment. Your responses have been saved securely.
         </p>
 
         <div style="background-color: rgba(255, 255, 255, 0.01); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 24px; margin-bottom: 30px; text-align: center;">
-            <p style="color: #00FF87; font-size: 16px; font-weight: 700; margin-top: 0; margin-bottom: 8px;">Evaluation Submitted Successfully</p>
+            <p style="color: #00FF87; font-size: 16px; font-weight: 700; margin-top: 0; margin-bottom: 8px;">Submission Received</p>
             <p style="color: #8f9cae; font-size: 13px; line-height: 1.5; margin: 0;">
-                Our multi-agent hiring engines are processing your coding challenges and voice transcripts. The hiring team at <strong>${orgName}</strong> will review the evaluation and contact you directly with next steps.
+                Your coding solutions and interview logs have been successfully submitted. The hiring team at <strong>${orgName}</strong> has been notified and will contact you directly with next steps.
             </p>
         </div>
 
         <p style="color: #515d6c; font-size: 12px; line-height: 1.5; margin-bottom: 0; text-align: center;">
-            Thank you for using the AI Interview OS to showcase your skills.
+            Thank you for using the InterviewAI OS to showcase your technical skills.
         </p>
     `;
     const html = wrapInShell(subject, bodyContent);
-    const text = `Hi ${candidateName},\n\nYou have successfully completed your AI interview for ${orgName}.\nYour results have been forwarded to the hiring team. They will be in touch with next steps.`;
+    const text = `Hi ${candidateName},\n\nYou have successfully completed the technical assessment for ${orgName}.\nYour results have been forwarded to the hiring team. They will contact you directly with next steps.`;
 
-    return sendBaseEmail({ to, subject, html, text, type: 'completion', organizationId, candidateId });
+    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    return sendBaseEmail({ to, subject, html, text, type: 'completion', organizationId, candidateId, replyTo, from });
 }
 
 export async function sendWaitlistConfirmationEmail(to: string, count: number) {
-    const subject = `You're on the waitlist! — AI Interview OS`;
+    const subject = `Waitlist Confirmation — InterviewAI OS`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">You're on the list!</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Waitlist Confirmed</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            Thanks for joining the waitlist for InterviewAI. You are number <strong>#${count}</strong> in line.
+            Thank you for joining the waitlist for InterviewAI. You are number <strong>#${count}</strong> in line.
         </p>
         <p style="color: #8f9cae; font-size: 14px; line-height: 1.6; margin-bottom: 0; text-align: center;">
-            We're working hard to build the future of technical interviewing, and we'll let you know as soon as your account is ready.
+            We are onboarding companies in cohorts and will notify you as soon as your recruiter portal is ready.
         </p>
     `;
     const html = wrapInShell(subject, bodyContent);
-    const text = `Hi,\n\nThanks for joining the waitlist for InterviewAI. You are number #${count} in line.\n\nWe're working hard to build the future of technical interviewing, and we'll let you know as soon as your account is ready.`;
+    const text = `Hi,\n\nThanks for joining the waitlist for InterviewAI. You are number #${count} in line.\n\nWe'll let you know as soon as your account is ready.`;
 
     return sendBaseEmail({ to, subject, html, text, type: 'notification' });
 }
 
 export async function sendFounderNotificationEmail(to: string, email: string, count: number, source: string) {
-    const subject = `New Waitlist Lead: #${count} 🚀`;
+    const subject = `New Waitlist Signup: #${count}`;
     const bodyContent = `
-        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Lead Registered</h2>
+        <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">New Lead</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            A new recruiter lead has registered on the platform waitlist.
+            A new waitlist lead has registered on the platform.
         </p>
 
         <table align="center" border="0" cellpadding="0" cellspacing="0" style="width: 100%; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; background-color: rgba(255,255,255,0.015); overflow: hidden;">
@@ -420,7 +443,7 @@ export async function sendFounderNotificationEmail(to: string, email: string, co
                                 <div style="font-size: 14px; color: #ffffff; font-weight: 700; margin-top: 2px;">${source}</div>
                             </td>
                             <td style="width: 50%; text-align: right;">
-                                <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Waitlist Rank</div>
+                                <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Rank</div>
                                 <div style="font-size: 18px; color: #00FF87; font-weight: 800; margin-top: 2px;">#${count}</div>
                             </td>
                         </tr>
@@ -435,9 +458,8 @@ export async function sendFounderNotificationEmail(to: string, email: string, co
     return sendBaseEmail({ to, subject, html, text, type: 'notification' });
 }
 
-
 // Keep a generic fallback for simple internal emails
-export async function sendEmail(args: { to: string, subject: string, html: string, text?: string, type?: EmailType, organizationId?: string, candidateId?: string }) {
+export async function sendEmail(args: { to: string, subject: string, html: string, text?: string, type?: EmailType, organizationId?: string, candidateId?: string, replyTo?: string, from?: string }) {
     return sendBaseEmail({
         ...args,
         text: args.text || args.html.replace(/<[^>]*>?/gm, ''),
