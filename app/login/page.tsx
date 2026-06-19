@@ -16,10 +16,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nextUrl, setNextUrl] = useState<string | null>(null);
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const queryError = params.get("error");
+    const queryNext = params.get("next");
+    if (queryNext) setNextUrl(queryNext);
     if (queryError === "unauthorized") {
       setError("Please sign in to access enterprise resources.");
     } else if (queryError === "unauthorized-role") {
@@ -58,7 +61,7 @@ export default function LoginPage() {
         return;
       }
       
-      router.push("/enterprise/dashboard");
+      router.push(nextUrl || "/enterprise/dashboard");
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Failed to authenticate.");
@@ -76,10 +79,13 @@ export default function LoginPage() {
       }
       
       const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
+      const callbackUrl = nextUrl 
+        ? `${origin}/auth/callback?next=${encodeURIComponent(nextUrl)}` 
+        : `${origin}/auth/callback`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${origin}/auth/callback`,
+          redirectTo: callbackUrl,
         }
       });
       if (oauthError) throw oauthError;

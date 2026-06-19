@@ -10,12 +10,17 @@ export async function GET(request: Request) {
   // if "next" is in param, use it as the redirect URL
   const next = searchParams.get('next') ?? '/dashboard'
 
+  let exchangeError: any = null;
+  let sessionData: any = null;
+
   if (code) {
     console.log("[Auth Callback] Received code:", code ? "YES" : "NO");
     const supabase = await createClient()
-    const { error, data: sessionData } = await supabase.auth.exchangeCodeForSession(code)
+    const res = await supabase.auth.exchangeCodeForSession(code)
+    exchangeError = res.error;
+    sessionData = res.data;
     
-    console.log("[Auth Callback] exchangeCodeForSession error:", error?.message || "None");
+    console.log("[Auth Callback] exchangeCodeForSession error:", exchangeError?.message || "None");
     console.log("[Auth Callback] session exists?:", !!sessionData?.session);
     
     if (sessionData?.session) {
@@ -24,7 +29,7 @@ export async function GET(request: Request) {
       console.log("[Auth Callback] Session User Metadata:", JSON.stringify(sessionData.session.user.user_metadata));
     }
 
-    if (!error) {
+    if (!exchangeError) {
       // Check if user has an organization
       const { data: { user } } = await supabase.auth.getUser();
       let redirectUrl = next;
@@ -60,6 +65,10 @@ export async function GET(request: Request) {
           if (memberships.length === 0) {
             redirectUrl = '/onboarding';
           }
+        } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
+          // Candidates should never be sent to recruiter dashboards
+          redirectUrl = '/';
+          console.log("[Auth Callback] Candidate role detected — redirecting to / instead of dashboard");
         }
       }
 
@@ -79,6 +88,23 @@ export async function GET(request: Request) {
       return NextResponse.redirect(finalRedirect);
     }
   }
+
+  // Detailed auth callback failure logging
+  const cookiesPresent = request.headers.get('cookie') 
+    ? request.headers.get('cookie')!.split(';').map(c => c.split('=')[0].trim())
+    : [];
+  
+  console.error("[Auth Callback Failure Debug]", JSON.stringify({
+    code: code || "MISSING",
+    error: exchangeError?.message || null,
+    error_description: exchangeError?.name || null,
+    session_exists: !!sessionData?.session,
+    user_exists: false, // will check if code worked
+    redirect_url: next,
+    current_host: request.headers.get('host'),
+    current_origin: origin,
+    cookies_present: cookiesPresent
+  }, null, 2));
 
   // return the user to an error page with instructions
   return NextResponse.redirect(`${origin}/login?error=auth-callback-failed`)

@@ -17,7 +17,14 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [nextUrl, setNextUrl] = useState<string | null>(null);
   const router = useRouter();
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const queryNext = params.get("next");
+    if (queryNext) setNextUrl(queryNext);
+  }, []);
 
   const supabase = createClient();
 
@@ -27,6 +34,9 @@ export default function SignupPage() {
     setError(null);
     try {
       const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
+      const signupCallbackUrl = nextUrl
+        ? `${origin}/auth/callback?next=${encodeURIComponent(nextUrl)}`
+        : `${origin}/auth/callback`;
       const { data, error: signupError } = await supabase.auth.signUp({
         email,
         password,
@@ -35,7 +45,7 @@ export default function SignupPage() {
             full_name: fullName,
             role: role
           },
-          emailRedirectTo: `${origin}/auth/callback`,
+          emailRedirectTo: signupCallbackUrl,
         }
       });
       if (signupError) throw signupError;
@@ -52,10 +62,13 @@ export default function SignupPage() {
     setLoading(true);
     try {
       const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
+      const oauthCallbackUrl = nextUrl
+        ? `${origin}/auth/callback?next=${encodeURIComponent(nextUrl)}`
+        : `${origin}/auth/callback`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${origin}/auth/callback`,
+          redirectTo: oauthCallbackUrl,
           queryParams: {
             role: role
           }
