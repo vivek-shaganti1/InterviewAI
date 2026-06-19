@@ -26,6 +26,7 @@ export default function SignupPage() {
     setLoading(true);
     setError(null);
     try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
       const { data, error: signupError } = await supabase.auth.signUp({
         email,
         password,
@@ -34,7 +35,7 @@ export default function SignupPage() {
             full_name: fullName,
             role: role
           },
-          emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+          emailRedirectTo: `${origin}/auth/callback`,
         }
       });
       if (signupError) throw signupError;
@@ -50,10 +51,11 @@ export default function SignupPage() {
   const handleOAuthSignup = async (provider: 'google' | 'github') => {
     setLoading(true);
     try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+          redirectTo: `${origin}/auth/callback`,
           queryParams: {
             role: role
           }

@@ -13,6 +13,8 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
     const searchParams = useSearchParams();
     const token = searchParams.get("token") || "";
     const [isPending, startTransition] = useTransition();
+    const [error, setError] = useState<string | null>(null);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
 
     const [checks, setChecks] = useState({
         camera: "pending",
@@ -65,8 +67,24 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
         runChecks();
     }, []);
 
+    const handleSwitchAccount = async () => {
+        setIsLoggingOut(true);
+        setError(null);
+        try {
+            const { createClient } = await import("@/utils/supabase/client");
+            const supabase = createClient();
+            await supabase.auth.signOut();
+            router.push(`/login?next=${encodeURIComponent(`/join/${roomCode}?token=${token}`)}`);
+        } catch (e: any) {
+            console.error("Failed to sign out:", e);
+            setError(e.message || "Failed to switch accounts.");
+            setIsLoggingOut(false);
+        }
+    };
+
     const handleJoin = () => {
         setJoining(true);
+        setError(null);
         playBeep(200, "square", 0.5, 0.1);
         playBeep(300, "square", 0.5, 0.1);
         
@@ -78,7 +96,7 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
                 // Redirect to login with a next parameter
                 router.push(`/login?next=${encodeURIComponent(`/join/${roomCode}?token=${token}`)}`);
             } else {
-                alert(res.error || "Failed to join room. It may not exist or has expired.");
+                setError(res.error || "Failed to join room. It may not exist or has expired.");
                 setJoining(false);
             }
         });
@@ -133,6 +151,32 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
                     <h1 className="text-3xl font-bold tracking-tight">Interview Check-In</h1>
                     <p className="text-brand-fg/50">Room: <span className="font-mono text-accent-green tracking-widest">{roomCode}</span></p>
                 </div>
+
+                {error && (
+                    <motion.div 
+                        initial={{ opacity: 0, y: -10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="p-4 bg-red-950/40 border border-red-500/30 rounded-2xl text-red-200 text-sm space-y-3 shadow-[0_0_15px_rgba(239,68,68,0.1)] animate-pulse"
+                    >
+                        <p className="font-medium text-center">{error}</p>
+                        {error.includes("different email address") && (
+                            <button
+                                onClick={handleSwitchAccount}
+                                disabled={isLoggingOut}
+                                className="w-full py-2 bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/30 rounded-xl transition-all font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                {isLoggingOut ? (
+                                    <>
+                                        <Loader2 size={16} className="animate-spin" />
+                                        Logging out...
+                                    </>
+                                ) : (
+                                    "Switch / Sign Out of Account"
+                                )}
+                            </button>
+                        )}
+                    </motion.div>
+                )}
 
                 <div className="glass-panel p-6 rounded-[32px] border border-white/10 space-y-4 shadow-2xl bg-black/40 backdrop-blur-xl relative overflow-hidden">
                     <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent" />

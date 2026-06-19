@@ -74,10 +74,12 @@ export default function LoginPage() {
       if (!url || url.includes('placeholder')) {
         throw new Error('Supabase authentication is not configured. Please add NEXT_PUBLIC_SUPABASE_URL to your environment.');
       }
+      
+      const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+          redirectTo: `${origin}/auth/callback`,
         }
       });
       if (oauthError) throw oauthError;

@@ -26,8 +26,9 @@ export default function ResetPasswordPage() {
     setLoading(true);
     setError(null);
     try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/update-password`,
+        redirectTo: `${origin}/auth/callback?next=/update-password`,
       });
       if (resetError) throw resetError;
       
