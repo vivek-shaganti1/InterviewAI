@@ -14,6 +14,7 @@ import {
   savedReports
 } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { createClient } from '@supabase/supabase-js';
 
 export const runtime = "nodejs";
 
@@ -27,6 +28,32 @@ export async function POST(req: Request) {
         const dbClient = db!;
         let dbSession: any = null;
         let dbCandidate: any = null;
+
+        // 0. Caching check: Return cached PDF if it already exists to avoid regeneration
+        if (sessionId) {
+            const existingReports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).limit(1);
+            if (existingReports.length > 0) {
+              console.log(`[Cache Hit] PDF report for session ${sessionId} already exists in DB.`);
+              
+              const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1);
+              let candName = "Candidate";
+              if (sessions.length > 0) {
+                const cands = await dbClient.select().from(candidates).where(eq(candidates.id, sessions[0].candidateId)).limit(1);
+                if (cands.length > 0) candName = cands[0].fullName;
+              }
+              
+              if (existingReports[0].pdfBuffer) {
+                const cachedPdfBuffer = Buffer.from(existingReports[0].pdfBuffer, 'base64');
+                return new NextResponse(cachedPdfBuffer as unknown as BodyInit, {
+                  status: 200,
+                  headers: {
+                    'Content-Type': 'application/pdf',
+                    'Content-Disposition': `attachment; filename="${candName.replace(/\s+/g, '_')}_Report.pdf"`
+                  }
+                });
+              }
+            }
+        }
 
         if (sessionId) {
             // 1. Fetch Session from Database
@@ -250,7 +277,35 @@ export async function POST(req: Request) {
 
         const pdfBuffer = await compileReportPdf(data);
 
+        // Upload generated PDF to Supabase Storage reports bucket
+        let pdfUrl = "";
         if (sessionId && dbCandidate && dbSession) {
+            try {
+              const supabaseAdmin = createClient(
+                process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                process.env.SUPABASE_SERVICE_ROLE_KEY!
+              );
+              
+              const fileName = `${sessionId}.pdf`;
+              const { data: uploadData, error: uploadError } = await supabaseAdmin.storage
+                .from('reports')
+                .upload(fileName, pdfBuffer, {
+                  contentType: 'application/pdf',
+                  upsert: true
+                });
+
+              if (uploadError) {
+                throw uploadError;
+              }
+
+              const { data: publicUrlData } = supabaseAdmin.storage.from('reports').getPublicUrl(fileName);
+              pdfUrl = publicUrlData.publicUrl;
+              console.log(`[Storage] Successfully uploaded report ${sessionId} PDF to bucket: ${pdfUrl}`);
+            } catch (storageErr) {
+              console.error("[Storage Error] Failed to upload PDF to Supabase Storage:", storageErr);
+              pdfUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/reports/${sessionId}.pdf`;
+            }
+
             try {
                 const existing = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).limit(1);
                 if (existing.length === 0) {
@@ -258,13 +313,19 @@ export async function POST(req: Request) {
                         candidateId: dbCandidate.id,
                         organizationId: dbSession.organizationId,
                         sessionId: sessionId,
-                        reportPath: `reports/${sessionId}.pdf`,
+                        reportPath: pdfUrl,
                         pdfBuffer: pdfBuffer.toString('base64'),
                         metadata: {
                             overallScore: data.overallScore,
                             decision: data.recommendation.decision
                         }
                     });
+                } else {
+                    await dbClient.update(savedReports).set({
+                        reportPath: pdfUrl,
+                        pdfBuffer: pdfBuffer.toString('base64'),
+                        generatedAt: new Date()
+                    }).where(eq(savedReports.sessionId, sessionId));
                 }
             } catch (dbErr) {
                 console.error("Failed to save report in POST endpoint:", dbErr);

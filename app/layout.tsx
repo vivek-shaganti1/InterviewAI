@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { RuntimeShield } from "@/components/system/RuntimeShield";
+import { FullscreenGateway } from "@/components/system/FullscreenGateway";
 import { ThemeScript } from "@/components/system/ThemeScript";
 import { Toaster } from "react-hot-toast";
 import { CinematicIntroProvider } from "@/components/system/CinematicIntroProvider";
@@ -32,6 +33,7 @@ export default function RootLayout({
       </head>
       <body className={`font-sans antialiased text-brand-fg bg-brand-bg relative overflow-x-hidden`} suppressHydrationWarning>
         <RuntimeShield />
+        <FullscreenGateway />
         <Providers>
           <CinematicIntroProvider>
             {children}

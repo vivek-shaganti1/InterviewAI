@@ -1,0 +1,327 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage{geometry}
+\geometry{
+    a4paper,
+    left=10mm,
+    right=10mm,
+    top=10mm,
+    bottom=10mm,
+}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, calc}
+\usepackage{multicol}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{qrcode}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+
+% Fonts
+\renewcommand{\familydefault}{\sfdefault}
+
+% Brand Colors matching AI Interview OS dark themes and premium styling
+\definecolor{brandDark}{HTML}{05070F}       % Midnight blue background of dashboard header
+\definecolor{brandGreen}{HTML}{00C875}      % Emerald green primary accent
+\definecolor{brandGreenMuted}{HTML}{00FF87} % Bright neon green
+\definecolor{brandOrange}{HTML}{FF9F0A}     % Alert orange for medium risk
+\definecolor{brandRed}{HTML}{FF453A}        % Alert red for high risk
+\definecolor{cardBg}{HTML}{F8FAFC}          % White/Gray card background
+\definecolor{bgGray}{HTML}{F1F5F9}          % Border / Gray backgrounds
+\definecolor{textDark}{HTML}{0B0F19}        % Primary dark text
+\definecolor{textMuted}{HTML}{515D6C}       % Secondary light text
+
+\pagestyle{empty}
+
+\begin{document}
+
+% 1. Header Area
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+    \vspace{-4mm}
+    \textbf{\LARGE\color{brandGreen}InterviewAI} \\
+    \scriptsize\color{textMuted}Hire with Unfair Intelligence
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.53\textwidth}
+    \vspace{-4mm}
+    \raggedleft
+    \textbf{\small\color{textDark}Enterprise AI Hiring Intelligence} \\
+    \scriptsize\color{textMuted}Adaptive Interviews. Real Intelligence.
+\end{minipage}
+
+\vspace{2mm}
+\noindent\makebox[\linewidth]{\color{bgGray}\rule{\linewidth}{1pt}}
+\vspace{2mm}
+
+% Main Layout: Sidebar (Left) and Content (Right)
+\noindent
+\begin{minipage}[t]{0.29\textwidth}
+    % Sidebar Left Column
+    
+    % CANDIDATE PROFILE Card
+    \begin{tcolorbox}[colback=brandGreen, colframe=brandGreen, arc=4pt, boxrule=0pt, left=3mm, right=3mm, top=2mm, bottom=2mm, coltext=white]
+        \textbf{\small CANDIDATE PROFILE}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    \begin{center}
+        \begin{tikzpicture}
+            % Profile photo fallback: Circular initials
+            \fill[brandDark] (0,0) circle (1.2cm);
+            \node at (0,0) {\LARGE\color{brandGreenMuted}\textbf{ {{CANDIDATE_INITIALS}} }};
+        \end{tikzpicture}
+        
+        \vspace{2mm}
+        \textbf{\large {{CANDIDATE_NAME}} } \\
+        \scriptsize\color{textMuted} {{CANDIDATE_ROLE}} 
+    \end{center}
+    
+    \vspace{2mm}
+    \noindent
+    \scriptsize
+    \begin{tabularx}{\linewidth}{l X}
+        \textbf{Email:} & \color{textDark} {{CANDIDATE_EMAIL}} \\
+        \textbf{Phone:} & \color{textDark} {{CANDIDATE_PHONE}} \\
+        \textbf{Loc:} & \color{textDark} {{CANDIDATE_LOCATION}} \\
+    \end{tabularx}
+    
+    \vspace{3mm}
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title=\textbf{\scriptsize SUMMARY}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \scriptsize\color{textDark} {{CANDIDATE_SUMMARY}}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title=\textbf{\scriptsize ROLE \& INTERVIEW DETAILS}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \scriptsize\color{textDark}
+        \begin{tabularx}{\linewidth}{@{} l X @{}}
+            Role: & {{CANDIDATE_ROLE}} \\
+            Type: & {{INTERVIEW_TYPE}} \\
+            Mode: & {{INTERVIEW_MODE}} \\
+            Date: & {{INTERVIEW_DATE}} \\
+            Duration: & {{INTERVIEW_DURATION}} mins \\
+            ID: & \texttt{ {{INTERVIEW_ID}} } \\
+        \end{tabularx}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title=\textbf{\scriptsize RANKING \& PERCENTILE}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \begin{center}
+            \scriptsize\color{textMuted} Global Rank \\
+            \vspace{1mm}
+            \textbf{\Large\color{brandGreen} \#{{GLOBAL_RANK}} } \\
+            \vspace{1.5mm}
+            \scriptsize\color{textDark}\textbf{Top {{PERCENTILE}}\%} \\
+            \tiny\color{textMuted} Among all candidates
+        \end{center}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title=\textbf{\scriptsize HIGHLIGHTS}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \scriptsize\color{textDark}
+        \begin{itemize}[leftmargin=*, parsep=0pt, itemsep=1.5pt, topsep=1pt]
+            \item[\color{brandGreen}\checkmark] Excellent coding proficiency
+            \item[\color{brandGreen}\checkmark] Strong DSA fundamentals
+            \item[\color{brandGreen}\checkmark] Good system design approach
+            \item[\color{brandGreen}\checkmark] Clear problem decomposition
+            \item[\color{brandGreen}\checkmark] Highly structured responses
+        \end{itemize}
+    \end{tcolorbox}
+
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.69\textwidth}
+    % Main Right Column
+    
+    % OVERALL AI INTELLIGENCE SCORE Card
+    \begin{tcolorbox}[colback=brandDark, colframe=brandDark, arc=6pt, boxrule=0pt, left=4mm, right=4mm, top=3.5mm, bottom=3.5mm, coltext=white]
+        \begin{minipage}[c]{0.26\linewidth}
+            \begin{tikzpicture}[scale=0.85]
+                % Progress circle
+                \draw[gray!70, opacity=0.2, line width=4.5pt] (0,0) circle (1.1cm);
+                \draw[brandGreen, line width=4.5pt, dash pattern=on {{OVERALL_SCORE_DASH}} off {{OVERALL_SCORE_GAP}}] (0,0) circle (1.1cm);
+                \node at (0,0.1) {\textbf{\huge {{OVERALL_SCORE}} }};
+                \node at (0,-0.4) {\tiny\color{gray!70} / 100};
+            \end{tikzpicture}
+        \end{minipage}
+        \hfill
+        \begin{minipage}[c]{0.42\linewidth}
+            \textbf{\normalsize\color{brandGreenMuted} {{OVERALL_LABEL}} } \\
+            \vspace{1.5mm}
+            \tiny\color{gray!80} {{OVERALL_EXPLANATION}}
+        \end{minipage}
+        \hfill
+        \begin{minipage}[c]{0.28\linewidth}
+            \scriptsize
+            \begin{tabularx}{\linewidth}{@{} X r @{}}
+                \color{gray!80} Coding Proficiency & \textbf{ {{EVAL_CODING}} } \\
+                \color{gray!80} Problem Solving & \textbf{ {{EVAL_PS}} } \\
+                \color{gray!80} System Design & \textbf{ {{EVAL_SD}} } \\
+                \color{gray!80} Communication & \textbf{ {{EVAL_COMM}} } \\
+                \color{gray!80} Authenticity & \textbf{ {{EVAL_AUTH}} } \\
+            \end{tabularx}
+        \end{minipage}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    
+    % Charts Container (Score Trend, Skill Radar, Confidence Trend)
+    \noindent
+    \begin{minipage}[t]{0.32\linewidth}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=1.5mm, right=1.5mm, top=1.5mm, bottom=1.5mm, title=\textbf{\tiny SCORE OVER TIME}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+            \includegraphics[width=\linewidth]{score_trend.png}
+        \end{tcolorbox}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\linewidth}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=1.5mm, right=1.5mm, top=1.5mm, bottom=1.5mm, title=\textbf{\tiny SKILL DISTRIBUTION}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+            \includegraphics[width=\linewidth]{skill_distribution.png}
+        \tcolorbox}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.32\linewidth}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=1.5mm, right=1.5mm, top=1.5mm, bottom=1.5mm, title=\textbf{\tiny CONFIDENCE TREND}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+            \includegraphics[width=\linewidth]{confidence_trend.png}
+        \tcolorbox}
+    \end{minipage}
+    
+    \vspace{2mm}
+    
+    % EVALUATION BREAKDOWN Card
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=3mm, right=3mm, top=2.5mm, bottom=2.5mm, title=\textbf{\scriptsize EVALUATION BREAKDOWN}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \scriptsize
+        \begin{tabularx}{\linewidth}{@{} X X X @{}}
+            \textbf{Coding Proficiency} & \textbf{Problem Solving} & \textbf{System Design} \\
+            \color{brandGreen}\textbf{ {{EVAL_CODING}}/100 } & \color{brandGreen}\textbf{ {{EVAL_PS}}/100 } & \color{brandGreen}\textbf{ {{EVAL_SD}}/100 } \\
+            \tiny\color{textMuted} Excellent & \tiny\color{textMuted} Excellent & \tiny\color{textMuted} Excellent \\
+            \hline
+            \vspace{0.2mm} & \vspace{0.2mm} & \vspace{0.2mm} \\
+            \textbf{Communication} & \textbf{Confidence Stability} & \textbf{Authenticity Score} \\
+            \color{brandGreen}\textbf{ {{EVAL_COMM}}/100 } & \color{brandGreen}\textbf{ {{EVAL_CS}}/100 } & \color{brandGreen}\textbf{ {{EVAL_AUTH}}/100 } \\
+            \tiny\color{textMuted} Good & \tiny\color{textMuted} Good & \tiny\color{textMuted} Excellent \\
+        \end{tabularx}
+    \end{tcolorbox}
+    
+    \vspace{2mm}
+    
+    % Telemetry & Proctoring Risk
+    \noindent
+    \begin{minipage}[t]{0.48\textwidth}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title=\textbf{\scriptsize TELEMETRY \& BEHAVIOR ANALYTICS}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1.5mm}]
+            \scriptsize\color{textDark}
+            \begin{tabularx}{\linewidth}{@{} X r @{}}
+                Attention Stability & \textbf{ {{TEL_ATTENTION}}\% } \\
+                Eye Contact & \textbf{ {{TEL_EYE}}\% } \\
+                Speech Clarity & \textbf{ {{TEL_SPEECH}}\% } \\
+                Typing Consistency & \textbf{ {{TEL_TYPING}}\% } \\
+                Environmental Stability & \textbf{ {{TEL_ENV}}\% } \\
+                Overall Integrity & \textbf{\color{brandGreen} {{TEL_INTEGRITY}}\% } \\
+            \end{tabularx}
+        \end{tcolorbox}
+    \noindent
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.49\textwidth}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2.5mm, bottom=2.5mm, title=\textbf{\scriptsize SUSPICIOUS VERDICT}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1.5mm}]
+            \begin{center}
+                \textbf{\color{brandGreen} {{TEL_VERDICT}} } \\
+                \vspace{1mm}
+                \tiny\color{textMuted} {{TEL_EXPLANATION}} \\
+                \vspace{2mm}
+                \scriptsize
+                \begin{tabularx}{\linewidth}{@{} c c c @{}}
+                    \color{brandGreen}\checkmark & \color{brandGreen}\checkmark & \color{brandGreen}\checkmark \\
+                    \tiny No Tab Switch & \tiny No Copy-Paste & \tiny No Voice Mod \\
+                \end{tabularx}
+            \end{center}
+        \end{tcolorbox}
+    \end{minipage}
+    
+    \vspace{2.5mm}
+    
+    % Strengths, Improvements & Question Performance
+    \noindent
+    \begin{minipage}[t]{0.33\textwidth}
+        \textbf{\scriptsize STRENGTHS} \\
+        \vspace{1mm}
+        \scriptsize\color{textDark}
+        \begin{itemize}[leftmargin=*, parsep=0pt, itemsep=1.5pt, topsep=1pt]
+            {{STRENGTHS_LIST}}
+        \end{itemize}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.33\textwidth}
+        \textbf{\scriptsize AREAS OF IMPROVEMENT} \\
+        \vspace{1mm}
+        \scriptsize\color{textDark}
+        \begin{itemize}[leftmargin=*, parsep=0pt, itemsep=1.5pt, topsep=1pt]
+            {{IMPROVEMENTS_LIST}}
+        \end{itemize}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.3\textwidth}
+        \vspace{-3mm}
+        \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=1.5mm, right=1.5mm, top=1.5mm, bottom=1.5mm, title=\textbf{\tiny PERFORMANCE}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=0.5mm}]
+            \includegraphics[width=\linewidth]{question_breakdown.png}
+        \end{tcolorbox}
+    \end{minipage}
+
+\end{minipage}
+
+\vspace{3mm}
+
+% Bottom Panel: Recommendation, Summary, Verification QR
+\noindent
+\begin{minipage}[t]{0.42\textwidth}
+    \begin{tcolorbox}[colback=bgGray, colframe=bgGray, arc=4pt, boxrule=0pt, left=3mm, right=3mm, top=2.5mm, bottom=2.5mm, title=\textbf{\scriptsize AI RECRUITER RECOMMENDATION}, coltitle=textDark, attach title to top, boxed title style={colback=bgGray, colframe=bgGray, size=minimal, bottom=1mm}]
+        \scriptsize\color{textDark}
+        \textbf{\normalsize\color{brandGreen} {{REC_DECISION}} } \\
+        \vspace{1mm}
+        \tiny\color{textDark} {{REC_EXPLANATION}} \\
+        \vspace{1.5mm}
+        \tiny
+        Fit for Role: \textbf{ {{REC_FIT}} } \hfill Hiring Priority: \textbf{ {{REC_PRIORITY}} / 5 }
+    \end{tcolorbox}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.32\textwidth}
+    \begin{tcolorbox}[colback=cardBg, colframe=bgGray, arc=4pt, boxrule=1pt, left=2.5mm, right=2.5mm, top=2.5mm, bottom=2.5mm, title=\textbf{\scriptsize INTERVIEW SUMMARY}, coltitle=textDark, attach title to top, boxed title style={colback=cardBg, colframe=cardBg, size=minimal, bottom=1mm}]
+        \tiny\color{textDark}
+        \begin{tabularx}{\linewidth}{@{} X r @{}}
+            Total Questions Asked & \textbf{ {{QUESTIONS_TOTAL}} } \\
+            Coding Questions & \textbf{ {{QUESTIONS_CODING}} } \\
+            System Design Questions & \textbf{ {{QUESTIONS_SD}} } \\
+            Behavioral Questions & \textbf{ {{QUESTIONS_BEHAVIORAL}} } \\
+            Correct Solutions & \textbf{ {{QUESTIONS_CORRECT}} } \\
+            Completion Rate & \textbf{ {{INTERVIEW_COMPLETION_RATE}}\% } \\
+        \end{tabularx}
+    \end{tcolorbox}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.22\textwidth}
+    \vspace{-4.5mm}
+    \begin{center}
+        \qrcode[height=1.35cm]{ {{VERIFICATION_URL}} } \\
+        \vspace{1.5mm}
+        \tiny\color{textMuted} Scan to Verify \\
+        \texttt{\color{textDark} {{REPORT_ID}} }
+    \end{center}
+\end{minipage}
+
+\vfill
+\noindent\makebox[\linewidth]{\color{bgGray}\rule{\linewidth}{1pt}}
+\vspace{1mm}
+\noindent
+\begin{minipage}[b]{0.7\textwidth}
+    \tiny\color{textMuted}
+    This report is AI-generated and based on comprehensive analysis of candidate performance, behavior, and code during the live interview session. \\
+    Generated On: {{GENERATED_ON}} \hfill Report ID: {{REPORT_ID}}
+\end{minipage}
+\hfill
+\begin{minipage}[b]{0.27\textwidth}
+    \raggedleft
+    \tiny\color{brandGreen}\textbf{www.interviewai.com}
+\end{minipage}
+
+\end{document}

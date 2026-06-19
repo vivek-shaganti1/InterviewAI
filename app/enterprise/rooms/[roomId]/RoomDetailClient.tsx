@@ -29,11 +29,15 @@ import { STRICTNESS_LABELS } from "@/lib/enterprise/room-config";
 import { inviteCandidateAction } from "../../actions/rooms";
 
 const STATUS_COLORS: Record<string, { label: string; color: string; bg: string; border: string }> = {
-  invited: { label: "Invited", color: "text-blue-400", bg: "bg-blue-500/10", border: "border-blue-500/20" },
+  invited: { label: "Sent", color: "text-blue-400", bg: "bg-blue-500/10", border: "border-blue-500/20" },
+  sent: { label: "Sent", color: "text-blue-400", bg: "bg-blue-500/10", border: "border-blue-500/20" },
+  delivered: { label: "Delivered", color: "text-purple-400", bg: "bg-purple-500/10", border: "border-purple-500/20" },
+  opened: { label: "Opened", color: "text-pink-400", bg: "bg-pink-500/10", border: "border-pink-500/20" },
   joined: { label: "Joined", color: "text-cyan-400", bg: "bg-cyan-500/10", border: "border-cyan-500/20" },
-  in_progress: { label: "Live", color: "text-green-500", bg: "bg-green-500/10", border: "border-green-500/20" },
-  completed: { label: "Done", color: "text-brand-fg/40", bg: "bg-brand-fg/5 dark:bg-white/5", border: "border-brand-fg/10" },
+  in_progress: { label: "Interview Started", color: "text-green-500", bg: "bg-green-500/10", border: "border-green-500/20" },
+  completed: { label: "Completed", color: "text-brand-fg/40", bg: "bg-brand-fg/5 dark:bg-white/5", border: "border-brand-fg/10" },
   expired: { label: "Expired", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
+  bounced: { label: "Bounced", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
 };
 
 export function RoomDetailClient({ room, candidates }: { room: any; candidates: any[] }) {
@@ -190,10 +194,26 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${statusCfg.bg} ${statusCfg.color} ${statusCfg.border}`}>
-                      {statusCfg.label}
-                    </span>
+                  <div className="flex items-center gap-4">
+                    <div className="flex flex-col items-end gap-1">
+                      <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${statusCfg.bg} ${statusCfg.color} ${statusCfg.border}`}>
+                        {statusCfg.label}
+                      </span>
+                      {(() => {
+                        const ts = c.status === 'completed' ? c.completedAt 
+                          : c.status === 'in_progress' ? (c.joinedAt || c.createdAt)
+                          : c.status === 'joined' ? c.joinedAt
+                          : c.status === 'opened' ? (c.openedAt || c.createdAt)
+                          : c.status === 'delivered' ? (c.deliveredAt || c.createdAt)
+                          : c.status === 'bounced' ? (c.bouncedAt || c.createdAt)
+                          : c.createdAt;
+                        return ts ? (
+                          <span className="text-[8px] text-brand-fg/30 font-semibold uppercase tracking-wider">
+                            {new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        ) : null;
+                      })()}
+                    </div>
 
                     {isCompleted && (
                       <button

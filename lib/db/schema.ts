@@ -98,6 +98,7 @@ export const interviewSessions = pgTable('interview_sessions', {
     completedAt: timestamp('completed_at'),
     overallScore: integer('overall_score'),
     hiringDecision: text('hiring_decision'),
+    integrityStatus: text('integrity_status').default('GOOD'), // 'GOOD', 'FLAGGED'
 });
 
 // 6. Candidate Memory States
@@ -259,6 +260,9 @@ export const roomCandidates = pgTable('room_candidates', {
     joinedAt: timestamp('joined_at'),
     completedAt: timestamp('completed_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+    openedAt: timestamp('opened_at'),
+    deliveredAt: timestamp('delivered_at'),
+    bouncedAt: timestamp('bounced_at'),
 });
 
 // 14d. Recruiter Team Members (Legacy/Deprecated, use organization_members instead)
@@ -496,6 +500,9 @@ export const emailLogs = pgTable("email_logs", {
     metadata: jsonb("metadata").default({}),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    openedAt: timestamp("opened_at"),
+    clickedAt: timestamp("clicked_at"),
+    bouncedAt: timestamp("bounced_at"),
 });
 
 export const emailLogsRelations = relations(emailLogs, ({ one }) => ({
@@ -508,3 +515,43 @@ export const emailLogsRelations = relations(emailLogs, ({ one }) => ({
         references: [candidates.id],
     }),
 }));
+
+// 10. Assessment Integrity Events
+export const assessmentIntegrityEvents = pgTable('assessment_integrity_events', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id'),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    eventType: text('event_type').notNull(),
+    eventData: jsonb('event_data').default({}).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 11. Assessment Integrity Summary
+export const assessmentIntegritySummary = pgTable('assessment_integrity_summary', {
+    sessionId: uuid('session_id').primaryKey().references(() => interviewSessions.id).notNull(),
+    userId: uuid('user_id'),
+    integrityScore: integer('integrity_score').default(100).notNull(),
+    riskLevel: text('risk_level').default('Low').notNull(),
+    tabSwitches: integer('tab_switches').default(0).notNull(),
+    fullscreenExits: integer('fullscreen_exits').default(0).notNull(),
+    copyAttempts: integer('copy_attempts').default(0).notNull(),
+    pasteAttempts: integer('paste_attempts').default(0).notNull(),
+    focusLossDuration: integer('focus_loss_duration').default(0).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const assessmentIntegrityEventsRelations = relations(assessmentIntegrityEvents, ({ one }) => ({
+    session: one(interviewSessions, {
+        fields: [assessmentIntegrityEvents.sessionId],
+        references: [interviewSessions.id],
+    }),
+}));
+
+export const assessmentIntegritySummaryRelations = relations(assessmentIntegritySummary, ({ one }) => ({
+    session: one(interviewSessions, {
+        fields: [assessmentIntegritySummary.sessionId],
+        references: [interviewSessions.id],
+    }),
+}));
+

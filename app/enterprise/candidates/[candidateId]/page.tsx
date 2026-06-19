@@ -10,7 +10,9 @@ import {
     codingReviews,
     behavioralTelemetry,
     hiringDecisions,
-    savedReports
+    savedReports,
+    assessmentIntegritySummary,
+    assessmentIntegrityEvents
 } from "@/lib/db/schema";
 import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, XCircle, AlertTriangle, Download, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
@@ -73,6 +75,9 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
     let signedReportUrl = null;
 
+    let integritySummary = null;
+    let integrityEvents: any[] = [];
+
     if (sessionId) {
         evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
         codings = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
@@ -83,6 +88,11 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
         const reports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).orderBy(desc(savedReports.generatedAt)).limit(1);
         report = reports[0];
+
+        const summaries = await dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1);
+        integritySummary = summaries[0] || null;
+
+        integrityEvents = await dbClient.select().from(assessmentIntegrityEvents).where(eq(assessmentIntegrityEvents.sessionId, sessionId)).orderBy(desc(assessmentIntegrityEvents.createdAt));
 
         if (report && report.reportPath) {
             // Generate Signed URL for secure access
@@ -166,31 +176,101 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                     </section>
 
                     {/* Proctoring */}
-                    <section className="glass-panel rounded-2xl p-6 border border-white/5">
-                        <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
-                            <Activity size={18} className="text-brand-fg/50" />
-                            Proctoring Panel
-                        </h2>
-                        <div className="grid grid-cols-2 gap-4 mb-4">
-                            <div className="bg-white/5 p-4 rounded-xl text-center">
-                                <div className="text-3xl font-black mb-1">{avgFocus}%</div>
-                                <div className="text-xs text-brand-fg/40 uppercase">Avg Focus</div>
-                            </div>
-                            <div className="bg-white/5 p-4 rounded-xl text-center">
-                                <div className="text-3xl font-black mb-1">{telemetry.length}</div>
-                                <div className="text-xs text-brand-fg/40 uppercase">Total Events</div>
-                            </div>
-                        </div>
-                        {suspicionCount > 0 && (
-                            <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-lg text-sm flex items-start gap-2">
-                                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-                                <div>
-                                    <strong>{suspicionCount} Suspicious Events Detected.</strong>
-                                    <p className="opacity-80 text-xs mt-1">Review timeline for copy/paste or tab switches.</p>
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5 space-y-6">
+                        <div>
+                            <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
+                                <Activity size={18} className="text-brand-fg/50" />
+                                Proctoring Panel
+                            </h2>
+                            <div className="grid grid-cols-2 gap-4 mb-4">
+                                <div className="bg-white/5 p-4 rounded-xl text-center">
+                                    <div className="text-3xl font-black mb-1">{avgFocus}%</div>
+                                    <div className="text-xs text-brand-fg/40 uppercase">Avg Focus</div>
+                                </div>
+                                <div className="bg-white/5 p-4 rounded-xl text-center">
+                                    <div className="text-3xl font-black mb-1">
+                                        {integritySummary ? integritySummary.integrityScore : 100}
+                                    </div>
+                                    <div className="text-xs text-brand-fg/40 uppercase">Integrity Score</div>
                                 </div>
                             </div>
-                        )}
-                        <div className="mt-4 pt-4 border-t border-white/5">
+
+                            {/* Integrity Risk & Status */}
+                            {integritySummary && (
+                                <div className="space-y-3 mb-4">
+                                    <div className="flex justify-between items-center bg-white/5 p-3 rounded-lg text-sm">
+                                        <span className="text-brand-fg/60">Risk Level</span>
+                                        <span className={`font-bold px-2 py-0.5 rounded text-xs ${
+                                            integritySummary.riskLevel === 'High' ? 'bg-red-500/20 text-red-400' :
+                                            integritySummary.riskLevel === 'Medium' ? 'bg-amber-500/20 text-amber-300' :
+                                            'bg-green-500/20 text-green-400'
+                                        }`}>
+                                            {integritySummary.riskLevel} Risk
+                                        </span>
+                                    </div>
+                                    {session?.integrityStatus === 'FLAGGED' && (
+                                        <div className="bg-red-500/15 border border-red-500/35 text-red-400 p-3 rounded-lg text-xs flex items-center gap-2 font-semibold">
+                                            <AlertTriangle size={14} className="shrink-0 animate-pulse" />
+                                            SESSION FLAGGED FOR RECRUITER REVIEW
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {suspicionCount > 0 && !integritySummary && (
+                                <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-lg text-sm flex items-start gap-2">
+                                    <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                                    <div>
+                                        <strong>{suspicionCount} Suspicious Events Detected.</strong>
+                                        <p className="opacity-80 text-xs mt-1">Review timeline for copy/paste or tab switches.</p>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Violation Timeline */}
+                        <div className="border-t border-white/10 pt-4">
+                            <h3 className="text-xs uppercase tracking-widest text-brand-fg/40 mb-3 font-semibold">Violation Timeline</h3>
+                            {integrityEvents.length > 0 ? (
+                                <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
+                                    {integrityEvents.map((evt, idx) => {
+                                        const date = new Date(evt.createdAt);
+                                        const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                                        // Humanize Type
+                                        const typeLabels: Record<string, string> = {
+                                          entered_fullscreen: "Entered Fullscreen",
+                                          fullscreen_exit: "Fullscreen Exit",
+                                          returned_fullscreen: "Returned to Fullscreen",
+                                          tab_switch: "Tab Switch",
+                                          returned_tab: "Returned to Tab",
+                                          focus_loss: "Focus Loss",
+                                          focus_regained: "Focus Regained",
+                                          focus_loss_duration: "Focus Loss Duration",
+                                          copy_attempt: "Copy Attempt",
+                                          paste_attempt: "Paste Attempt",
+                                          cut_attempt: "Cut Attempt",
+                                          right_click_attempt: "Right Click Attempt",
+                                        };
+                                        const label = typeLabels[evt.eventType] || evt.eventType;
+                                        return (
+                                            <div key={evt.id} className="text-xs flex items-start justify-between border-b border-white/5 pb-2 last:border-0">
+                                                <div>
+                                                    <span className="font-bold text-brand-fg/90">{label}</span>
+                                                    {evt.eventData?.durationSeconds && (
+                                                      <span className="text-zinc-500 ml-1">({evt.eventData.durationSeconds}s)</span>
+                                                    )}
+                                                </div>
+                                                <span className="font-mono text-zinc-500 text-[10px]">{timeStr}</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="text-zinc-500 text-xs italic">No security incidents recorded. Clean session.</div>
+                            )}
+                        </div>
+
+                        <div className="pt-2">
                             <Link href={`/dashboard/replay/${sessionId}`} className="text-xs text-accent-green hover:underline flex items-center gap-1 font-semibold">
                                 View Interview Replay Timeline <ArrowUpRight size={12} />
                             </Link>

@@ -14,8 +14,9 @@ import {
   savedReports
 } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
+import { createClient } from "@supabase/supabase-js";
 
-export const maxDuration = 120; // Allow 120 seconds for LaTeX compilation (pgfplots takes ~70s)
+export const maxDuration = 120; // Allow 120 seconds for LaTeX compilation
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -28,6 +29,32 @@ export async function GET(request: Request) {
 
   try {
     const dbClient = db!;
+
+    // 0. Caching check: Return cached PDF if it already exists to avoid regeneration
+    const existingReports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, reportId)).limit(1);
+    if (existingReports.length > 0) {
+      console.log(`[Cache Hit] PDF report for session ${reportId} already exists in database.`);
+      
+      const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, reportId)).limit(1);
+      let candName = "Candidate";
+      if (sessions.length > 0) {
+        const cands = await dbClient.select().from(candidates).where(eq(candidates.id, sessions[0].candidateId)).limit(1);
+        if (cands.length > 0) candName = cands[0].fullName;
+      }
+      
+      const filename = `${candName.replace(/\s+/g, "_")}_Report.pdf`;
+      const disposition = download ? `attachment; filename="${filename}"` : `inline; filename="${filename}"`;
+      
+      if (existingReports[0].pdfBuffer) {
+        const cachedPdfBuffer = Buffer.from(existingReports[0].pdfBuffer, 'base64');
+        return new NextResponse(cachedPdfBuffer as unknown as BodyInit, {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": disposition,
+          },
+        });
+      }
+    }
 
     // 1. Fetch Session
     const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, reportId)).limit(1);
@@ -190,6 +217,36 @@ export async function GET(request: Request) {
 
     const pdfBuffer = await compileReportPdf(data);
 
+    // 10. Upload generated PDF to Supabase Storage reports bucket
+    let pdfUrl = "";
+    try {
+      const supabaseAdmin = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!
+      );
+      
+      const fileName = `${session.id}.pdf`;
+      const { data: uploadData, error: uploadError } = await supabaseAdmin.storage
+        .from('reports')
+        .upload(fileName, pdfBuffer, {
+          contentType: 'application/pdf',
+          upsert: true
+        });
+
+      if (uploadError) {
+        throw uploadError;
+      }
+
+      const { data: publicUrlData } = supabaseAdmin.storage.from('reports').getPublicUrl(fileName);
+      pdfUrl = publicUrlData.publicUrl;
+      console.log(`[Storage] Successfully uploaded report ${session.id} PDF to bucket: ${pdfUrl}`);
+    } catch (storageErr) {
+      console.error("[Storage Error] Failed to upload PDF to Supabase Storage:", storageErr);
+      // Fallback url
+      pdfUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/reports/${session.id}.pdf`;
+    }
+
+    // 11. Store or update in saved_reports table
     try {
       const existing = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, session.id)).limit(1);
       if (existing.length === 0) {
@@ -197,13 +254,19 @@ export async function GET(request: Request) {
           candidateId: candidate.id,
           organizationId: session.organizationId,
           sessionId: session.id,
-          reportPath: `reports/${session.id}.pdf`,
+          reportPath: pdfUrl,
           pdfBuffer: pdfBuffer.toString('base64'),
           metadata: {
             overallScore: data.overallScore,
             decision: recommendationDecision
           }
         });
+      } else {
+        await dbClient.update(savedReports).set({
+          reportPath: pdfUrl,
+          pdfBuffer: pdfBuffer.toString('base64'),
+          generatedAt: new Date()
+        }).where(eq(savedReports.sessionId, session.id));
       }
     } catch (dbErr) {
       console.error("Failed to save report to database:", dbErr);

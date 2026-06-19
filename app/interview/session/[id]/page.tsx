@@ -23,6 +23,7 @@ import { analyzeSpeech } from "@/lib/audioAnalysis";
 import { speakWithPacing } from "@/lib/voiceEngine";
 import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
+import { useAssessmentIntegrity } from "@/hooks/useAssessmentIntegrity";
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
 import { Maximize, Minimize, Code2 } from "lucide-react";
 import {
@@ -44,6 +45,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     const [candidateId, setCandidateId] = useState<string | null>(null);
     const [organizationId, setOrganizationId] = useState<string | null>(null);
+
+    // Track integrity events and calculate score
+    useAssessmentIntegrity({ sessionId, userId: candidateId });
 
     useEffect(() => {
         if (!sessionId) return;

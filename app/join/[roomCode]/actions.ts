@@ -34,6 +34,14 @@ export async function joinRoomAction(roomCode: string, token: string) {
             return { success: false, error: "This invitation has expired." };
         }
 
+        console.log("[Join Room Identity Verification]", JSON.stringify({
+            invitedEmail: invite.candidateEmail,
+            authenticatedEmail: user.email,
+            userId: user.id,
+            token,
+            roomCode
+        }, null, 2));
+
         if (invite.candidateEmail.toLowerCase() !== user.email?.toLowerCase()) {
             return { success: false, error: "This invitation was sent to a different email address." };
         }

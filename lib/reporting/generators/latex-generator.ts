@@ -1,7 +1,6 @@
 import fs from "fs";
 import path from "path";
 import { ReportData } from "../schemas/report.schema";
-import { generateAnalyticsTikz } from "./chart-generator";
 
 function escapeLatex(str: string): string {
   if (!str) return "";
@@ -18,16 +17,48 @@ function escapeLatex(str: string): string {
     .replace(/\^/g, "\\textasciicircum ");
 }
 
-export function generateLatexString(data: ReportData): string {
-  const templatePath = path.join(process.cwd(), "lib", "reporting", "templates", "executive-report.tex");
+export function generateLatexString(data: ReportData, companyName?: string): string {
+  const templatePath = path.join(process.cwd(), "reports", "templates", "interview_report.tex");
   let template = fs.readFileSync(templatePath, "utf-8");
 
   // Format list strings
   const strengthsList = data.recommendation.strengths.map(s => `\\item ${escapeLatex(s)}`).join("\n");
   const improvementsList = data.recommendation.improvements.map(s => `\\item ${escapeLatex(s)}`).join("\n");
 
+  // Radial progress calculations (2*pi*r where r=1.1)
+  const scoreFraction = Math.max(0, Math.min(100, data.overallScore)) / 100;
+  const overallScoreDash = (scoreFraction * 6.91).toFixed(2);
+  const overallScoreGap = (6.91 - (scoreFraction * 6.91)).toFixed(2);
+
+  const resolvedCompany = companyName || "Launch Validate Corp";
+
   const replacements: Record<string, string> = {
+    // New placeholders requested in REDESIGN spec
+    "{{REPORT_ID}}": escapeLatex(data.reportId),
     "{{CANDIDATE_NAME}}": escapeLatex(data.candidate.name),
+    "{{EMAIL}}": escapeLatex(data.candidate.email),
+    "{{ROLE}}": escapeLatex(data.candidate.role),
+    "{{COMPANY_NAME}}": escapeLatex(resolvedCompany),
+    "{{INTERVIEW_DATE}}": escapeLatex(data.interview.date),
+    "{{OVERALL_SCORE}}": data.overallScore.toString(),
+    "{{TECHNICAL_SCORE}}": data.evaluation.codingProficiency.toString(),
+    "{{COMMUNICATION_SCORE}}": data.evaluation.communication.toString(),
+    "{{PROBLEM_SOLVING_SCORE}}": data.evaluation.problemSolving.toString(),
+    "{{SYSTEM_DESIGN_SCORE}}": data.evaluation.systemDesign.toString(),
+    "{{AUTHENTICITY_SCORE}}": data.evaluation.authenticityScore.toString(),
+    "{{INTEGRITY_SCORE}}": data.telemetry.overallIntegrity.toString(),
+    "{{RISK_SCORE}}": (100 - data.telemetry.overallIntegrity).toString(),
+    "{{RECOMMENDATION}}": escapeLatex(data.recommendation.decision),
+    "{{SUMMARY}}": escapeLatex(data.candidate.summary),
+    "{{STRENGTHS}}": strengthsList,
+    "{{IMPROVEMENTS}}": improvementsList,
+    "{{FINAL_DECISION}}": escapeLatex(data.recommendation.decision),
+    "{{QUESTION_COUNT}}": data.interview.totalQuestions.toString(),
+    "{{DURATION}}": data.interview.durationMins.toString(),
+    "{{GLOBAL_RANK}}": data.candidate.globalRank.toString(),
+    "{{PERCENTILE}}": data.candidate.percentile.toString(),
+
+    // Backwards compatibility with standard placeholders
     "{{CANDIDATE_INITIALS}}": escapeLatex(data.candidate.name.substring(0, 2).toUpperCase()),
     "{{CANDIDATE_ROLE}}": escapeLatex(data.candidate.role),
     "{{CANDIDATE_EMAIL}}": escapeLatex(data.candidate.email),
@@ -37,16 +68,11 @@ export function generateLatexString(data: ReportData): string {
 
     "{{INTERVIEW_TYPE}}": escapeLatex(data.interview.type),
     "{{INTERVIEW_MODE}}": escapeLatex(data.interview.mode),
-    "{{INTERVIEW_DATE}}": escapeLatex(data.interview.date),
     "{{INTERVIEW_DURATION}}": data.interview.durationMins.toString(),
     "{{INTERVIEW_ID}}": escapeLatex(data.interview.id),
 
-    "{{GLOBAL_RANK}}": data.candidate.globalRank.toString(),
-    "{{PERCENTILE}}": data.candidate.percentile.toString(),
-
-    "{{OVERALL_SCORE}}": data.overallScore.toString(),
-    "{{OVERALL_SCORE_DASH}}": ((data.overallScore / 100) * 9.42).toFixed(2), // 2*pi*r where r=1.5
-    "{{OVERALL_SCORE_GAP}}": (9.42 - (data.overallScore / 100) * 9.42).toFixed(2),
+    "{{OVERALL_SCORE_DASH}}": overallScoreDash,
+    "{{OVERALL_SCORE_GAP}}": overallScoreGap,
     "{{OVERALL_LABEL}}": escapeLatex(data.overallLabel),
     "{{OVERALL_EXPLANATION}}": escapeLatex(data.overallExplanation),
 
@@ -54,12 +80,14 @@ export function generateLatexString(data: ReportData): string {
     "{{EVAL_PS}}": data.evaluation.problemSolving.toString(),
     "{{EVAL_SD}}": data.evaluation.systemDesign.toString(),
     "{{EVAL_COMM}}": data.evaluation.communication.toString(),
+    "{{EVAL_CS}}": data.evaluation.confidenceStability.toString(),
     "{{EVAL_AUTH}}": data.evaluation.authenticityScore.toString(),
 
     "{{TEL_ATTENTION}}": data.telemetry.attentionStability.toString(),
     "{{TEL_EYE}}": data.telemetry.eyeContact.toString(),
     "{{TEL_SPEECH}}": data.telemetry.speechClarity.toString(),
     "{{TEL_TYPING}}": data.telemetry.typingConsistency.toString(),
+    "{{TEL_ENV}}": data.telemetry.environmentalStability.toString(),
     "{{TEL_INTEGRITY}}": data.telemetry.overallIntegrity.toString(),
     "{{TEL_VERDICT}}": escapeLatex(data.telemetry.suspiciousVerdict),
     "{{TEL_EXPLANATION}}": escapeLatex(data.telemetry.suspiciousExplanation),
@@ -72,22 +100,15 @@ export function generateLatexString(data: ReportData): string {
     "{{REC_FIT}}": escapeLatex(data.recommendation.fitForRole),
     "{{REC_PRIORITY}}": data.recommendation.hiringPriority.toString(),
 
-    "{{AGENT_TECH_VERDICT}}": escapeLatex(data.agents?.techVerdict || "Strong DSA grasp, efficient solutions"),
-    "{{AGENT_TECH_CONF}}": (data.agents?.techConf || 92).toString(),
-    "{{AGENT_BEHAVIOR_VERDICT}}": escapeLatex(data.agents?.behavioralVerdict || "Communicates clearly but lacks structure"),
-    "{{AGENT_BEHAVIOR_CONF}}": (data.agents?.behavioralConf || 85).toString(),
-    "{{AGENT_AUTH_VERDICT}}": escapeLatex(data.agents?.authVerdict || "Answers appear genuine, no LLM usage"),
-    "{{AGENT_AUTH_CONF}}": (data.agents?.authConf || 96).toString(),
-    "{{AGENT_TELEMETRY_VERDICT}}": escapeLatex(data.agents?.telemetryVerdict || "High focus, normal eye contact"),
-    "{{AGENT_TELEMETRY_CONF}}": (data.agents?.telemetryConf || 98).toString(),
-    "{{AGENT_RECRUITER_VERDICT}}": escapeLatex(data.agents?.recruiterVerdict || "Hire for mid-level, requires senior oversight"),
-    "{{AGENT_RECRUITER_CONF}}": (data.agents?.recruiterConf || 88).toString(),
+    "{{QUESTIONS_TOTAL}}": data.interview.totalQuestions.toString(),
+    "{{QUESTIONS_CODING}}": data.interview.codingQuestions.toString(),
+    "{{QUESTIONS_SD}}": data.interview.systemDesignQuestions.toString(),
+    "{{QUESTIONS_BEHAVIORAL}}": data.interview.behavioralQuestions.toString(),
+    "{{QUESTIONS_CORRECT}}": data.interview.correctSolutions.toString(),
+    "{{INTERVIEW_COMPLETION_RATE}}": data.interview.completionRate.toString(),
 
     "{{GENERATED_ON}}": escapeLatex(data.generatedOn),
-    "{{REPORT_ID}}": escapeLatex(data.reportId),
-    "{{VERIFICATION_URL}}": escapeLatex(`https://interviewai.demo/verify/${data.reportId}`),
-
-    "{{ANALYTICS_TIKZ}}": generateAnalyticsTikz(data),
+    "{{VERIFICATION_URL}}": escapeLatex(`https://interviewai.qzz.io/verify/${data.reportId}`),
   };
 
   for (const [key, value] of Object.entries(replacements)) {
