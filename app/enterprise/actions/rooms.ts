@@ -218,3 +218,161 @@ export async function markCandidateInvalidAction(candidateId: string) {
         return { success: false, error: e.message || "Failed to update status" };
     }
 }
+
+export async function updateRoomConfigAction(roomId: string, updates: { name?: string; maxCandidates?: number; status?: string; roomConfig?: any }) {
+    try {
+        const authResult = await verifyUserPermission('create_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        const dbClient = db!;
+        const currentRooms = await dbClient.select().from(interviewRooms).where(eq(interviewRooms.id, roomId));
+        if (currentRooms.length === 0) return { success: false, error: "Room not found" };
+        const room = currentRooms[0];
+
+        const valuesToSet: any = {
+            updatedAt: new Date(),
+        };
+        if (updates.name !== undefined) valuesToSet.name = updates.name;
+        if (updates.maxCandidates !== undefined) valuesToSet.maxCandidates = updates.maxCandidates;
+        if (updates.status !== undefined) valuesToSet.status = updates.status;
+        if (updates.roomConfig !== undefined) {
+            valuesToSet.roomConfig = {
+                ...(room.roomConfig as any || {}),
+                ...updates.roomConfig
+            };
+        }
+
+        const [updatedRoom] = await dbClient.update(interviewRooms)
+            .set(valuesToSet)
+            .where(eq(interviewRooms.id, roomId))
+            .returning();
+
+        await createAuditLog({
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
+            action: "update_room_config",
+            targetType: "room",
+            targetId: roomId,
+            severity: "info",
+            metadata: { updates }
+        });
+
+        return { success: true, room: updatedRoom };
+    } catch (e: any) {
+        console.error("Failed to update room config:", e);
+        return { success: false, error: e.message || "Failed to update room" };
+    }
+}
+
+export async function duplicateRoomAction(roomId: string) {
+    try {
+        const authResult = await verifyUserPermission('create_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        const dbClient = db!;
+        const rooms = await dbClient.select().from(interviewRooms).where(eq(interviewRooms.id, roomId));
+        if (rooms.length === 0) return { success: false, error: "Room not found" };
+        const room = rooms[0];
+
+        const newRoomCode = `ROOM-${crypto.randomBytes(4).toString('hex')}`;
+        const newName = `${room.name} (Copy)`;
+
+        const [duplicated] = await dbClient.insert(interviewRooms).values({
+            organizationId: room.organizationId,
+            createdBy: authResult.user!.id,
+            name: newName,
+            roomCode: newRoomCode,
+            status: 'active',
+            templateId: room.templateId,
+            roomConfig: room.roomConfig,
+            maxCandidates: room.maxCandidates,
+            expiresAt: room.expiresAt
+        }).returning();
+
+        await createAuditLog({
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
+            action: "duplicate_room",
+            targetType: "room",
+            targetId: roomId,
+            severity: "info",
+            metadata: { newRoomId: duplicated.id }
+        });
+
+        return { success: true, room: duplicated };
+    } catch (e: any) {
+        console.error("Failed to duplicate room:", e);
+        return { success: false, error: e.message || "Failed to duplicate room" };
+    }
+}
+
+export async function archiveRoomAction(roomId: string) {
+    try {
+        const authResult = await verifyUserPermission('create_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        const dbClient = db!;
+        const [updatedRoom] = await dbClient.update(interviewRooms)
+            .set({ status: 'archived', updatedAt: new Date() })
+            .where(eq(interviewRooms.id, roomId))
+            .returning();
+
+        await createAuditLog({
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
+            action: "archive_room",
+            targetType: "room",
+            targetId: roomId,
+            severity: "info",
+            metadata: { roomId }
+        });
+
+        return { success: true, room: updatedRoom };
+    } catch (e: any) {
+        console.error("Failed to archive room:", e);
+        return { success: false, error: e.message || "Failed to archive room" };
+    }
+}
+
+export async function deleteRoomAction(roomId: string) {
+    try {
+        const authResult = await verifyUserPermission('delete_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        const dbClient = db!;
+        
+        // Remove room candidate references first or let foreign keys handle if cascading is enabled
+        // To be safe, we delete candidate invitations and room candidates associated with this room.
+        await dbClient.delete(candidateInvitations).where(eq(candidateInvitations.roomId, roomId));
+        await dbClient.delete(roomCandidates).where(eq(roomCandidates.roomId, roomId));
+        await dbClient.delete(interviewRooms).where(eq(interviewRooms.id, roomId));
+
+        await createAuditLog({
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
+            action: "delete_room",
+            targetType: "room",
+            targetId: roomId,
+            severity: "warning",
+            metadata: { roomId }
+        });
+
+        return { success: true };
+    } catch (e: any) {
+        console.error("Failed to delete room:", e);
+        return { success: false, error: e.message || "Failed to delete room" };
+    }
+}
+

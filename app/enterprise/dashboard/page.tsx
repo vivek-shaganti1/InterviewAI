@@ -30,6 +30,39 @@ import {
 } from "lucide-react";
 import { getDashboardDataAction } from "@/app/enterprise/actions/analytics";
 
+const PRESETS = [
+  {
+    id: "FAANG",
+    name: "FAANG Preset",
+    desc: "Extreme technical rigour. Demands perfect algorithmic correctness, optimal time complexity, and flawless system design architecture.",
+    weights: { technical: 40, coding: 30, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
+  },
+  {
+    id: "Startup",
+    name: "Startup Preset",
+    desc: "Pragmatic execution. Values raw feature completion speed, architectural agility, self-reliant coding, and quick MVP iteration.",
+    weights: { technical: 30, coding: 40, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
+  },
+  {
+    id: "Enterprise",
+    name: "Enterprise Preset",
+    desc: "Balanced scale. Prioritizes professional communication, deep technical compliance, compliance-oriented integrity standards, and stability.",
+    weights: { technical: 30, coding: 25, communication: 20, integrity: 15, focus: 5, professionalism: 5 }
+  },
+  {
+    id: "AI_Company",
+    name: "AI Company Preset",
+    desc: "Deep analytical logic. Focuses heavily on code accuracy, robust reasoning, edge-case mitigation, and high cognitive attention.",
+    weights: { technical: 35, coding: 35, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
+  },
+  {
+    id: "Consulting",
+    name: "Consulting Preset",
+    desc: "Structured clarity. Places high emphasis on technical communication, explanation depth, professionalism, and neat code formatting.",
+    weights: { technical: 25, coding: 25, communication: 25, integrity: 15, focus: 5, professionalism: 5 }
+  }
+];
+
 export default function EnterpriseDashboard() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +83,25 @@ export default function EnterpriseDashboard() {
     };
     fetchData();
   }, []);
+
+  const [weights, setWeights] = useState<any>({
+    technical: 40,
+    coding: 30,
+    communication: 10,
+    integrity: 10,
+    focus: 5,
+    professionalism: 5
+  });
+
+  useEffect(() => {
+    if (data?.org) {
+      const active = calibProfile;
+      const custom = (data.org.aiConfiguration as any)?.customWeights?.[active];
+      const defaultWeights = PRESETS.find(p => p.id === active)?.weights || PRESETS[0].weights;
+      setWeights(custom || defaultWeights);
+    }
+  }, [calibProfile, data]);
+
 
   const handleCalibrationChange = async (profile: string) => {
     setCalibSaving(true);
@@ -119,56 +171,7 @@ export default function EnterpriseDashboard() {
     { name: "TruthEngine", role: "Factual Accuracy & Logical Audit", version: "v1.0", status: "healthy", sla: 200, current: 105 }
   ];
 
-  const PRESETS = [
-    {
-      id: "FAANG",
-      name: "FAANG Preset",
-      desc: "Extreme technical rigour. Demands perfect algorithmic correctness, optimal time complexity, and flawless system design architecture.",
-      weights: { technical: 40, coding: 30, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
-    },
-    {
-      id: "Startup",
-      name: "Startup Preset",
-      desc: "Pragmatic execution. Values raw feature completion speed, architectural agility, self-reliant coding, and quick MVP iteration.",
-      weights: { technical: 30, coding: 40, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
-    },
-    {
-      id: "Enterprise",
-      name: "Enterprise Preset",
-      desc: "Balanced scale. Prioritizes professional communication, deep technical compliance, compliance-oriented integrity standards, and stability.",
-      weights: { technical: 30, coding: 25, communication: 20, integrity: 15, focus: 5, professionalism: 5 }
-    },
-    {
-      id: "AI_Company",
-      name: "AI Company Preset",
-      desc: "Deep analytical logic. Focuses heavily on code accuracy, robust reasoning, edge-case mitigation, and high cognitive attention.",
-      weights: { technical: 35, coding: 35, communication: 10, integrity: 10, focus: 5, professionalism: 5 }
-    },
-    {
-      id: "Consulting",
-      name: "Consulting Preset",
-      desc: "Structured clarity. Places high emphasis on technical communication, explanation depth, professionalism, and neat code formatting.",
-      weights: { technical: 25, coding: 25, communication: 25, integrity: 15, focus: 5, professionalism: 5 }
-    }
-  ];
 
-  const [weights, setWeights] = useState<any>({
-    technical: 40,
-    coding: 30,
-    communication: 10,
-    integrity: 10,
-    focus: 5,
-    professionalism: 5
-  });
-
-  useEffect(() => {
-    if (data?.org) {
-      const active = calibProfile;
-      const custom = (data.org.aiConfiguration as any)?.customWeights?.[active];
-      const defaultWeights = PRESETS.find(p => p.id === active)?.weights || PRESETS[0].weights;
-      setWeights(custom || defaultWeights);
-    }
-  }, [calibProfile, data]);
 
   const weightsSum = Object.values(weights).reduce((a: any, b: any) => (a as number) + (b as number), 0) as number;
 

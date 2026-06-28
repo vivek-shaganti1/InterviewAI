@@ -27,8 +27,10 @@ import {
   ArrowUpRight
 } from "lucide-react";
 import { STRICTNESS_LABELS } from "@/lib/enterprise/room-config";
-import { inviteCandidateAction, retryInviteAction, getInviteLinkAction, markCandidateInvalidAction } from "../../actions/rooms";
+import { inviteCandidateAction, retryInviteAction, getInviteLinkAction, markCandidateInvalidAction, updateRoomConfigAction, duplicateRoomAction, archiveRoomAction, deleteRoomAction } from "../../actions/rooms";
 import { RoomSettingsModal } from "./RoomSettingsModal";
+import toast from "react-hot-toast";
+
 
 const STATUS_COLORS: Record<string, { label: string; color: string; bg: string; border: string }> = {
   invited: { label: "INVITED", color: "text-zinc-400", bg: "bg-zinc-500/10", border: "border-zinc-500/20" },
@@ -69,11 +71,10 @@ function getCandidateLifecycle(c: any): string {
   return c.status || 'invited';
 }
 
-export function RoomDetailClient({ room, candidates }: { room: any; candidates: any[] }) {
-  const [candsList, setCandsList] = useState<any[]>(candidates);
-  const [roomData, setRoomData] = useState<any>(room);
+export function RoomDetailClient({ room: initialRoom, candidates }: { room: any; candidates: any[] }) {
+  const [room, setRoom] = useState(initialRoom);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  console.log("[RoomDetailClient] Rendered. isSettingsOpen =", isSettingsOpen);
+  const [candsList, setCandsList] = useState<any[]>(candidates);
   const [copied, setCopied] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isInviting, setIsInviting] = useState(false);
@@ -84,17 +85,19 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
 
   // Sync state with props
   React.useEffect(() => {
+    setRoom(initialRoom);
+  }, [initialRoom]);
+
+
+  // Sync state with props
+  React.useEffect(() => {
     setCandsList(candidates);
   }, [candidates]);
 
-  React.useEffect(() => {
-    setRoomData(room);
-  }, [room]);
-
   // Real-Time SSE Status Engine
   React.useEffect(() => {
-    if (!roomData?.id) return;
-    const eventSource = new EventSource(`/api/realtime?roomId=${roomData.id}`);
+    if (!room?.id) return;
+    const eventSource = new EventSource(`/api/realtime?roomId=${room.id}`);
     
     eventSource.onmessage = (event) => {
       try {
@@ -110,19 +113,19 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
     return () => {
       eventSource.close();
     };
-  }, [roomData?.id]);
+  }, [room?.id]);
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteLoading(true);
     setInviteMessage(null);
-    const res = await inviteCandidateAction(roomData.id, inviteEmail, inviteName);
+    const res = await inviteCandidateAction(room.id, inviteEmail, inviteName);
     if (res.success) {
       setInviteMessage({ type: 'success', text: `Invitation sent to ${inviteEmail}!` });
       setInviteEmail("");
       setInviteName("");
       // Immediately pull fresh candidates locally
-      const s = await fetch(`/api/realtime?roomId=${roomData.id}`).then(r => r.json()).catch(() => null);
+      const s = await fetch(`/api/realtime?roomId=${room.id}`).then(r => r.json()).catch(() => null);
       if (s && Array.isArray(s)) setCandsList(s);
     } else {
       setInviteMessage({ type: 'error', text: res.error || "Failed to send invitation." });
@@ -131,7 +134,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
   };
 
   const handleRetryInvite = async (c: any) => {
-    const res = await retryInviteAction(roomData.id, c.candidateEmail, c.candidateName || "");
+    const res = await retryInviteAction(room.id, c.candidateEmail, c.candidateName || "");
     if (res.success) {
       alert(`Retry email dispatched successfully to ${c.candidateEmail}`);
     } else {
@@ -140,7 +143,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
   };
 
   const handleCopyInviteLink = async (c: any) => {
-    const res = await getInviteLinkAction(roomData.id, c.candidateEmail);
+    const res = await getInviteLinkAction(room.id, c.candidateEmail);
     if (res.success && res.inviteUrl) {
       navigator.clipboard.writeText(res.inviteUrl);
       alert(`Invitation link copied to clipboard:\n${res.inviteUrl}`);
@@ -159,7 +162,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
     }
   };
 
-  if (!roomData) {
+  if (!room) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
         <div className="text-center">
@@ -173,7 +176,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
     );
   }
 
-  const config = roomData.roomConfig;
+  const config = room.roomConfig;
   const completed = candsList.filter(c => c.status === 'completed');
   const inProgress = candsList.filter(c => c.status === 'in_progress');
   
@@ -186,7 +189,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
     c.pipelineStatus !== 'archived'
   );
   const activeCount = activeCandidates.length;
-  const isRoomFull = activeCount >= roomData.maxCandidates;
+  const isRoomFull = activeCount >= room.maxCandidates;
   const liveCompletionRate = candsList.length > 0 ? Math.round((completed.length / candsList.length) * 100) : 0;
 
   const avgScore = completed.length > 0
@@ -195,7 +198,7 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
   const topScore = completed.length > 0 ? Math.max(...completed.map(c => c.overallScore || 0)) : 0;
 
   const copyCode = () => {
-    navigator.clipboard.writeText(roomData.roomCode);
+    navigator.clipboard.writeText(room.roomCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -217,24 +220,28 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-black tracking-tight">{roomData.name}</h1>
+            <h1 className="text-2xl font-black tracking-tight">{room.name}</h1>
             <p className="text-sm text-brand-fg/35 mt-0.5">{config?.roleTitle || 'General Role'}</p>
           </div>
 
           <div className="flex items-center gap-2">
             <button onClick={copyCode} className="flex items-center gap-1.5 font-mono text-sm font-bold text-accent-green bg-accent-green/10 border border-accent-green/20 px-4 py-2 rounded-xl hover:bg-accent-green/15 transition">
-              {copied ? <><CheckCircle2 size={14} /> Copied!</> : <><Copy size={14} /> {roomData.roomCode}</>}
+              {copied ? <><CheckCircle2 size={14} /> Copied!</> : <><Copy size={14} /> {room.roomCode}</>}
             </button>
-            <button onClick={() => { console.log("[RoomDetailClient] Clicked settings gear icon!"); setIsSettingsOpen(true); }} className="p-2 rounded-xl border border-brand-fg/5 dark:border-white/5 text-brand-fg/30 hover:text-brand-fg transition">
+            <button 
+              onClick={() => setIsSettingsOpen(true)}
+              className="p-2 rounded-xl border border-brand-fg/5 dark:border-white/5 text-brand-fg/30 hover:text-brand-fg transition"
+            >
               <Settings size={16} />
             </button>
           </div>
         </div>
       </motion.div>
 
+
       {/* Stats Row */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="grid gap-3 grid-cols-2 sm:grid-cols-5">
-        <MiniStat label="Capacity" value={`${activeCount}/${roomData.maxCandidates}`} icon={<Users size={12} />} />
+        <MiniStat label="Capacity" value={`${activeCount}/${room.maxCandidates}`} icon={<Users size={12} />} />
         <MiniStat label="Completion %" value={`${liveCompletionRate}%`} icon={<CheckCircle2 size={12} />} />
         <MiniStat label="Live Now" value={String(inProgress.length)} icon={<Zap size={12} className="text-green-500" />} live />
         <MiniStat label="Avg Score" value={avgScore > 0 ? String(avgScore) : "—"} icon={<TrendingUp size={12} />} />
@@ -567,18 +574,18 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
           {/* Room Actions */}
           <div className="glass-panel rounded-2xl border border-brand-fg/5 dark:border-white/5 p-4 space-y-2">
             <h3 className="text-[10px] font-black uppercase tracking-widest text-brand-fg/25 mb-2">Room Actions</h3>
-            {roomData.status === 'active' && (
+            {room.status === 'active' && (
               <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-yellow-500 hover:bg-yellow-500/5 transition">
                 <Pause size={12} /> Pause Room
               </button>
             )}
-            {roomData.status === 'paused' && (
+            {room.status === 'paused' && (
               <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-green-500 hover:bg-green-500/5 transition">
                 <Play size={12} /> Resume Room
               </button>
             )}
-            <button onClick={() => setIsSettingsOpen(true)} className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-brand-fg/30 hover:bg-brand-fg/5 transition">
-              <Archive size={12} /> Configure Room
+            <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-brand-fg/30 hover:bg-brand-fg/5 transition">
+              <Archive size={12} /> Archive Room
             </button>
           </div>
         </motion.div>
@@ -587,12 +594,46 @@ export function RoomDetailClient({ room, candidates }: { room: any; candidates: 
       <RoomSettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        room={roomData}
-        onRoomUpdate={(updatedRoom) => setRoomData(updatedRoom)}
+        room={room}
+        onUpdate={(updatedRoom) => setRoom(updatedRoom)}
+        onDuplicate={async () => {
+          if (confirm("Are you sure you want to duplicate this room?")) {
+            const res = await duplicateRoomAction(room.id);
+            if (res.success && res.room) {
+              toast.success("Room duplicated successfully! Redirecting...");
+              window.location.href = `/enterprise/rooms/${res.room.id}`;
+            } else {
+              toast.error(res.error || "Failed to duplicate room");
+            }
+          }
+        }}
+        onArchive={async () => {
+          if (confirm("Are you sure you want to archive this room?")) {
+            const res = await archiveRoomAction(room.id);
+            if (res.success && res.room) {
+              toast.success("Room archived successfully!");
+              setRoom(res.room);
+            } else {
+              toast.error(res.error || "Failed to archive room");
+            }
+          }
+        }}
+        onDelete={async () => {
+          if (confirm("WARNING: Are you sure you want to delete this room? This action is permanent and cannot be undone.")) {
+            const res = await deleteRoomAction(room.id);
+            if (res.success) {
+              toast.success("Room deleted successfully!");
+              window.location.href = "/enterprise/rooms";
+            } else {
+              toast.error(res.error || "Failed to delete room");
+            }
+          }
+        }}
       />
     </div>
   );
 }
+
 
 // ─── Sub-Components ─────────────────────────────────────────────
 
