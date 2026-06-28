@@ -29,6 +29,7 @@ const NAV_ITEMS = [
   { label: "Candidates", href: "/enterprise/candidates", icon: Users },
   { label: "Analytics", href: "/enterprise/analytics", icon: BarChart3 },
   { label: "Reports", href: "/enterprise/reports", icon: FileText },
+  { label: "Team Management", href: "/enterprise/team", icon: Shield },
 ];
 
 // Web Audio API Synthesizer for high-tech UI feedback
@@ -124,6 +125,28 @@ export default function EnterpriseLayout({
 
   const displayOrg = org || { name: "", plan: "" };
   const displayUser = user || { name: "", role: "" };
+  
+  const rolePermissions: Record<string, string[]> = {
+    "Admin": ["view_dashboard", "view_rooms", "view_candidates", "view_analytics", "view_reports", "manage_team", "manage_settings"],
+    "Manager": ["view_dashboard", "view_rooms", "view_candidates", "view_analytics", "view_reports", "manage_team", "manage_settings"],
+    "Recruiter": ["view_dashboard", "view_rooms", "view_candidates", "view_analytics", "view_reports", "manage_settings"],
+    "Hiring Manager": ["view_dashboard", "view_rooms", "view_candidates", "view_reports"],
+    "Observer": ["view_dashboard", "view_rooms", "view_candidates", "view_reports"]
+  };
+
+  const userRole = displayUser.role || "Observer";
+  const permissions = rolePermissions[userRole] || rolePermissions["Observer"];
+  
+  const filteredNavItems = NAV_ITEMS.filter(item => {
+    if (item.label === "Dashboard" && !permissions.includes("view_dashboard")) return false;
+    if (item.label === "Interview Rooms" && !permissions.includes("view_rooms")) return false;
+    if (item.label === "Candidates" && !permissions.includes("view_candidates")) return false;
+    if (item.label === "Analytics" && !permissions.includes("view_analytics")) return false;
+    if (item.label === "Reports" && !permissions.includes("view_reports")) return false;
+    if (item.label === "Team Management" && !permissions.includes("manage_team")) return false;
+    return true;
+  });
+
   const userInitials = displayUser.name
     ? displayUser.name
         .split(" ")
@@ -256,7 +279,7 @@ export default function EnterpriseLayout({
 
         {/* MIDDLE: Futuristic Navigation List */}
         <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto custom-scrollbar">
-          {NAV_ITEMS.map((item) => {
+          {filteredNavItems.map((item) => {
             const isActive = pathname === item.href || pathname?.startsWith(item.href + "/");
             return (
               <Link

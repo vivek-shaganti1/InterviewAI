@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Activity, Code, MessageSquare, AlertTriangle } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
+import { BackButton } from "@/components/ui/BackButton";
 
 export default function LiveMonitoringPage({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = React.use(params);
@@ -39,6 +40,7 @@ export default function LiveMonitoringPage({ params }: { params: Promise<{ roomI
       <Navbar />
 
       <div className="flex-1 p-6 z-10 relative mt-20 max-w-7xl mx-auto w-full">
+        <BackButton fallbackRoute={`/enterprise/rooms/${roomId}`} className="mb-4" />
         <div className="flex justify-between items-center mb-8">
           <div>
             <h1 className="text-3xl font-black">Live Operations</h1>

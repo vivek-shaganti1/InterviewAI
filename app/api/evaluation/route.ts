@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { runTechnicalAgent, runBehavioralAgent, runAuthenticityAgent, runRecruiterAgent, runTelemetryAgent } from "@/lib/agents/evaluators";
+import { runTechnicalAgent, runBehavioralAgent, runAuthenticityAgent, runRecruiterAgent, runTelemetryAgent, runGroundingEvaluator } from "@/lib/agents/evaluators";
 import { resolveAgentConsensus } from "@/lib/agents/consensus";
 import { interviewRepository } from "@/lib/db/repositories";
 import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
+import { db } from "@/lib/db/adapters/postgres";
+import { evaluationReports } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 
 export async function POST(req: Request) {
     try {
@@ -33,17 +36,21 @@ export async function POST(req: Request) {
         // AI Cost Optimization: Token Summarization / Truncation
         let optimizedHistory = history;
         if (history.length > 50) {
-            // Keep the first 5 (context) and the last 45 (recent) to save context window tokens
             optimizedHistory = [...history.slice(0, 5), { question: "...", answer: "[History Summarized for Token Optimization]" }, ...history.slice(-45)];
         }
 
         // Parallel Agent Execution Phase 1
-        const [techResult, behavResult, authResult, telemetryResult] = await Promise.all([
+        const [techResult, behavResult, authResult, telemetryResult, groundingResult] = await Promise.all([
             runTechnicalAgent(question, answer, blueprint, gradingStrictness),
             runBehavioralAgent(question, answer, blueprint, gradingStrictness),
             runAuthenticityAgent(question, answer, optimizedHistory, gradingStrictness),
-            runTelemetryAgent(telemetry, cheatingSensitivity)
+            runTelemetryAgent(telemetry, cheatingSensitivity),
+            runGroundingEvaluator(question, answer, blueprint)
         ]);
+
+        // Enforce grounding on the raw technical score
+        const groundedTechnicalScore = Math.round(groundingResult.score / 10);
+        techResult.technical_score = groundedTechnicalScore;
 
         // Sequential Agent Execution Phase 2 (Recruiter needs previous scores)
         const recruiterResult = await runRecruiterAgent(
@@ -71,7 +78,12 @@ export async function POST(req: Request) {
                     authenticityScore: finalEvaluation.authenticity_score ?? 100,
                     suspiciousClaims: finalEvaluation.suspicious_claims ?? [],
                     strengths: finalEvaluation.strengths ?? [],
-                    weaknesses: finalEvaluation.weaknesses ?? []
+                    weaknesses: finalEvaluation.weaknesses ?? [],
+                    expectedRubric: groundingResult.rubric,
+                    evidence: {
+                        reasoning: groundingResult.reasoning,
+                        rawScore: groundingResult.score
+                    }
                 });
 
                 // 2. Insert Telemetry if provided
@@ -118,5 +130,19 @@ export async function POST(req: Request) {
             { success: false, error: errorMsg || "Failed to evaluate answer" },
             { status: 500 }
         );
+    }
+}
+
+export async function GET(req: Request) {
+    try {
+        const { searchParams } = new URL(req.url);
+        const sessionId = searchParams.get("sessionId");
+        if (!sessionId) {
+            return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
+        }
+        const records = await db.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
+        return NextResponse.json({ success: true, evaluations: records });
+    } catch (err: any) {
+        return NextResponse.json({ success: false, error: err.message }, { status: 500 });
     }
 }

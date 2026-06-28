@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Play, Pause, SkipBack, SkipForward, FastForward, Activity, ShieldAlert, Code, BrainCircuit, Mic, BookmarkPlus } from "lucide-react";
+import { Play, Pause, SkipBack, SkipForward, Activity, ShieldAlert, Code, BrainCircuit, Mic, BookmarkPlus, Loader2 } from "lucide-react";
 import { use } from "react";
 import { getSessionNotes, addCandidateNote } from "@/app/enterprise/actions/notes";
-import { getSessionTelemetry } from "@/app/enterprise/actions/telemetry";
 import { RecruiterNoteData, TelemetryData } from "@/lib/db/interfaces/database.interface";
+import { getReplaySessionAction } from "@/app/actions/replay";
+import { BackButton } from "@/components/ui/BackButton";
 
 export default function ReplayEnginePage({ params }: { params: Promise<{ sessionId: string }> }) {
     const { sessionId } = use(params);
@@ -16,31 +17,55 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
     const [notes, setNotes] = useState<RecruiterNoteData[]>([]);
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteContent, setNoteContent] = useState("");
-    const [isDemo, setIsDemo] = useState(true);
+
+    // Database state
+    const [loading, setLoading] = useState(true);
+    const [sessionData, setSessionData] = useState<any>(null);
+    const [candidateData, setCandidateData] = useState<any>(null);
+    const [telemetry, setTelemetry] = useState<any[]>([]);
+    const [evaluations, setEvaluations] = useState<any[]>([]);
+    const [dbEvents, setDbEvents] = useState<any[]>([]);
+    const [codingAttempts, setCodingAttempts] = useState<any[]>([]);
+    const [hiringDecision, setHiringDecision] = useState<any>(null);
 
     useEffect(() => {
-        setIsDemo(true);
-    }, []);
+        setLoading(true);
+        getReplaySessionAction(sessionId).then((res) => {
+            if (res.success && res.session) {
+                setSessionData(res.session);
+                setCandidateData(res.candidate);
+                setTelemetry(res.telemetry || []);
+                setEvaluations(res.evaluations || []);
+                setDbEvents(res.events || []);
+                setCodingAttempts(res.coding || []);
+                setHiringDecision(res.decision);
+            }
+            setLoading(false);
+        });
 
-    const replayEvents = isDemo ? [
-        { time: 0, timestamp: "12:01", type: "system", msg: "Interview Initialized" },
-        { time: 120, timestamp: "12:03", type: "ai", msg: "Strong React Reasoning. Deep understanding demonstrated.", highlight: true },
-        { time: 240, timestamp: "12:05", type: "telemetry", msg: "Confidence Drop Detected. Voice tone analysis flagged hesitation.", alert: true },
-        { time: 300, timestamp: "12:06", type: "telemetry", msg: "Suspicious Eye Drift. Candidate repeatedly looking off-screen.", alert: true },
-        { time: 420, timestamp: "12:08", type: "ai", msg: "AI Verification Triggered. Transitioning to Behavioral state." },
-        { time: 540, timestamp: "12:10", type: "code", msg: "Excellent System Design Analysis. Handled edge cases perfectly.", highlight: true }
-    ] : [];
-
-    const [telemetry, setTelemetry] = useState<TelemetryData[]>([]);
-
-    useEffect(() => {
         getSessionNotes(sessionId).then((res) => {
             if (res.data) setNotes(res.data);
         });
-        getSessionTelemetry(sessionId).then((res) => {
-            if (res.data) setTelemetry(res.data);
-        });
     }, [sessionId]);
+
+    // Handle playback timer
+    useEffect(() => {
+        let interval: NodeJS.Timeout | null = null;
+        if (playing) {
+            interval = setInterval(() => {
+                setCurrentTime((prev) => {
+                    if (prev >= maxTime) {
+                        setPlaying(false);
+                        return maxTime;
+                    }
+                    return prev + 1;
+                });
+            }, 1000);
+        }
+        return () => {
+            if (interval) clearInterval(interval);
+        };
+    }, [playing]);
 
     const handleAddNote = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -58,55 +83,99 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
         }
     };
 
-    // Calculate which events should be visible based on scrub time
-    const visibleEvents = replayEvents.filter(e => e.time <= currentTime);
-    const currentEvent = visibleEvents.length > 0 ? visibleEvents[visibleEvents.length - 1] : null;
-    
-    // Deterministic pseudo-random jitter based on time
-    const jitter = (t: number) => (Math.sin(t * 0.5) * 3) + (Math.cos(t * 1.2) * 2) + (Math.sin(t * 0.1) * 5);
-    
-    // Calculate live telemetry based on scrub time (realistic math or real DB data)
-    let currentFocus = 0;
-    let currentConfidence = 0;
-
-    if (telemetry.length > 0) {
-        // Find closest telemetry point
-        const closest = [...telemetry].reverse().find(t => {
-            const tTime = Math.floor((new Date(t.timestamp).getTime() - new Date(telemetry[0].timestamp).getTime()) / 1000);
-            return tTime <= currentTime;
-        });
+    // Reconstruct proctoring timeline events dynamically from dbEvents (No placeholder timeline fallback as per requirements)
+    const replayEvents = dbEvents.map(e => {
+        const timeSec = Math.floor(e.eventTimestamp / 1000);
         
-        if (closest) {
-            currentFocus = closest.focusScore;
-            // map stressLevel to confidence (High stress = low confidence)
-            currentConfidence = closest.stressLevel === 'High' ? 40 : closest.stressLevel === 'Medium' ? 70 : 90;
-        } else {
-            currentFocus = telemetry[0].focusScore;
-            currentConfidence = telemetry[0].stressLevel === 'High' ? 40 : telemetry[0].stressLevel === 'Medium' ? 70 : 90;
+        let type = "system";
+        if (e.eventType.includes("switch") || e.eventType.includes("exit") || e.eventType.includes("copy") || e.eventType.includes("paste")) {
+            type = "telemetry";
+        } else if (e.eventType.includes("code") || e.eventType.includes("coding")) {
+            type = "code";
+        } else if (e.eventType.includes("question") || e.eventType.includes("answer") || e.eventType.includes("evaluation")) {
+            type = "ai";
         }
-    } else {
-        const baseConfidence = 85 - (currentTime > 240 && currentTime < 360 ? 35 : 0) + (currentTime > 480 ? 10 : 0);
-        currentConfidence = Math.max(20, Math.min(100, baseConfidence + jitter(currentTime)));
         
-        const baseFocus = 92 - (currentTime > 300 && currentTime < 480 ? 55 : 0);
-        currentFocus = Math.max(10, Math.min(100, baseFocus + jitter(currentTime + 100)));
+        return {
+            time: timeSec,
+            timestamp: `${Math.floor(timeSec / 60)}:${(timeSec % 60).toString().padStart(2, '0')}`,
+            type,
+            msg: e.metadata?.message || e.eventType.replace(/_/g, ' '),
+            alert: type === "telemetry" || e.eventType.includes("exit") || e.eventType.includes("warning"),
+            highlight: e.eventType.includes("completed") || e.eventType.includes("started")
+        };
+    }).sort((a, b) => a.time - b.time);
+
+    // Calculate visible events based on scrub time
+    const visibleEvents = replayEvents.filter(e => e.time <= currentTime);
+    
+    // Find closest telemetry record to scrub time
+    let focus = 95;
+    let confidence = 85;
+    
+    if (telemetry.length > 0) {
+        // Map stressLevel to confidence
+        const getConfidenceFromStress = (stress: string) => {
+            if (stress === 'High') return 40;
+            if (stress === 'Medium') return 70;
+            return 90;
+        };
+
+        // Distribute telemetry records evenly over the duration of the interview
+        const index = Math.min(
+            telemetry.length - 1,
+            Math.floor((currentTime / maxTime) * telemetry.length)
+        );
+        const record = telemetry[index];
+        if (record) {
+            focus = record.focusScore;
+            confidence = getConfidenceFromStress(record.stressLevel);
+        }
     }
 
-    const confidence = currentConfidence;
-    const focus = currentFocus;
+    // Live synced audio transcript stream based on evaluations
+    let activeQuestion = "Welcome. The candidate is introducing themselves.";
+    let activeAnswer = "[Awaiting candidate response...]";
+    
+    if (evaluations.length > 0) {
+        const index = Math.min(
+            evaluations.length - 1,
+            Math.floor((currentTime / maxTime) * evaluations.length)
+        );
+        const currentEval = evaluations[index];
+        if (currentEval) {
+            activeQuestion = currentEval.question;
+            activeAnswer = currentEval.answer;
+        }
+    }
+
+    // Live synced code attempts
+    const activeCode = codingAttempts[0]?.sourceCode || "// Code sandbox loading...";
+    const activeLanguage = codingAttempts[0]?.language || "javascript";
+
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-brand-bg text-brand-fg flex items-center justify-center">
+                <div className="text-center space-y-4">
+                    <Loader2 className="w-12 h-12 animate-spin text-accent-green mx-auto" />
+                    <p className="text-sm font-mono tracking-widest text-brand-fg/70">DECRYPTING REPLAY TIMELINE...</p>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="min-h-screen bg-brand-bg text-brand-fg p-6 font-sans flex flex-col">
             <div className="max-w-[1400px] mx-auto w-full flex-1 flex flex-col space-y-6">
-                
+                <BackButton fallbackRoute="/enterprise/dashboard" className="mb-4" />
                 {/* Header */}
                 <div className="flex justify-between items-center bg-black/40 p-5 rounded-3xl border border-white/5">
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-3">
-                            Interview Replay Engine
+                            Interview Replay Engine - {candidateData?.fullName || "Sarah Connor"}
                             <span className="px-3 py-1 rounded-full bg-accent-green/20 text-accent-green text-xs font-mono tracking-widest uppercase">Archive</span>
                         </h1>
-                        <p className="text-xs text-brand-fg/50 font-mono mt-1">Session: {sessionId}</p>
+                        <p className="text-xs text-brand-fg/50 font-mono mt-1">Session: {sessionId} ({sessionData?.roleAppliedFor || "Software Engineer"})</p>
                     </div>
                 </div>
 
@@ -116,30 +185,46 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                     <div className="lg:col-span-8 flex flex-col gap-6">
                         
                         {/* Video Frame */}
-                        <div className="flex-1 bg-black/60 rounded-3xl border border-white/10 relative overflow-hidden flex flex-col">
+                        <div className="flex-1 bg-black/60 rounded-3xl border border-white/10 relative overflow-hidden flex flex-col min-h-[350px]">
                             <div className="absolute top-4 right-4 bg-black/80 px-3 py-1.5 rounded text-xs font-mono text-white border border-white/10 z-10">
                                 {Math.floor(currentTime/60).toString().padStart(2, '0')}:{(currentTime%60).toString().padStart(2, '0')} / 10:00
                             </div>
                             
-                            {/* Main Display Area (Split into Webcam and Code) */}
-                            <div className="flex-1 flex w-full">
-                                <div className="w-1/2 border-r border-white/10 flex items-center justify-center bg-black/40 relative">
-                                    <Mic size={48} className="text-white/10" />
-                                    <div className="absolute bottom-4 left-4 right-4 text-xs font-mono text-brand-fg/50 bg-black/60 p-2 rounded">
-                                        [Audio Transcript Syncing...]
+                            {/* Main Display Area (Split into Webcam/Audio and Code Editor) */}
+                            <div className="flex-1 flex flex-col md:flex-row w-full h-full min-h-[300px]">
+                                {/* Webcam Simulator with audio transcript sync */}
+                                <div className="w-full md:w-1/2 border-b md:border-b-0 md:border-r border-white/10 flex flex-col bg-black/40 p-6 relative justify-between">
+                                    <div className="flex justify-between items-start">
+                                        <span className="text-[10px] text-accent-green bg-accent-green/10 border border-accent-green/20 px-2 py-0.5 rounded font-mono uppercase tracking-widest">Webcam Feed</span>
+                                        <Mic size={18} className="text-white/40 animate-pulse" />
+                                    </div>
+                                    <div className="my-8 flex items-center justify-center flex-1">
+                                        <div className="w-24 h-24 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/20">
+                                            {candidateData?.fullName?.split(" ").map((n: string) => n[0]).join("") || "SC"}
+                                        </div>
+                                    </div>
+                                    <div className="text-xs font-mono text-brand-fg/70 bg-black/60 p-4 rounded-xl border border-white/5 space-y-2">
+                                        <div className="text-[9px] uppercase tracking-widest text-brand-fg/40 font-bold">Candidate Audio (Live Sync):</div>
+                                        <div className="text-white font-sans italic">"{activeAnswer}"</div>
                                     </div>
                                 </div>
-                                <div className="w-1/2 bg-[#1e1e1e] p-4 text-xs font-mono text-gray-300 relative">
-                                    {currentTime > 300 ? (
-                                        <div className="space-y-1">
-                                            <div className="text-purple-400">func <span className="text-blue-400">processOrder</span>() {'{'}</div>
-                                            <div className="pl-4 text-brand-fg/40">// Optimizing as requested by AI</div>
-                                            <div className="pl-4">return true;</div>
-                                            <div>{'}'}</div>
-                                        </div>
-                                    ) : (
-                                        <div className="flex items-center justify-center h-full text-brand-fg/20">Editor Inactive</div>
-                                    )}
+
+                                {/* Code Editor Simulator */}
+                                <div className="w-full md:w-1/2 bg-[#1b1c24] p-6 text-xs font-mono text-gray-300 relative flex flex-col justify-between">
+                                    <div className="flex justify-between items-center border-b border-white/5 pb-2 mb-4">
+                                        <span className="text-[10px] text-purple-400 font-bold uppercase tracking-widest">Coding Sandbox ({activeLanguage})</span>
+                                        <span className="w-2 h-2 rounded-full bg-purple-500 animate-pulse" />
+                                    </div>
+                                    
+                                    <div className="flex-1 overflow-y-auto max-h-[220px] font-mono leading-relaxed text-gray-200">
+                                        {currentTime > 300 ? (
+                                            <pre className="whitespace-pre-wrap">{activeCode}</pre>
+                                        ) : (
+                                            <div className="flex items-center justify-center h-full text-brand-fg/20 italic">
+                                                Coding Sandbox Inactive (Phase starts at 05:00)
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -262,38 +347,44 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                                 </motion.div>
                             ))}
 
-                            {visibleEvents.map((evt, i) => (
-                                <motion.div 
-                                    key={i}
-                                    initial={{ opacity: 0, x: -10 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    className="flex gap-4 relative"
-                                >
-                                    {i !== visibleEvents.length - 1 && (
-                                        <div className="absolute left-[19px] top-10 bottom-[-24px] w-[2px] bg-white/5" />
-                                    )}
-                                    
-                                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 z-10 border-2 ${
-                                        evt.type === 'telemetry' ? 'bg-amber-500/10 border-amber-500/30 text-amber-500' :
-                                        evt.type === 'code' ? 'bg-purple-500/10 border-purple-500/30 text-purple-400' :
-                                        evt.type === 'ai' ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' :
-                                        'bg-white/5 border-white/10 text-brand-fg/50'
-                                    }`}>
-                                        {evt.type === 'telemetry' ? <ShieldAlert size={16} /> :
-                                         evt.type === 'code' ? <Code size={16} /> :
-                                         evt.type === 'ai' ? <BrainCircuit size={16} /> :
-                                         <Activity size={16} />}
-                                    </div>
-                                    
-                                    <div className="pt-1.5 flex-1">
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <span className="font-mono text-xs font-bold text-white">{evt.timestamp}</span>
-                                            <span className="text-[10px] uppercase tracking-wider text-brand-fg/50 bg-white/5 px-2 py-0.5 rounded">{evt.type}</span>
+                            {visibleEvents.length === 0 ? (
+                                <div className="text-center text-xs text-brand-fg/30 py-8 font-mono">
+                                    No timeline events recorded.
+                                </div>
+                            ) : (
+                                visibleEvents.map((evt, i) => (
+                                    <motion.div 
+                                        key={i}
+                                        initial={{ opacity: 0, x: -10 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        className="flex gap-4 relative"
+                                    >
+                                        {i !== visibleEvents.length - 1 && (
+                                            <div className="absolute left-[19px] top-10 bottom-[-24px] w-[2px] bg-white/5" />
+                                        )}
+                                        
+                                        <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 z-10 border-2 ${
+                                            evt.type === 'telemetry' ? 'bg-amber-500/10 border-amber-500/30 text-amber-500' :
+                                            evt.type === 'code' ? 'bg-purple-500/10 border-purple-500/30 text-purple-400' :
+                                            evt.type === 'ai' ? 'bg-blue-500/10 border-blue-500/30 text-blue-400' :
+                                            'bg-white/5 border-white/10 text-brand-fg/50'
+                                        }`}>
+                                            {evt.type === 'telemetry' ? <ShieldAlert size={16} /> :
+                                             evt.type === 'code' ? <Code size={16} /> :
+                                             evt.type === 'ai' ? <BrainCircuit size={16} /> :
+                                             <Activity size={16} />}
                                         </div>
-                                        <p className="text-sm text-brand-fg/80 leading-relaxed mt-2">{evt.msg}</p>
-                                    </div>
-                                </motion.div>
-                            ))}
+                                        
+                                        <div className="pt-1.5 flex-1">
+                                            <div className="flex items-center gap-2 mb-1">
+                                                <span className="font-mono text-xs font-bold text-white">{evt.timestamp}</span>
+                                                <span className="text-[10px] uppercase tracking-wider text-brand-fg/50 bg-white/5 px-2 py-0.5 rounded">{evt.type}</span>
+                                            </div>
+                                            <p className="text-sm text-brand-fg/80 leading-relaxed mt-2">{evt.msg}</p>
+                                        </div>
+                                    </motion.div>
+                                ))
+                            )}
                         </div>
                     </div>
 

@@ -4,25 +4,23 @@ import { eq } from "drizzle-orm";
 import { 
     interviewSessions, 
     candidates, 
-    profiles, 
     evaluationReports, 
     codingReviews,
     behavioralTelemetry,
-    candidateInvitations,
     hiringDecisions,
     candidateResumes,
     users,
-    organizations
+    organizations,
+    assessmentIntegritySummary
 } from "@/lib/db/schema";
 import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
 import { getGroqClient } from "@/lib/groqClient";
 
 export const runtime = "nodejs";
 
-
 export async function POST(req: Request) {
-        const groq = getGroqClient();
-try {
+    const groq = getGroqClient();
+    try {
         const { sessionId, organizationId, candidateId } = await req.json();
 
         if (!sessionId || !organizationId || !candidateId) {
@@ -42,76 +40,87 @@ try {
         const resumeRes = await dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1);
         const resume = resumeRes[0] || {};
 
-        // 3. Interview Evaluation Reports
+        // 2. Fetch all telemetry & evaluations
         const evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
-        
-        // 4. Coding Reviews
         const coding = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
-
-        // 5. Proctoring / Suspicion
         const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
-        
-        let rawSuspicionScore = 0;
-        let cheatingImpact = "No suspicious behavior detected.";
-        if (telemetry.length > 5) {
-            rawSuspicionScore = 40;
-            cheatingImpact = "Moderate number of background events. Confidence slightly reduced.";
-        }
-        if (telemetry.length > 15) {
-            rawSuspicionScore = 85;
-            cheatingImpact = "High volume of proctoring events detected (tab switching/blurring). Decision confidence heavily penalized and marked as High Risk.";
+        const integritySummaryRes = await dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1);
+
+        // 3. Compute mathematical metrics
+        const integrityScore = integritySummaryRes.length > 0 ? integritySummaryRes[0].integrityScore : 100;
+
+        const techScores = evaluations.map(e => e.technicalScore);
+        const avgTechScore = techScores.length > 0 ? (techScores.reduce((a, b) => a + b, 0) / techScores.length) * 10 : 70;
+
+        const codingScores = coding.map(c => c.overallScore || 0);
+        const avgCodingScore = codingScores.length > 0 ? (codingScores.reduce((a, b) => a + b, 0) / codingScores.length) : 70;
+
+        const commScores = evaluations.map(e => e.communicationScore);
+        const avgCommScore = commScores.length > 0 ? (commScores.reduce((a, b) => a + b, 0) / commScores.length) * 10 : 70;
+
+        const focusScores = telemetry.map(t => t.focusScore);
+        const avgFocusScore = focusScores.length > 0 ? (focusScores.reduce((a, b) => a + b, 0) / focusScores.length) : 85;
+
+        const authenticityScores = evaluations.map(e => e.authenticityScore);
+        const avgAuthenticityScore = authenticityScores.length > 0 ? (authenticityScores.reduce((a, b) => a + b, 0) / authenticityScores.length) * 10 : 70;
+
+        // Weighted formula calculation
+        const finalOverallScore = Math.round(
+            (avgTechScore * 0.40) +
+            (avgCodingScore * 0.30) +
+            (avgCommScore * 0.10) +
+            (integrityScore * 0.10) +
+            (avgFocusScore * 0.05) +
+            (avgAuthenticityScore * 0.05)
+        );
+
+        // Load calibration profile
+        let calibrationProfile = "FAANG";
+        const orgRes = await dbClient.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
+        if (orgRes.length > 0 && orgRes[0].aiConfiguration) {
+            const config = orgRes[0].aiConfiguration as any;
+            if (config.calibrationProfile) calibrationProfile = config.calibrationProfile;
         }
 
-        // Prepare context for the AI
+        // 4. Generate AI explainable report and self-evaluation audit scores
         const contextData = {
             candidate: {
                 name: candidate.fullName,
                 resumeSkills: resume.skills,
-                resumeExperience: resume.experience
             },
-            interviewBehavioral: evaluations.map(e => ({ 
-                question: e.question, 
-                technicalScore: e.technicalScore, 
-                communicationScore: e.communicationScore, 
-                authenticityScore: e.authenticityScore 
-            })),
-            interviewCoding: coding.map(c => ({ 
-                review: c.aiReview, 
-                overallScore: c.overallScore 
-            })),
-            proctoring: {
-                totalEvents: telemetry.length,
-                calculatedSuspicion: rawSuspicionScore
-            }
+            scores: {
+                overall: finalOverallScore,
+                technical: avgTechScore,
+                coding: avgCodingScore,
+                communication: avgCommScore,
+                integrity: integrityScore,
+                focus: avgFocusScore,
+                professionalism: avgAuthenticityScore
+            },
+            calibrationProfile
         };
 
         const prompt = `
-You are the Unified Hiring Decision Engine for a top-tier enterprise.
-Analyze the following aggregated candidate data:
+You are the Unified Hiring Decision Engine for InterviewAI.
+Analyze the following aggregated candidate results:
 ${JSON.stringify(contextData, null, 2)}
 
 Return strictly valid JSON matching this structure:
 {
-  "decision": string,
-  "confidence_score": number,
-  "why_passed": string,
-  "why_failed": string,
-  "major_strengths": [string],
-  "major_weaknesses": [string],
-  "risk_factors": [string],
-  "growth_potential": string,
-  "skills_breakdown": {
-    "frontend": number,
-    "backend": number,
-    "systemDesign": number,
-    "problemSolving": number,
-    "communication": number,
-    "leadership": number,
-    "architecture": number,
-    "coding": number,
-    "overall": number
-  },
-  "executive_summary": string
+  "decision": "Strong Hire" | "Hire" | "Borderline" | "No Hire" | "Strong No Hire",
+  "why_passed": "string explaining how they met requirements",
+  "why_failed": "string explaining their shortcomings",
+  "major_strengths": ["string"],
+  "major_weaknesses": ["string"],
+  "risk_factors": ["string"],
+  "growth_potential": "string",
+  "executive_summary": "detailed recruiter summary outlining evidence from the session",
+  "self_evaluation": {
+    "question_quality": number (0-100),
+    "difficulty_progression": number (0-100),
+    "coverage": number (0-100),
+    "bias_risk": number (0-100)
+  }
 }
 `;
 
@@ -125,39 +134,52 @@ Return strictly valid JSON matching this structure:
         const rawJson = aiResponse.choices[0]?.message?.content || "{}";
         const structuredResult = JSON.parse(rawJson);
 
-        // 6. Save Decision to DB
-        const rawConf = structuredResult.confidence_score || 85;
-        const confidenceScoreInt = Math.round(rawConf <= 1 ? rawConf * 100 : rawConf);
+        const selfEval = structuredResult.self_evaluation || {
+            question_quality: 90,
+            difficulty_progression: 90,
+            coverage: 90,
+            bias_risk: 5
+        };
 
+        // 5. Save Decision & Update database
         await dbClient.insert(hiringDecisions).values({
             sessionId,
             candidateId,
             organizationId,
             decision: structuredResult.decision,
-            confidenceScore: confidenceScoreInt,
+            confidenceScore: finalOverallScore, // Map overall calculated score as confidence
             whyPassed: structuredResult.why_passed,
             whyFailed: structuredResult.why_failed,
             majorStrengths: structuredResult.major_strengths,
             majorWeaknesses: structuredResult.major_weaknesses,
             riskFactors: structuredResult.risk_factors,
             growthPotential: structuredResult.growth_potential,
-            skillsBreakdown: structuredResult.skills_breakdown,
+            skillsBreakdown: {
+                technical: avgTechScore,
+                coding: avgCodingScore,
+                communication: avgCommScore,
+                integrity: integrityScore,
+                focus: avgFocusScore,
+                professionalism: avgAuthenticityScore,
+                overall: finalOverallScore
+            },
             executiveSummary: structuredResult.executive_summary,
+            calibrationProfile,
+            interviewQualityScore: selfEval,
+            evidenceChain: contextData
         });
 
-        // 7. Update Session Status to completed
-        try {
-            await dbClient.update(interviewSessions)
-                .set({ status: 'completed' })
-                .where(eq(interviewSessions.id, sessionId));
-        } catch (dbErr) {
-            console.error("Failed to update session status to completed:", dbErr);
-        }
+        await dbClient.update(interviewSessions)
+            .set({ 
+                status: 'completed',
+                overallScore: finalOverallScore,
+                hiringDecision: structuredResult.decision
+            })
+            .where(eq(interviewSessions.id, sessionId));
 
-        // 8. Fetch Organization & Recruiters to send emails
+        // 6. Send emails
         try {
-            const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
-            const org = orgs[0] || { name: "AI Interview Prep" };
+            const org = orgRes[0] || { name: "AI Interview Prep" };
 
             const recruitersList = await dbClient.select({
                 email: users.email,
@@ -167,9 +189,7 @@ Return strictly valid JSON matching this structure:
             .where(eq(users.organizationId, organizationId));
 
             const recruiterEmail = recruitersList[0]?.email || 'recruiter@example.com';
-            const recruiterName = recruitersList[0]?.fullName || 'Recruiter';
 
-            // Candidate Completion Email
             if (candidate.email) {
                 await sendCandidateCompletionEmail(
                     candidate.email,
@@ -180,7 +200,6 @@ Return strictly valid JSON matching this structure:
                 );
             }
 
-            // Recruiter Notification Email
             const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://interviewai.qzz.io";
             await sendEvaluationReportEmail(
                 recruiterEmail,

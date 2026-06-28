@@ -16,7 +16,7 @@ import { RuntimeErrorBoundary } from "@/components/system/RuntimeErrorBoundary";
 import ResumeUploader from "@/components/ui/ResumeUploader";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 import { type InterviewSession, InterviewState } from "@/lib/orchestration/types";
-import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
+import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 import type { RecruiterReport } from "@/lib/reporting/types";
 import { motion } from "framer-motion";
 import { analyzeSpeech } from "@/lib/audioAnalysis";
@@ -45,6 +45,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     const [candidateId, setCandidateId] = useState<string | null>(null);
     const [organizationId, setOrganizationId] = useState<string | null>(null);
+    const [modelVersion, setModelVersion] = useState("stable");
 
     // Track integrity events and calculate score
     useAssessmentIntegrity({ sessionId, userId: candidateId });
@@ -57,6 +58,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 if (res.data) {
                     setCandidateId(res.data.candidateId);
                     setOrganizationId(res.data.organizationId);
+                    if (res.data.modelVersion) {
+                        setModelVersion(res.data.modelVersion);
+                    }
                     if (res.data.roleAppliedFor && !role) {
                         setRole(res.data.roleAppliedFor);
                     }
@@ -189,14 +193,50 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [focusLossCount, setFocusLossCount] =
         useState(0);
 
+    const postProctoringEvent = useCallback(async (eventType: string, eventData: any = {}) => {
+        if (!session?.id) return;
+        try {
+            await fetch("/api/integrity/event", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    sessionId: session.id,
+                    eventType,
+                    eventData
+                })
+            });
+        } catch (err) {
+            console.error("Failed to post proctoring event:", err);
+        }
+    }, [session?.id]);
+
     const handleWebcamAnalysisUpdate = useCallback((data: any) => {
         setEyeContactScore(data.attentionScore);
         setCheatingRisk(prev => prev === "High" ? "High" : (data.readingSuspicion ? "High" : "Low"));
-    }, []);
+        
+        // Post telemetry to backend in real time
+        if (session?.id) {
+            fetch("/api/integrity/telemetry", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    sessionId: session.id,
+                    focusScore: data.attentionScore ?? 100,
+                    stressLevel: data.headPosition === "Unstable" ? "Medium" : "Low",
+                    cheatingRisk: data.readingSuspicion ? "High" : "Low",
+                    eyeContact: data.eyeContact === "High" ? "HIGH" : "LOW",
+                    readingSuspicion: data.readingSuspicion ?? false
+                })
+            }).catch(err => console.error("Telemetry post failed:", err));
+        }
+    }, [session?.id]);
 
     const handleTelemetryUpdate = useCallback((data: any) => {
-        if (data.pasteCount > 0) setCheatingRisk("High");
-    }, []);
+        if (data.pasteCount > 0) {
+            setCheatingRisk("High");
+            postProctoringEvent("paste_attempt", { pasteCount: data.pasteCount });
+        }
+    }, [postProctoringEvent]);
 
     const evaluateAnswer = async (submittedAnswer?: string) => {
         const currentAnswer = typeof submittedAnswer === "string" ? submittedAnswer : answer;
@@ -824,67 +864,78 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     }, [silenceTimer]);
 
+    const [violationCount, setViolationCount] = useState(0);
+
     useEffect(() => {
+        const incrementViolation = (type: string, message: string) => {
+            setViolationCount(prev => {
+                const nextCount = prev + 1;
+                if (nextCount >= 3) {
+                    fetch("/api/integrity/flag", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ sessionId: session.id, status: "FLAGGED" })
+                    }).catch(err => console.error("Failed to auto-flag session:", err));
+                }
+                return nextCount;
+            });
+            setInterviewWarnings(prev => [...prev, message]);
+            speakWithPacing("Security Alert: " + message);
+            postProctoringEvent(type);
+        };
 
         const handleVisibility = () => {
-
             if (document.hidden) {
-
                 setTabSwitchCount(prev => prev + 1);
-
-                setInterviewWarnings(prev => [
-                    ...prev,
-                    "Tab switching detected"
-                ]);
-
-                speakWithPacing(
-                    "Please stay focused on the interview."
-                );
+                incrementViolation("tab_switch", "Tab switching detected");
             }
         };
 
-        document.addEventListener(
-            "visibilitychange",
-            handleVisibility
-        );
+        const handleContextMenu = (e: MouseEvent) => {
+            e.preventDefault();
+            incrementViolation("right_click", "Right-click context menu blocked");
+        };
+
+        const handleBlock = (e: Event) => {
+            e.preventDefault();
+            incrementViolation(e.type + "_attempt", `Blocked ${e.type} operation`);
+        };
+
+        const handleBlur = () => {
+            incrementViolation("window_blur", "Focus lost on active window");
+        };
+
+        const handleFocus = () => {
+            postProctoringEvent("window_focus");
+        };
+
+        const handleFullscreen = () => {
+            if (!document.fullscreenElement) {
+                incrementViolation("fullscreen_exit", "Fullscreen mode exited");
+            }
+        };
+
+        document.addEventListener("visibilitychange", handleVisibility);
+        document.addEventListener("contextmenu", handleContextMenu);
+        
+        window.addEventListener("copy", handleBlock);
+        window.addEventListener("cut", handleBlock);
+        window.addEventListener("paste", handleBlock);
+        window.addEventListener("blur", handleBlur);
+        window.addEventListener("focus", handleFocus);
+        document.addEventListener("fullscreenchange", handleFullscreen);
 
         return () => {
-
-            document.removeEventListener(
-                "visibilitychange",
-                handleVisibility
-            );
+            document.removeEventListener("visibilitychange", handleVisibility);
+            document.removeEventListener("contextmenu", handleContextMenu);
+            window.removeEventListener("copy", handleBlock);
+            window.removeEventListener("cut", handleBlock);
+            window.removeEventListener("paste", handleBlock);
+            window.removeEventListener("blur", handleBlur);
+            window.removeEventListener("focus", handleFocus);
+            document.removeEventListener("fullscreenchange", handleFullscreen);
         };
-
-    }, []);
-
-    useEffect(() => {
-
-        const detectPaste = () => {
-
-            setCopyPasteDetected(true);
-
-            setInterviewWarnings(prev => [
-                ...prev,
-                "Possible pasted response detected"
-            ]);
-
-            speakWithPacing(
-                "Please answer naturally without external assistance."
-            );
-        };
-
-        window.addEventListener("paste", detectPaste);
-
-        return () => {
-
-            window.removeEventListener(
-                "paste",
-                detectPaste
-            );
-        };
-
-    }, []);
+    }, [session?.id, postProctoringEvent]);
     if (interviewFinished) {
         return (
             <main className="relative min-h-screen overflow-y-auto bg-brand-bg text-brand-fg py-12 px-6">
@@ -1097,10 +1148,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             </div>
 
                             {/* Live AI Status */}
-                            <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-accent-green/20 px-4 py-1.5 text-[10px] font-bold tracking-widest text-accent-green uppercase shadow-[0_0_15px_rgba(0,255,135,0.15)]">
-                                ✦ AI Status: {aiMood}
-                                {isSpeaking && <span className="ml-2 animate-pulse text-accent-emerald">(Speaking)</span>}
-                            </div>
+                             <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-accent-green/20 px-4 py-1.5 text-[10px] font-bold tracking-widest text-accent-green uppercase shadow-[0_0_15px_rgba(0,255,135,0.15)]">
+                                 ✦ AI Status: {aiMood}
+                                 {isSpeaking && <span className="ml-2 animate-pulse text-accent-emerald">(Speaking)</span>}
+                             </div>
+
+                             {/* Cognitive Engine Version */}
+                             <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-accent-green/20 px-4 py-1.5 text-[10px] font-bold tracking-widest text-accent-green uppercase shadow-[0_0_15px_rgba(0,255,135,0.15)] font-mono">
+                                 ⚙ Engine: {modelVersion}
+                             </div>
                         </div>
                     </div>
 

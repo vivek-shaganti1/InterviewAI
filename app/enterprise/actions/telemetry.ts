@@ -25,6 +25,7 @@ export async function getSessionDetails(sessionId: string) {
       organizationId: candidates.organizationId,
       overallScore: interviewSessions.overallScore,
       hiringDecision: interviewSessions.hiringDecision,
+      modelVersion: interviewSessions.modelVersion,
       roomConfig: interviewRooms.roomConfig,
     })
     .from(interviewSessions)

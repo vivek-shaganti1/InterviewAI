@@ -1,135 +1,106 @@
-import { getGroqClient } from "@/lib/groqClient";
+import { AgentRegistry } from "@/lib/orchestration/agentRegistry";
 import { NextQuestionSchema, NextQuestion, InterviewSession, InterviewState } from "./types";
-import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
-
+import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
+import { runAdaptiveDifficultyAgent } from "@/lib/agents/adaptiveAgent";
+import { runCodingAssessmentAgent } from "@/lib/agents/codingAssessmentAgent";
+import { runQuestionGeneratorAgent } from "@/lib/agents/questionAgent";
 
 export async function generateNextQuestion(
     session: InterviewSession,
-    blueprint: InterviewBlueprint | null,
+    blueprint: BlueprintInput | null,
     roomConfig?: any
 ): Promise<NextQuestion> {
-        const groq = getGroqClient();
-const currentState = session.state || InterviewState.INTRODUCTION;
-    const historyLength = session.history ? session.history.length : 0;
+    return await AgentRegistry.runControlledTask("InterviewPlanner", async () => {
+        const historyLength = session.history ? session.history.length : 0;
 
-    // 1. Question Count Enforcer
-    const questionLimit = roomConfig?.questionCount ?? 5;
-    if (historyLength >= questionLimit && currentState !== InterviewState.CLOSING) {
-        return {
-            current_state: InterviewState.CLOSING,
-            question_text: "Thank you for taking the time to interview with us today. Do you have any questions for me about the role, the team, or next steps?",
-            expected_answer_keywords: ["questions", "team", "role", "next steps"],
-            complexity: 1,
-            is_follow_up: false
+        // 1. Question Count Enforcer
+        const questionLimit = roomConfig?.questionCount ?? 10;
+        if (historyLength >= questionLimit) {
+            return {
+                current_state: InterviewState.CLOSING,
+                question_text: "Thank you for taking the time to interview with us today. Do you have any questions for me about the role, the team, or next steps?",
+                expected_answer_keywords: ["questions", "team", "role", "next steps"],
+                complexity: 1,
+                is_follow_up: false,
+                question_type: "text" as const
+            };
+        }
+
+        // Determine current difficulty using AdaptiveDifficulty Agent (Agent 6)
+        const calculatedDifficulty = await runAdaptiveDifficultyAgent(session.history || []);
+
+        // Determine target phase based on history index
+        let targetState = InterviewState.INTRODUCTION;
+        let questionType: "text" | "coding" = "text";
+        let codingMetadata: any = undefined;
+
+        if (historyLength === 0) {
+            targetState = InterviewState.INTRODUCTION;
+        } else if (historyLength <= 3) {
+            targetState = InterviewState.WARMUP;
+        } else if (historyLength <= 7) {
+            targetState = InterviewState.TECHNICAL;
+        } else if (historyLength === 8) {
+            targetState = InterviewState.BEHAVIORAL;
+        } else {
+            targetState = InterviewState.TECHNICAL; // Coding round
+            questionType = "coding";
+            
+            // Load coding problem using CodingAssessment Agent (Agent 7)
+            const codingIndex = historyLength - 9; // 9th and 10th questions
+            const bpCoding = blueprint?.coding_questions?.[codingIndex];
+            
+            const category = roomConfig?.codingCategories?.[0] || "Arrays";
+            
+            let problem;
+            if (bpCoding) {
+                problem = bpCoding;
+            } else {
+                problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "");
+            }
+            
+            codingMetadata = {
+                title: problem.title,
+                description: problem.description,
+                difficulty: problem.difficulty,
+                category: problem.category,
+                visibleTestCases: problem.visibleTestCases || [],
+                hiddenTestCases: problem.hiddenTestCases || []
+            };
+        }
+
+        // Generate persona instructions
+        const persona = roomConfig?.interviewerPersona || 'neutral';
+        const personaMap: Record<string, string> = {
+            'faang': 'You are a FAANG-level interviewer. Enforce optimal Big-O bounds and demand clean modular structures.',
+            'cto': 'You are a startup CTO. Emphasize speed, practical library choices, and overall shipping logic.',
+            'stress': 'You are a Stress-Test interviewer. Focus aggressively on failures and push edge conditions.'
         };
-    }
+        const personaInstructions = personaMap[persona] || 'You are an AI Technical Interviewer acting as a Hiring Manager.';
 
-    // 2. Count coding rounds in history
-    const codingRoundsLimit = roomConfig?.numberOfCodingQuestions ?? 1;
-    const codingRoundsCount = session.history ? session.history.filter(h => h.answer && h.answer.includes("[Code Submission")).length : 0;
-    const codingRoundBanned = codingRoundsCount >= codingRoundsLimit;
+        // Generate the semantic question using QuestionGenerator Agent (Agent 5)
+        const nextQ = await runQuestionGeneratorAgent(
+            targetState,
+            calculatedDifficulty,
+            blueprint,
+            session.history || [],
+            personaInstructions,
+            questionType,
+            codingMetadata
+        );
 
-    // 3. Extrapolate configuration parameters
-    const dsaFocus = roomConfig?.dsaFocus ?? 20;
-    const sysDesignFocus = roomConfig?.sysDesignFocus ?? 20;
-    const behavioralFocus = roomConfig?.behavioralFocus ?? 20;
-    const resumeFocus = roomConfig?.resumeFocus ?? 20;
-    const jdFocus = roomConfig?.jdFocus ?? 20;
-    const codingDifficulty = roomConfig?.codingDifficulty ?? "Medium";
-    const codingCategories = roomConfig?.codingCategories ? (Array.isArray(roomConfig.codingCategories) ? roomConfig.codingCategories.join(", ") : roomConfig.codingCategories) : "Arrays, Strings, HashMap";
+        return nextQ;
+    });
+}
 
-    const persona = roomConfig?.interviewerPersona || 'neutral';
-    const personaMap: Record<string, string> = {
-        'faang': 'You are a FAANG-level interviewer. You demand extreme precision, optimize for Big-O, and are highly critical of non-optimal solutions.',
-        'cto': 'You are a startup CTO. You care deeply about system design, practical trade-offs, getting things shipped, and overall architectural vision.',
-        'stress': 'You are a Stress-Test interviewer. You are notoriously difficult, interrupt often with edge cases, and push the candidate to their limit.'
-    };
-    const personaInstructions = personaMap[persona] || 'You are an AI Technical Interviewer acting as a Hiring Manager.';
-
-    // Construct constraint-based prompt modifiers
-    let codingRoundConstraints = "";
-    if (codingRoundBanned) {
-        codingRoundConstraints = `\nCRITICAL CONSTRAINT: You MUST NOT ask any coding challenge or request the candidate to write code. The candidate has reached their limit of ${codingRoundsLimit} coding questions. Focus on conceptual, system design, or behavioral topics instead.`;
-    } else if (roomConfig?.enableCodingRound === false) {
-        codingRoundConstraints = `\nCRITICAL CONSTRAINT: Coding challenges are DISABLED for this room. You MUST NOT ask any coding questions or request the candidate to write code.`;
-    } else {
-        codingRoundConstraints = `\nCODING CONSTRAINT: If you decide to initiate a coding challenge/question, it MUST be of ${codingDifficulty} difficulty and target categories like: ${codingCategories}. Only ${codingRoundsLimit - codingRoundsCount} coding round(s) remaining.`;
-    }
-
-    const SYSTEM_PROMPT = `${personaInstructions}
-You are an expert technical interviewer conducting an interview based on the provided Interview Blueprint.
-Current Interview Phase: ${currentState}
-
-The interview MUST be dynamic. You must decide the NEXT PHASE of the interview based on the candidate's performance.
-Available Phases: INTRODUCTION, WARMUP, TECHNICAL, DEEP_DIVE, STRESS_TEST, BEHAVIORAL, CLOSING.
-
-Rules for Question Generation:
-1. INTRODUCTION: Ask a brief welcoming question.
-2. WARMUP: Ask an easy question about their resume or background.
-3. TECHNICAL: Ask a question targeting the 'missing_skills' or 'interview_focus' from the blueprint.
-4. DEEP_DIVE: Ask a very complex architecture, system design, or advanced algorithmic question based on their strongest skill.
-5. STRESS_TEST: Push them on a difficult edge case, optimization problem, or debugging scenario.
-6. BEHAVIORAL: Ask a standard STAR method behavioral question.
-7. CLOSING: Ask if they have any questions for you.
-
-Topic Focus Distribution (Weights):
-- Data Structures & Algorithms (DSA) weight: ${dsaFocus}%
-- System Design & Architecture weight: ${sysDesignFocus}%
-- Behavioral & Leadership weight: ${behavioralFocus}%
-Bias the type of questions asked to reflect this ratio.
-
-Candidate Context Focus Weights:
-- Candidate Resume focus: ${resumeFocus}%
-- Job Description alignment focus: ${jdFocus}%
-Use these weights to balance querying them on their background/resume vs testing them on specific job description competencies.
-
-Coding Round Settings:${codingRoundConstraints}
-
-Follow-ups & Strategy:
-If the previous answer was code-based, ask them to optimize their code or explain their logic and time complexity.
-If the candidate showed hesitation, stuttering, or low confidence in their voice analysis (telemetry), you MUST ask a probing follow-up on that exact topic to test their true depth of knowledge.
-If they have 'suspicious_domains' or 'contradiction_history', interrogate them aggressively.
-If they have a specific 'next_best_strategy' defined in memory, YOU MUST FOLLOW IT.
-
-OUTPUT FORMAT:
-Return valid JSON exactly matching this schema:
-{
-  "current_state": "THE_NEXT_PHASE_YOU_CHOSE",
-  "question_text": "string",
-  "expected_answer_keywords": ["string"],
-  "complexity": number (1-10),
-  "is_follow_up": boolean
-}`;
-
-    const userPrompt = `
-INTERVIEW BLUEPRINT:
-${blueprint ? JSON.stringify(blueprint, null, 2) : "Generic Software Engineer Interview"}
-
-CANDIDATE INTELLIGENCE / MEMORY STATE:
-${session.candidate_memory ? JSON.stringify(session.candidate_memory, null, 2) : "No persistent memory yet (First Question)."}
-
-INTERVIEW HISTORY (Last 3 interactions):
-${JSON.stringify(session.history.slice(-3), null, 2)}
-
-Based on the candidate memory (weak_domains, suspicious_domains, next_best_strategy) and the history, generate the NEXT BEST QUESTION for the candidate.`;
-
-    try {
-        const chatCompletion = await groq.chat.completions.create({
-            messages: [
-                { role: "system", content: SYSTEM_PROMPT },
-                { role: "user", content: userPrompt }
-            ],
-            model: "llama-3.3-70b-versatile",
-            temperature: 0.7, // slightly higher for variety in questions
-            response_format: { type: "json_object" },
-        });
-
-        const responseContent = chatCompletion.choices[0]?.message?.content || "{}";
-        
-        const parsedJson = JSON.parse(responseContent);
-        return NextQuestionSchema.parse(parsedJson);
-    } catch (error) {
-        console.error("Failed to parse Next Question or Invalid API Key. Error:", error);
-        throw new Error("Failed to generate real AI question.");
-    }
+// Support types
+interface BlueprintInput {
+    coding_questions?: Array<{
+        title: string;
+        description: string;
+        difficulty: "Easy" | "Medium" | "Hard";
+        category: string;
+        visibleTestCases?: Array<{ input: string; output: string }>;
+        hiddenTestCases?: Array<{ input: string; output: string }>;
+    }>;
 }

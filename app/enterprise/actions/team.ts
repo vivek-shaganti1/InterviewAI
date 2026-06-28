@@ -91,20 +91,18 @@ export async function getTeamData() {
   }
 }
 
+import { verifyUserPermission } from "@/lib/auth/rbac";
+import { createAuditLog } from "@/lib/auth/audit";
+
 export async function inviteTeamMemberAction(email: string, role: string) {
   try {
-    const dbClient = db!;
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return { success: false, error: "Unauthorized" };
-
-    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
-      return { success: false, error: "No organization configured" };
+    const authResult = await verifyUserPermission('manage_team');
+    if (!authResult.authorized) {
+      return { success: false, error: authResult.error };
     }
 
-    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
+    const dbClient = db!;
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
     const org = orgs[0];
     if (!org) {
       return { success: false, error: "No organization found" };
@@ -151,6 +149,17 @@ export async function inviteTeamMemberAction(email: string, role: string) {
       role: role
     });
 
+    await createAuditLog({
+      userId: authResult.user?.id,
+      userEmail: authResult.userEmail,
+      organizationId: authResult.orgId,
+      action: "invite_team_member",
+      targetType: "user",
+      targetId: userIdToLink,
+      severity: "info",
+      metadata: { email, role }
+    });
+
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
     if (!baseUrl) throw new Error("NEXT_PUBLIC_APP_URL is not set");
     const inviteLink = `${baseUrl}/signup?org=${org.id}&email=${encodeURIComponent(email)}`;
@@ -178,23 +187,18 @@ export async function inviteTeamMemberAction(email: string, role: string) {
 
 export async function removeTeamMemberAction(memberId: string) {
   try {
-    const dbClient = db!;
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return { success: false, error: "Unauthorized" };
-
-    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
-      return { success: false, error: "No organization configured" };
+    const authResult = await verifyUserPermission('manage_team');
+    if (!authResult.authorized) {
+      return { success: false, error: authResult.error };
     }
 
+    const dbClient = db!;
     // Find the member record and verify organization bounds
     const memberRecs = await dbClient.select()
       .from(organizationMembers)
       .where(and(
         eq(organizationMembers.id, memberId),
-        eq(organizationMembers.organizationId, userRec.organizationId)
+        eq(organizationMembers.organizationId, authResult.orgId!)
       ))
       .limit(1);
     if (memberRecs.length === 0) {
@@ -203,15 +207,15 @@ export async function removeTeamMemberAction(memberId: string) {
     const member = memberRecs[0];
 
     // Count how many admins there are to prevent deleting the last admin
-    if (member.role === 'admin' || member.userId === userRec.organizationId) { // owner is implicitly admin, but just checking role
-      const allMembers = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, userRec.organizationId));
+    if (member.role === 'admin' || member.userId === authResult.orgId) { // owner is implicitly admin, but just checking role
+      const allMembers = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, authResult.orgId!));
       let adminCount = 0;
       for (const m of allMembers) {
         if (m.role === 'admin') adminCount++;
       }
       
       // Also consider the owner as an admin
-      const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
+      const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
       const org = orgs[0];
       if (org && org.ownerId && org.ownerId === member.userId) {
          // The owner is implicitly an admin and cannot be removed without transferring ownership first
@@ -227,6 +231,17 @@ export async function removeTeamMemberAction(memberId: string) {
 
     // Delete recruiter member record
     await dbClient.delete(organizationMembers).where(eq(organizationMembers.id, memberId));
+
+    await createAuditLog({
+      userId: authResult.user?.id,
+      userEmail: authResult.userEmail,
+      organizationId: authResult.orgId,
+      action: "remove_team_member",
+      targetType: "user",
+      targetId: member.userId,
+      severity: "warning",
+      metadata: { memberId }
+    });
 
     // Clean up placeholder user if it was a pending invite
     const userRecsForCleanup = await dbClient.select().from(users).where(eq(users.id, member.userId)).limit(1);

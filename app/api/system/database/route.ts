@@ -4,7 +4,14 @@ import { db } from '@/lib/db';
 import { sql } from 'drizzle-orm';
 import { createClient } from '@/utils/supabase/server';
 
+import { verifyUserPermission } from '@/lib/auth/rbac';
+
 export async function GET() {
+  const authResult = await verifyUserPermission('manage_settings');
+  if (!authResult.authorized) {
+    return NextResponse.json({ error: authResult.error }, { status: 403 });
+  }
+
   const diagnostics = {
     timestamp: new Date().toISOString(),
     activeAdapter: activeAdapterName,

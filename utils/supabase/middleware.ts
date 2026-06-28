@@ -63,8 +63,9 @@ export async function updateSession(request: NextRequest) {
 
     console.log(`[Middleware] Path: ${pathname} | User Role: ${role} | Original Role: ${user.user_metadata?.role}`);
 
-    if (role !== 'manager' && role !== 'admin') {
-      console.log(`[Middleware] Redirecting from ${pathname} - Reason: Role "${role}" is not manager or admin`);
+    const allowedRoles = ['admin', 'manager', 'recruiter', 'hiring_manager', 'observer'];
+    if (!allowedRoles.includes(role)) {
+      console.log(`[Middleware] Redirecting from ${pathname} - Reason: Role "${role}" is not in allowed list [${allowedRoles.join(', ')}]`);
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized-role')

@@ -1,6 +1,6 @@
 import { getGroqClient } from "@/lib/groqClient";
 import { EvaluationResultSchema, EvaluationResult } from "./validation";
-import type { InterviewBlueprint } from "@/lib/job-intelligence/validation";
+import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 
 
 export async function evaluateAnswer(

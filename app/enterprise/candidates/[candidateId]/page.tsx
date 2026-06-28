@@ -12,13 +12,16 @@ import {
     hiringDecisions,
     savedReports,
     assessmentIntegritySummary,
-    assessmentIntegrityEvents
+    assessmentIntegrityEvents,
+    auditTrail,
+    emailLogs
 } from "@/lib/db/schema";
 import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, XCircle, AlertTriangle, Download, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { and } from "drizzle-orm";
+import { BackButton } from "@/components/ui/BackButton";
 
 export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
     const { candidateId } = await params;
@@ -109,6 +112,164 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         }
     }
 
+    // Write recruiter viewed activity to audit log
+    try {
+        await dbClient.insert(auditTrail).values({
+            candidateId,
+            candidateEmail: candidate.email,
+            organizationId: userRec.organizationId,
+            action: 'recruiter_viewed',
+            metadata: { message: "Recruiter viewed candidate dossier", recruiterEmail: userRec.email }
+        });
+    } catch (auditErr) {
+        console.error("Failed to write view audit log:", auditErr);
+    }
+
+    // Fetch Timeline events
+    const candidateAudit = await dbClient.select()
+        .from(auditTrail)
+        .where(eq(auditTrail.candidateEmail, candidate.email))
+        .orderBy(desc(auditTrail.createdAt));
+
+    const candidateEmails = await dbClient.select()
+        .from(emailLogs)
+        .where(eq(emailLogs.recipient, candidate.email))
+        .orderBy(desc(emailLogs.createdAt));
+
+    // Synthesize Timeline Events Chronologically
+    const timelineEvents: Array<{
+        time: Date;
+        title: string;
+        description: string;
+        id: string;
+        type: 'invite' | 'email' | 'interview' | 'evaluation' | 'system';
+    }> = [];
+
+    for (const log of candidateAudit) {
+        let title = log.action;
+        let desc = (log.metadata as any)?.message || "";
+        if (log.action === 'invite_created') {
+            title = "Invite Created";
+            desc = "Recruiter generated single-use invite token";
+        } else if (log.action === 'recruiter_viewed') {
+            title = "Recruiter Viewed";
+            desc = `Recruiter (${(log.metadata as any)?.recruiterEmail || "User"}) viewed candidate dossier`;
+        }
+        timelineEvents.push({
+            time: log.createdAt,
+            title,
+            description: desc,
+            id: log.id,
+            type: 'invite'
+        });
+    }
+
+    for (const email of candidateEmails) {
+        timelineEvents.push({
+            time: email.createdAt,
+            title: `Email Sent`,
+            description: `Sent ${email.emailType} to ${email.recipient}`,
+            id: email.id,
+            type: 'email'
+        });
+        if (email.deliveryStatus === 'delivered') {
+            timelineEvents.push({
+                time: email.updatedAt,
+                title: "Delivered",
+                description: `Email delivered to inbox`,
+                id: email.id,
+                type: 'email'
+            });
+        }
+        if (email.openedAt) {
+            timelineEvents.push({
+                time: email.openedAt,
+                title: "Opened",
+                description: `Email opened by recipient`,
+                id: email.id,
+                type: 'email'
+            });
+        }
+        if (email.clickedAt) {
+            timelineEvents.push({
+                time: email.clickedAt,
+                title: "Clicked",
+                description: `Invitation link clicked`,
+                id: email.id,
+                type: 'email'
+            });
+        }
+        if (email.bouncedAt) {
+            const reason = (email.metadata as any)?.bounceReason || (email.metadata as any)?.error || "Delivery bounced";
+            timelineEvents.push({
+                time: email.bouncedAt,
+                title: "DELIVERY FAILED",
+                description: `Bounced: ${reason}`,
+                id: email.id,
+                type: 'email'
+            });
+        }
+    }
+
+    if (session) {
+        if (session.startedAt) {
+            timelineEvents.push({
+                time: session.startedAt,
+                title: "Interview Started",
+                description: `Candidate joined & started session`,
+                id: session.id,
+                type: 'interview'
+            });
+        }
+        if (session.completedAt) {
+            timelineEvents.push({
+                time: session.completedAt,
+                title: "Interview Completed",
+                description: `Candidate submitted assessment answers`,
+                id: session.id,
+                type: 'interview'
+            });
+        }
+    }
+
+    for (const coding of codings) {
+        if (coding.createdAt) {
+            timelineEvents.push({
+                time: coding.createdAt,
+                title: "Coding Completed",
+                description: `Submitted solutions for coding. Score: ${coding.overallScore}/100`,
+                id: coding.id,
+                type: 'interview'
+            });
+        }
+    }
+
+    for (const ev of evaluations) {
+        if (ev.createdAt) {
+            timelineEvents.push({
+                time: ev.createdAt,
+                title: "AI Evaluation",
+                description: `AI evaluated answer for: "${ev.question.slice(0, 30)}..."`,
+                id: ev.id,
+                type: 'evaluation'
+            });
+        }
+    }
+
+    if (decision) {
+        if (decision.createdAt) {
+            timelineEvents.push({
+                time: decision.createdAt,
+                title: "Final Decision",
+                description: `Decision reached: ${decision.decision} (Confidence: ${decision.confidenceScore}%)`,
+                id: decision.id,
+                type: 'evaluation'
+            });
+        }
+    }
+
+    timelineEvents.sort((a, b) => a.time.getTime() - b.time.getTime());
+
     // Averages and summaries
     const avgTech = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.technicalScore, 0) / evaluations.length) : 0;
     const avgComm = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.communicationScore, 0) / evaluations.length) : 0;
@@ -119,6 +280,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
     return (
         <div className="space-y-8 pb-20">
+            <BackButton fallbackRoute="/enterprise/candidates" />
             <header className="flex justify-between items-start">
                 <div>
                     <div className="flex items-center gap-3 mb-2">
@@ -194,6 +356,25 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                     <div className="text-xs text-brand-fg/40 uppercase">Integrity Score</div>
                                 </div>
                             </div>
+
+                            {/* Eye Tracking Diagnostics */}
+                            {telemetry.length > 0 && (
+                                <div className="mt-3 mb-4 pt-3 border-t border-white/10 space-y-2 text-xs">
+                                    <div className="text-[10px] text-brand-fg/40 uppercase font-semibold">Eye Tracking Diagnostics</div>
+                                    <div className="flex justify-between text-brand-fg/70">
+                                        <span>Eye Contact Rate</span>
+                                        <span className="font-semibold text-brand-fg">
+                                            {Math.round(
+                                                telemetry.reduce((acc, t) => acc + (t.eyeContact === 'HIGH' ? 95 : t.eyeContact === 'MEDIUM' ? 70 : 35), 0) / telemetry.length
+                                            )}%
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between text-brand-fg/70">
+                                        <span>Gaze Focus Stability</span>
+                                        <span className="font-semibold text-brand-fg">{avgFocus}%</span>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Integrity Risk & Status */}
                             {integritySummary && (
@@ -281,6 +462,43 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                 {/* RIGHT COL: Performance & Decision */}
                 <div className="space-y-6 lg:col-span-2">
                     
+                    {/* Candidate Timeline */}
+                    <section className="glass-panel rounded-2xl p-6 border border-white/5 space-y-6">
+                        <h2 className="flex items-center gap-2 text-lg font-bold border-b border-white/10 pb-3">
+                            <Activity size={18} className="text-brand-fg/50" />
+                            Candidate Activity & Delivery Timeline
+                        </h2>
+                        <div className="relative pl-6 border-l-2 border-brand-fg/10 space-y-6 ml-2">
+                            {timelineEvents.map((evt, idx) => {
+                                const isDeliveryFailed = evt.title === "DELIVERY FAILED";
+                                return (
+                                    <div key={idx} className="relative">
+                                        {/* Dot */}
+                                        <div className={`absolute -left-[31px] top-1.5 h-3.5 w-3.5 rounded-full border-2 bg-brand-bg ${
+                                            isDeliveryFailed ? "border-red-500 bg-red-500/10" : "border-accent-green bg-accent-green/15"
+                                        }`} />
+                                        
+                                        <div className="flex justify-between items-start">
+                                            <div>
+                                                <h4 className={`text-sm font-bold ${isDeliveryFailed ? "text-red-400" : "text-brand-fg"}`}>
+                                                    {evt.title}
+                                                </h4>
+                                                <p className="text-xs text-brand-fg/60 mt-0.5">{evt.description}</p>
+                                                <span className="font-mono text-[8px] text-brand-fg/20 select-all">UUID: {evt.id}</span>
+                                            </div>
+                                            <span className="text-[10px] font-medium text-brand-fg/30 uppercase shrink-0 text-right">
+                                                {new Date(evt.time).toLocaleDateString()} {new Date(evt.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            </span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                            {timelineEvents.length === 0 && (
+                                <div className="text-sm text-brand-fg/30 italic">No timeline activities recorded yet.</div>
+                            )}
+                        </div>
+                    </section>
+
                     {/* Interview Analysis */}
                     <section className="glass-panel rounded-2xl p-6 border border-white/5">
                         <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-white/10 pb-3">
@@ -330,7 +548,8 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                         {codings.length > 0 ? (
                             <div className="space-y-4">
                                 {codings.map((c, i) => {
-                                    const review = c.aiReview as any || {};
+                                    const review = (c.aiReview as any) || {};
+                                    const plagReport = review.plagiarismReport;
                                     return (
                                         <div key={i} className="bg-white/5 p-4 rounded-xl border border-white/5">
                                             <div className="flex justify-between items-center mb-4">
@@ -338,12 +557,76 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                                 <span className="font-mono text-accent-green font-bold text-lg">{c.overallScore}/100</span>
                                             </div>
                                             <div className="grid grid-cols-4 gap-2 mb-3">
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.codeQuality || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Quality</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.problemSolving || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Solving</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.complexity || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Complexity</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.reasoning || 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Reasoning</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.code_quality_score ?? review.codeQuality ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Quality</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.correctness_score ?? review.problemSolving ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Solving</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.time_complexity_score ?? review.complexity ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Complexity</div></div>
+                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.explanation_score ?? review.reasoning ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Reasoning</div></div>
                                             </div>
-                                            <p className="text-sm text-brand-fg/70"><strong className="text-brand-fg/90">AI Notes:</strong> {review.reviewerNotes}</p>
+                                            <p className="text-sm text-brand-fg/70"><strong className="text-brand-fg/90">AI Notes:</strong> {review.correctness_details ?? review.reviewerNotes ?? "N/A"}</p>
+                                            
+                                            {plagReport && (
+                                                <div className="mt-4 pt-4 border-t border-white/10 space-y-3">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="text-xs uppercase tracking-widest text-brand-fg/40 font-semibold flex items-center gap-1.5">
+                                                            <ShieldCheck size={14} className="text-brand-fg/40" /> Plagiarism & AI Audit
+                                                        </span>
+                                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                                            plagReport.overallRisk === 'High' ? 'bg-red-500/20 text-red-400 border border-red-500/30' :
+                                                            plagReport.overallRisk === 'Medium' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' :
+                                                            'bg-green-500/20 text-green-400 border border-green-500/30'
+                                                        }`}>
+                                                            {plagReport.overallRisk} Risk
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                                        {plagReport.codeSimilarity && (
+                                                            <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                                                                <div className="text-[10px] text-brand-fg/40 uppercase font-semibold">Code Similarity</div>
+                                                                <div className="flex items-baseline gap-1 mt-0.5">
+                                                                    <span className="text-lg font-bold">{plagReport.codeSimilarity.similarityScore}%</span>
+                                                                    <span className="text-[10px] text-zinc-500">overlap</span>
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                        {plagReport.aiDetector && (
+                                                            <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                                                                <div className="text-[10px] text-brand-fg/40 uppercase font-semibold">AI Likelihood</div>
+                                                                <div className="flex items-baseline gap-1 mt-0.5">
+                                                                    <span className="text-lg font-bold">{plagReport.aiDetector.aiLikelihoodScore}%</span>
+                                                                    <span className="text-[10px] text-zinc-500">probability</span>
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                        {plagReport.behavioralSimilarity && (
+                                                            <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                                                                <div className="text-[10px] text-brand-fg/40 uppercase font-semibold">Behavioral Similarity</div>
+                                                                <div className="flex items-baseline gap-1 mt-0.5">
+                                                                    <span className="text-lg font-bold">{plagReport.behavioralSimilarity.similarityScore}%</span>
+                                                                    <span className="text-[10px] text-zinc-500">cheat-match</span>
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    <p className="text-xs text-brand-fg/70 bg-white/5 p-3 rounded-lg border border-white/5 leading-relaxed">
+                                                        {plagReport.explanation}
+                                                    </p>
+
+                                                    {plagReport.aiDetector?.flags && plagReport.aiDetector.flags.length > 0 && (
+                                                        <div>
+                                                            <div className="text-[10px] text-brand-fg/40 uppercase font-semibold mb-1">Triggered Flags</div>
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                {plagReport.aiDetector.flags.map((flag: string, idx: number) => (
+                                                                    <span key={idx} className="bg-red-500/10 text-red-400 border border-red-500/20 px-2 py-0.5 rounded text-[10px] font-mono">
+                                                                        {flag}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     )
                                 })}
@@ -352,6 +635,41 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             <div className="text-brand-fg/40 text-sm">No coding attempts found.</div>
                         )}
                     </section>
+
+                    {/* Authenticity Engine Report */}
+                    {decision && decision.authenticityScore !== undefined && decision.authenticityScore !== null && (
+                        <section className="glass-panel rounded-2xl p-6 border border-white/5 space-y-4">
+                            <h2 className="flex items-center gap-2 text-lg font-bold border-b border-white/10 pb-3">
+                                <ShieldCheck size={18} className="text-brand-fg/50" />
+                                Candidate Authenticity Audit
+                            </h2>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="bg-white/5 p-4 rounded-xl text-center">
+                                    <div className="text-3xl font-black mb-1">{decision.authenticityScore}/100</div>
+                                    <div className="text-xs text-brand-fg/40 uppercase">Authenticity Score</div>
+                                </div>
+                                <div className="bg-white/5 p-4 rounded-xl text-center">
+                                    <div className="text-3xl font-black mb-1">{decision.truthConfidenceScore}/100</div>
+                                    <div className="text-xs text-brand-fg/40 uppercase">Confidence Score</div>
+                                </div>
+                            </div>
+                            
+                            {decision.contradictionList && (decision.contradictionList as string[]).length > 0 ? (
+                                <div className="space-y-2">
+                                    <div className="text-xs uppercase tracking-widest text-brand-fg/40 font-semibold font-mono">Contradictions Detected</div>
+                                    <ul className="text-xs space-y-1.5 text-red-400 bg-red-500/5 p-3 rounded-lg border border-red-500/20 list-disc pl-5">
+                                        {(decision.contradictionList as string[]).map((c: string, idx: number) => (
+                                            <li key={idx} className="leading-relaxed">{c}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ) : (
+                                <div className="text-xs text-green-400 bg-green-500/5 p-3 rounded-lg border border-green-500/20 flex items-center gap-1.5 font-semibold">
+                                    <CheckCircle2 size={14} className="text-green-400" /> No contradictions or knowledge drift detected. High integrity response consistency.
+                                </div>
+                            )}
+                        </section>
+                    )}
 
                     {/* Hiring Decision & Reports */}
                     {decision && (

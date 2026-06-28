@@ -372,9 +372,43 @@ class PostgresRoomRepository implements IRoomRepository {
     await db.delete(schema.interviewRooms).where(eq(schema.interviewRooms.id, id));
   }
 
-  async getCandidates(roomId: string): Promise<RoomCandidateData[]> {
-    const res = await db.select().from(schema.roomCandidates).where(eq(schema.roomCandidates.roomId, roomId));
-    return res as unknown as RoomCandidateData[];
+  async getCandidates(roomId: string): Promise<any[]> {
+    const res = await db.select({
+      id: schema.roomCandidates.id,
+      roomId: schema.roomCandidates.roomId,
+      candidateEmail: schema.roomCandidates.candidateEmail,
+      candidateName: schema.roomCandidates.candidateName,
+      status: schema.roomCandidates.status,
+      pipelineStatus: schema.roomCandidates.pipelineStatus,
+      sessionId: schema.roomCandidates.sessionId,
+      overallScore: schema.roomCandidates.overallScore,
+      joinedAt: schema.roomCandidates.joinedAt,
+      completedAt: schema.roomCandidates.completedAt,
+      createdAt: schema.roomCandidates.createdAt,
+      openedAt: schema.roomCandidates.openedAt,
+      deliveredAt: schema.roomCandidates.deliveredAt,
+      bouncedAt: schema.roomCandidates.bouncedAt,
+      emailLogMetadata: schema.emailLogs.metadata,
+      emailLogStatus: schema.emailLogs.deliveryStatus,
+      emailLogId: schema.emailLogs.id,
+    })
+    .from(schema.roomCandidates)
+    .leftJoin(schema.emailLogs, eq(schema.roomCandidates.candidateEmail, schema.emailLogs.recipient))
+    .where(eq(schema.roomCandidates.roomId, roomId));
+
+    // De-duplicate if multiple logs exist (keep the latest or failure/bounced status)
+    const uniqueMap = new Map<string, any>();
+    for (const row of res) {
+      const existing = uniqueMap.get(row.id);
+      if (!existing) {
+        uniqueMap.set(row.id, row);
+      } else {
+        if (row.emailLogMetadata && (!existing.emailLogMetadata || row.emailLogStatus === 'bounced' || row.emailLogStatus === 'failed')) {
+          uniqueMap.set(row.id, row);
+        }
+      }
+    }
+    return Array.from(uniqueMap.values());
   }
 
   async addCandidate(data: Partial<RoomCandidateData>): Promise<RoomCandidateData> {

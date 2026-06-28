@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 
+import { verifyUserPermission } from '@/lib/auth/rbac';
+
 export async function GET(req: Request) {
+    const authResult = await verifyUserPermission('manage_settings');
+    if (!authResult.authorized) {
+        return NextResponse.json({ error: authResult.error }, { status: 403 });
+    }
+
     const { searchParams } = new URL(req.url);
     const secret = searchParams.get('secret');
     if (secret !== 'vivek-secret-12345') {

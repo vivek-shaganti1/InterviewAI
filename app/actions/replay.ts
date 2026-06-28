@@ -11,7 +11,7 @@ import {
     agentConsensusLogs,
     hiringDecisions
 } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { seedDemoSessionIfEmpty } from "./seed-demo";
 
 export async function getReplaySessionAction(customSessionId?: string) {
@@ -20,19 +20,37 @@ export async function getReplaySessionAction(customSessionId?: string) {
         
         const dbClient = db!;
 
-        // 1. Find the session
+        // Authenticate user & resolve organization
+        const { createClient } = await import("@/lib/supabase/server");
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return { success: false, error: "Unauthorized" };
+
+        const { users } = await import("@/lib/db/schema");
+        const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+        const userRec = userRecs[0];
+        if (!userRec || !userRec.organizationId) {
+            return { success: false, error: "No organization found" };
+        }
+        const orgId = userRec.organizationId;
+
+        // 1. Find the session within user's organization
         let sessionRec = null;
         if (customSessionId) {
-            const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, customSessionId)).limit(1);
+            const sessions = await dbClient.select().from(interviewSessions).where(and(
+                eq(interviewSessions.id, customSessionId),
+                eq(interviewSessions.organizationId, orgId)
+            )).limit(1);
             if (sessions.length > 0) {
                 sessionRec = sessions[0];
             }
         }
 
-        // Fallback to the first completed session or seeded Sarah Connor session
+        // Fallback to the first completed session or seeded session in this org
         if (!sessionRec) {
             const sessions = await dbClient.select()
                 .from(interviewSessions)
+                .where(eq(interviewSessions.organizationId, orgId))
                 .orderBy(desc(interviewSessions.startedAt))
                 .limit(5);
             

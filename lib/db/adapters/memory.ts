@@ -118,7 +118,10 @@ class MemoryInterviewRepository implements IInterviewRepository {
       technicalScore: data.technicalScore || 0, communicationScore: data.communicationScore || 0,
       architectureScore: data.architectureScore || 0, authenticityScore: data.authenticityScore || 0,
       suspiciousClaims: data.suspiciousClaims || [], strengths: data.strengths || [],
-      weaknesses: data.weaknesses || [], createdAt: data.createdAt || new Date(),
+      weaknesses: data.weaknesses || [], 
+      expectedRubric: data.expectedRubric || null,
+      evidence: data.evidence || null,
+      createdAt: data.createdAt || new Date(),
     };
     evaluationsStore.push(r); return r;
   }

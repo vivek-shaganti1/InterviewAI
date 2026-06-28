@@ -17,6 +17,21 @@ export const NextQuestionSchema = z.object({
     expected_answer_keywords: z.array(z.string()).default([]),
     complexity: z.number().min(1).max(10).default(5),
     is_follow_up: z.boolean().default(false),
+    question_type: z.enum(["text", "coding"]).default("text"),
+    coding_metadata: z.object({
+        title: z.string(),
+        description: z.string(),
+        difficulty: z.string(),
+        category: z.string(),
+        visibleTestCases: z.array(z.object({
+            input: z.string(),
+            output: z.string()
+        })).default([]),
+        hiddenTestCases: z.array(z.object({
+            input: z.string(),
+            output: z.string()
+        })).default([])
+    }).optional()
 });
 
 export type NextQuestion = z.infer<typeof NextQuestionSchema>;

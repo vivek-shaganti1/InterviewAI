@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
-import { emailLogs, roomCandidates } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { emailLogs, roomCandidates, candidateInvitations } from "@/lib/db/schema";
+import { eq, desc, and } from "drizzle-orm";
 import { Resend } from "resend";
 
 export async function POST(req: Request) {
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
 
         const emailLog = logs[0];
 
-        // 2. Map Resend event type to deliveryStatus
+        // Idempotency: skip processing if already marked as the target state
         let status = "sent";
         const updateData: any = { updatedAt: new Date() };
 
@@ -77,30 +77,120 @@ export async function POST(req: Request) {
         } else if (eventType === "email.bounced") {
             status = "bounced";
             updateData.bouncedAt = new Date();
+
+            const bouncePayload = body.data?.bounce || {};
+            const bounceType = bouncePayload.bounceType || "";
+            const bounceSubType = bouncePayload.bounceSubType || "";
+            const recipients = bouncePayload.bouncedRecipients || [];
+            const diagnosticCode = recipients[0]?.diagnosticCode || "";
+            const statusStr = recipients[0]?.status || "";
+
+            let reason = "Domain Rejected";
+            const lowerDiag = diagnosticCode.toLowerCase();
+            if (lowerDiag.includes("mailbox full") || lowerDiag.includes("quota exceeded") || lowerDiag.includes("space")) {
+                reason = "Mailbox Full";
+            } else if (lowerDiag.includes("5.1.1") || lowerDiag.includes("unknown") || lowerDiag.includes("invalid") || lowerDiag.includes("does not exist") || statusStr === "5.1.1") {
+                reason = "Invalid Address";
+            } else if (bounceType === "Transient") {
+                reason = "Temporary Failure";
+            } else if (lowerDiag.includes("spf") || lowerDiag.includes("dkim") || lowerDiag.includes("dmarc")) {
+                reason = "DMARC Failure";
+            } else if (lowerDiag.includes("spam") || lowerDiag.includes("blocked") || lowerDiag.includes("blacklisted")) {
+                reason = "Spam Block";
+            } else if (diagnosticCode.length > 0) {
+                reason = "SMTP Error";
+            }
+
+            updateData.metadata = {
+                ...(emailLog.metadata as any || {}),
+                bounceType,
+                bounceSubType,
+                diagnosticCode,
+                smtpStatus: statusStr,
+                bounceReason: reason
+            };
         } else if (eventType === "email.complained") {
             status = "complained";
         }
 
         updateData.deliveryStatus = status;
 
+        if (emailLog.deliveryStatus === status && status !== "opened" && status !== "clicked") {
+            console.log(`[Resend Webhook] Event ${eventType} already processed for log ${emailLog.id}. Skipping idempotently.`);
+            return NextResponse.json({ success: true, message: "Event already processed" });
+        }
+
         // Update email log
         await db.update(emailLogs).set(updateData).where(eq(emailLogs.id, emailLog.id));
         console.log(`[Resend Webhook] Updated email_logs row ${emailLog.id} status to ${status}`);
 
-        // 3. Find and update corresponding room candidate status
-        const candidateRecs = await db.select()
-            .from(roomCandidates)
-            .where(eq(roomCandidates.candidateEmail, emailLog.recipient))
-            .orderBy(desc(roomCandidates.createdAt))
-            .limit(1);
+        // 2. Extract Resend Custom Metadata Tags
+        const tags = body.data?.tags || {};
+        const invitationId = tags.invitationId;
+        const roomId = tags.roomId;
+        const candidateId = tags.candidateId;
+        const recipientEmail = (emailLog.recipient || "").trim().toLowerCase();
 
-        if (candidateRecs.length > 0) {
-            const candidate = candidateRecs[0];
+        let resolvedCandidateRecord = null;
+        let resolvedStrategy = "none";
+
+        // Strategy A: Resolve using invitationId tag metadata
+        if (invitationId) {
+            const invites = await db.select().from(candidateInvitations).where(eq(candidateInvitations.id, invitationId)).limit(1);
+            if (invites.length > 0) {
+                const invite = invites[0];
+                const inviteEmail = invite.candidateEmail.trim().toLowerCase();
+                const matchedCands = await db.select()
+                    .from(roomCandidates)
+                    .where(and(
+                        eq(roomCandidates.roomId, invite.roomId),
+                        eq(roomCandidates.candidateEmail, inviteEmail)
+                    ))
+                    .limit(1);
+                
+                if (matchedCands.length > 0) {
+                    resolvedCandidateRecord = matchedCands[0];
+                    resolvedStrategy = "invitation_metadata_match";
+                }
+            }
+        }
+
+        // Strategy B: Resolve using roomId and normalized email match
+        if (!resolvedCandidateRecord && roomId && recipientEmail) {
+            const matchedCands = await db.select()
+                .from(roomCandidates)
+                .where(and(
+                    eq(roomCandidates.roomId, roomId),
+                    eq(roomCandidates.candidateEmail, recipientEmail)
+                ))
+                .limit(1);
+
+            if (matchedCands.length > 0) {
+                resolvedCandidateRecord = matchedCands[0];
+                resolvedStrategy = "room_and_email_match";
+            }
+        }
+
+        // Strategy C: Fallback to normalized email lookup
+        if (!resolvedCandidateRecord && recipientEmail) {
+            const matchedCands = await db.select()
+                .from(roomCandidates)
+                .where(eq(roomCandidates.candidateEmail, recipientEmail))
+                .orderBy(desc(roomCandidates.createdAt))
+                .limit(1);
+
+            if (matchedCands.length > 0) {
+                resolvedCandidateRecord = matchedCands[0];
+                resolvedStrategy = "email_fallback_match";
+            }
+        }
+
+        // 3. Update room Candidate status
+        if (resolvedCandidateRecord) {
+            const candidate = resolvedCandidateRecord;
             const candidateUpdate: any = {};
 
-            // Map candidate room status
             if (eventType === "email.delivered") {
-                // Only update to delivered if not already joined or completed
                 if (candidate.status === "invited") {
                     candidateUpdate.status = "delivered";
                     candidateUpdate.deliveredAt = new Date();
@@ -112,7 +202,7 @@ export async function POST(req: Request) {
                 }
             } else if (eventType === "email.clicked") {
                 if (candidate.status === "invited" || candidate.status === "delivered" || candidate.status === "opened") {
-                    candidateUpdate.status = "opened"; // Can treat clicked as opened or similar
+                    candidateUpdate.status = "opened";
                 }
             } else if (eventType === "email.bounced") {
                 candidateUpdate.status = "bounced";
@@ -121,10 +211,31 @@ export async function POST(req: Request) {
 
             if (Object.keys(candidateUpdate).length > 0) {
                 await db.update(roomCandidates).set(candidateUpdate).where(eq(roomCandidates.id, candidate.id));
-                console.log(`[Resend Webhook] Updated roomCandidates row ${candidate.id} status to ${candidateUpdate.status || candidate.status}`);
+                console.log(`[Resend Webhook Success] Updated roomCandidates row ${candidate.id} status to ${candidateUpdate.status || candidate.status}`);
             }
+
+            // Structured logging diagnostics
+            console.log("[Resend Webhook Detailed Resolve]", {
+                invitationId: invitationId || null,
+                candidateId: candidateId || null,
+                roomId: roomId || null,
+                recipientEmail,
+                eventType,
+                resolvedVia: resolvedStrategy,
+                roomCandidateId: candidate.id,
+                roomCandidateStatus: candidateUpdate.status || candidate.status,
+                timestamp: new Date().toISOString()
+            });
+
         } else {
-            console.warn(`[Resend Webhook] No matching roomCandidates record found for recipient: ${emailLog.recipient}`);
+            console.warn("[Resend Webhook Resolve Failure]", {
+                invitationId: invitationId || null,
+                candidateId: candidateId || null,
+                roomId: roomId || null,
+                recipientEmail,
+                eventType,
+                timestamp: new Date().toISOString()
+            });
         }
 
         return NextResponse.json({ success: true });

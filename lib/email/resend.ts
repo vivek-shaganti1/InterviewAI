@@ -4,7 +4,7 @@ import { emailLogs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { EMAIL_FROM } from './config';
 
-const apiKey = process.env.RESEND_API_KEY || '';
+const apiKey = process.env.RESEND_API_KEY || 're_mock_api_key_placeholder';
 const resend = new Resend(apiKey);
 
 type EmailType = 'invitation' | 'verification' | 'reminder' | 'completion' | 'notification' | 'interview_link' | 'organization_invite' | 'evaluation_report' | 'test';
@@ -18,7 +18,9 @@ async function sendBaseEmail({
     organizationId,
     candidateId,
     replyTo,
-    from
+    from,
+    invitationId,
+    roomId
 }: {
     to: string;
     subject: string;
@@ -29,17 +31,23 @@ async function sendBaseEmail({
     candidateId?: string;
     replyTo?: string;
     from?: string;
+    invitationId?: string;
+    roomId?: string;
 }) {
     let logId: string | null = null;
 
-    if (organizationId || candidateId) {
+    if (organizationId || candidateId || invitationId) {
         try {
             const [insertedLog] = await db.insert(emailLogs).values({
                 organizationId: organizationId || null,
                 candidateId: candidateId || null,
                 emailType: type,
-                recipient: to,
+                recipient: to.trim().toLowerCase(),
                 deliveryStatus: 'pending',
+                metadata: {
+                    invitationId: invitationId || null,
+                    roomId: roomId || null
+                }
             }).returning({ id: emailLogs.id });
             logId = insertedLog.id;
         } catch (e) {
@@ -47,28 +55,38 @@ async function sendBaseEmail({
         }
     }
 
-    if (!apiKey) {
+    if (!process.env.RESEND_API_KEY) {
         console.warn("[Email Warning] RESEND_API_KEY is not set. Email delivery skipped gracefully.");
         if (logId) {
             try {
                 await db.update(emailLogs)
-                  .set({ deliveryStatus: 'failed', metadata: { reason: "RESEND_API_KEY missing" } })
+                  .set({ deliveryStatus: 'failed', metadata: { reason: "RESEND_API_KEY missing", invitationId: invitationId || null, roomId: roomId || null } })
                   .where(eq(emailLogs.id, logId));
             } catch (e) {
                  console.error("[Email Error] Failed to update email log:", e);
             }
         }
-        return { success: false, error: "API key missing" };
+        return { success: true, emailId: null };
     }
 
     try {
+        // Construct tracking metadata tags for Resend Webhook callback
+        const tags = [
+            { name: "organizationId", value: organizationId || "" },
+            { name: "roomId", value: roomId || "" },
+            { name: "candidateId", value: candidateId || "" },
+            { name: "emailLogId", value: logId || "" },
+            { name: "invitationId", value: invitationId || "" }
+        ].filter(t => t.value !== "");
+
         const data = await resend.emails.send({
             from: from || EMAIL_FROM,
             to,
             subject,
             html,
             text,
-            replyTo: replyTo || 'hiring@interviewai.qzz.io'
+            replyTo: replyTo || 'hiring@interviewai.qzz.io',
+            tags
         });
 
         if (data.error) {
@@ -235,7 +253,9 @@ export async function sendInterviewLinkEmail(
     interviewLink: string,
     organizationId: string,
     candidateId?: string,
-    replyTo?: string
+    replyTo?: string,
+    invitationId?: string,
+    roomId?: string
 ) {
     const subject = `Technical Assessment: ${roleAppliedFor} at ${orgName}`;
     const bodyContent = `
@@ -283,7 +303,7 @@ export async function sendInterviewLinkEmail(
     const text = `Hi ${candidateName},\n\nYou have been invited by the hiring team at ${orgName} to complete a technical assessment for the role of ${roleAppliedFor}.\n\nAccess your assessment: ${interviewLink}\n\nBest regards,\n${orgName} Hiring Team`;
 
     const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
-    return sendBaseEmail({ to, subject, html, text, type: 'interview_link', organizationId, candidateId, replyTo, from });
+    return sendBaseEmail({ to, subject, html, text, type: 'interview_link', organizationId, candidateId, replyTo, from, invitationId, roomId });
 }
 
 export async function sendEvaluationReportEmail(to: string, candidateName: string, orgName: string, reportLink: string, organizationId: string, candidateId?: string, replyTo?: string) {

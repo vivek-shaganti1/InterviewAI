@@ -29,22 +29,32 @@ export async function syncSessionStateAction(sessionId: string, payload: any) {
 
 export async function getLatestSessionStateAction(sessionId: string) {
   try {
-    // Get the most recent autosave
+    // Get all events
     const events = await db.select()
       .from(replayEvents)
       .where(eq(replayEvents.sessionId, sessionId))
-      .orderBy(replayEvents.createdAt); // We'd ideally want descending, but we can just grab the last one.
+      .orderBy(replayEvents.createdAt);
     
-    // Reverse array to get latest
     const autosaves = events.filter(e => e.eventType === "autosave").reverse();
+    const timelineEvents = events.filter(e => e.eventType !== "autosave");
     
-    if (autosaves.length > 0) {
-      return { success: true, data: autosaves[0].metadata };
-    }
-    
-    return { success: true, data: null };
+    return { 
+      success: true, 
+      data: autosaves.length > 0 ? autosaves[0].metadata : null,
+      events: timelineEvents.map(e => {
+        const date = e.createdAt ? new Date(e.createdAt) : new Date();
+        const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const metadata = e.metadata as any || {};
+        return {
+          time: timeStr,
+          type: e.eventType,
+          msg: metadata.message || metadata.action || `Event: ${e.eventType}`,
+          alert: ["fullscreen_exit", "tab_switch", "copy_attempt", "paste_attempt", "focus_loss", "right_click_attempt"].includes(e.eventType)
+        };
+      })
+    };
   } catch (error) {
     console.error("Failed to fetch session state:", error);
-    return { success: false, data: null };
+    return { success: false, data: null, events: [] };
   }
 }

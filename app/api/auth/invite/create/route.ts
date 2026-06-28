@@ -1,61 +1,115 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
-import { candidateInvitations, auditTrail } from "@/lib/db/schema";
+import { candidateInvitations, auditTrail, candidates, roomCandidates, organizations, interviewRooms } from "@/lib/db/schema";
 import { randomUUID } from "crypto";
 import { sendInterviewLinkEmail } from "@/lib/email/resend";
-import { organizations, interviewRooms } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 
 export async function POST(req: Request) {
     try {
         const { organizationId, roomId, candidateEmail, candidateName, recruiterEmail } = await req.json();
 
-        if (!organizationId || !roomId || !candidateEmail || !candidateName) {
-            return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+        // Fetch Room to verify capacity
+        const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
+        const room = roomRes[0];
+        if (!room) {
+            return NextResponse.json({ error: "Room not found" }, { status: 404 });
+        }
+
+        // Audit Capacity: Verify only active candidates count toward room capacity limit
+        const allRoomCands = await db.select().from(roomCandidates).where(eq(roomCandidates.roomId, roomId));
+        const activeCount = allRoomCands.filter(c => 
+            c.status !== 'expired' && 
+            c.status !== 'bounced' && 
+            c.status !== 'failed' && 
+            c.pipelineStatus !== 'rejected' && 
+            c.pipelineStatus !== 'archived'
+        ).length;
+
+        if (activeCount >= room.maxCandidates) {
+            return NextResponse.json({ error: "Room Full: Capacity reached." }, { status: 400 });
         }
 
         const token = randomUUID();
-        
-        // 1. Create Invite
-        const [invite] = await db.insert(candidateInvitations).values({
-            organizationId,
-            roomId,
-            candidateEmail,
-            candidateName,
-            token,
-            status: 'pending',
-            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days expiration
-        }).returning();
+        const email = candidateEmail.trim().toLowerCase();
 
-        console.log("[INVITE_CREATED] Invitation record written to database", {
-            inviteId: invite.id,
-            organizationId,
-            roomId,
-            candidateEmail
+        // Wrap operations inside a single transaction to prevent inconsistencies
+        const { invite, candidateId, roomCandId } = await db.transaction(async (tx) => {
+            // 1. Ensure Candidate exists
+            let candidateId: string;
+            const existingCandidates = await tx.select().from(candidates).where(
+                and(eq(candidates.email, email), eq(candidates.organizationId, organizationId))
+            );
+
+            if (existingCandidates.length > 0) {
+                candidateId = existingCandidates[0].id;
+            } else {
+                const [newCand] = await tx.insert(candidates).values({
+                    email,
+                    fullName: candidateName,
+                    organizationId
+                }).returning({ id: candidates.id });
+                candidateId = newCand.id;
+            }
+
+            // 2. Ensure roomCandidates record exists
+            let roomCandId: string;
+            const existingRoomCands = await tx.select().from(roomCandidates).where(
+                and(eq(roomCandidates.roomId, roomId), eq(roomCandidates.candidateEmail, email))
+            );
+
+            if (existingRoomCands.length > 0) {
+                roomCandId = existingRoomCands[0].id;
+            } else {
+                const [newRoomCand] = await tx.insert(roomCandidates).values({
+                    roomId,
+                    candidateEmail: email,
+                    candidateName,
+                    status: 'invited'
+                }).returning({ id: roomCandidates.id });
+                roomCandId = newRoomCand.id;
+            }
+
+            // 3. Create Invite
+            const [newInvite] = await tx.insert(candidateInvitations).values({
+                organizationId,
+                roomId,
+                candidateEmail: email,
+                candidateName,
+                token,
+                status: 'pending',
+                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days expiration
+            }).returning();
+
+            // 4. Audit Trail
+            await tx.insert(auditTrail).values({
+                candidateEmail: email,
+                organizationId,
+                roomId,
+                inviteId: newInvite.id,
+                action: 'invite_created',
+                metadata: { message: "Recruiter generated single-use invite token" }
+            });
+
+            return { invite: newInvite, candidateId, roomCandId };
         });
 
-        // 2. Audit Trail
-        await db.insert(auditTrail).values({
-            candidateEmail,
+        console.log("[INVITE_CREATED] Invitation record and room candidate written transactional to database", {
+            inviteId: invite.id,
             organizationId,
             roomId,
-            inviteId: invite.id,
-            action: 'invite_created',
-            metadata: { message: "Recruiter generated single-use invite token" }
+            candidateEmail: email
         });
 
         // 3. Fetch Organization and Room for email template
         const orgRes = await db.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
         const orgName = orgRes[0]?.name || "An Organization";
 
-        const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
-        const role = roomRes[0]?.name || "a position";
-        const roomCode = roomRes[0]?.roomCode || "";
+        const roomRes2 = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
+        const role = roomRes2[0]?.name || "a position";
+        const roomCode = roomRes2[0]?.roomCode || "";
 
         // Fallback resolution strategy for base URL:
-        // Priority 1: process.env.NEXT_PUBLIC_APP_URL
-        // Priority 2: req.headers.get("origin")
-        // Priority 3: req.headers.get("host")
         let baseUrl = process.env.NEXT_PUBLIC_APP_URL || req.headers.get("origin") || "";
         if (!baseUrl) {
             const host = req.headers.get("host");
@@ -73,29 +127,32 @@ export async function POST(req: Request) {
             inviteId: invite.id,
             organizationId,
             roomId,
-            candidateEmail,
+            candidateEmail: email,
             inviteUrl
         });
 
         // 4. Send Email via Resend
         let emailSent = false;
+        let dispatchError = "";
         console.log("[EMAIL_DISPATCH_STARTED] Initiating email delivery via Resend provider", {
             inviteId: invite.id,
             organizationId,
             roomId,
-            candidateEmail
+            candidateEmail: email
         });
 
         try {
             const emailResult = await sendInterviewLinkEmail(
-                candidateEmail,
+                email,
                 candidateName,
                 orgName,
                 role,
                 inviteUrl,
                 organizationId,
-                undefined,
-                recruiterEmail || undefined
+                candidateId,
+                recruiterEmail || undefined,
+                invite.id,
+                roomId
             );
             
             emailSent = emailResult.success;
@@ -104,26 +161,41 @@ export async function POST(req: Request) {
                     inviteId: invite.id,
                     organizationId,
                     roomId,
-                    candidateEmail,
+                    candidateEmail: email,
                     providerId: emailResult.id
                 });
             } else {
+                dispatchError = emailResult.error || "Unknown provider error";
                 console.warn("[EMAIL_DISPATCH_FAILED] Email dispatch failed", {
                     inviteId: invite.id,
                     organizationId,
                     roomId,
-                    candidateEmail,
-                    error: emailResult.error || "Unknown provider error"
+                    candidateEmail: email,
+                    error: dispatchError
                 });
             }
         } catch (emailErr: any) {
+            dispatchError = emailErr instanceof Error ? emailErr.message : String(emailErr);
             console.error("[EMAIL_DISPATCH_FAILED] Email dispatch threw exception", {
                 inviteId: invite.id,
                 organizationId,
                 roomId,
-                candidateEmail,
-                error: emailErr instanceof Error ? emailErr.message : String(emailErr)
+                candidateEmail: email,
+                error: dispatchError
             });
+        }
+
+        if (!emailSent) {
+            // Update candidate status to failed since the recipient cannot receive it
+            await db.update(roomCandidates)
+                .set({ status: 'failed' })
+                .where(eq(roomCandidates.id, roomCandId));
+
+            return NextResponse.json({
+                success: false,
+                error: "DELIVERY FAILED",
+                message: dispatchError || "Email dispatch failed"
+            }, { status: 400 });
         }
 
         return NextResponse.json({

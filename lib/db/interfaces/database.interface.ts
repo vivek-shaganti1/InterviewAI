@@ -58,6 +58,8 @@ export interface EvaluationReportData {
   suspiciousClaims?: string[];
   strengths?: string[];
   weaknesses?: string[];
+  expectedRubric?: string | null;
+  evidence?: any | null;
   createdAt: Date;
 }
 

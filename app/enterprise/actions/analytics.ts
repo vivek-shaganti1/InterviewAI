@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { organizations, interviewRooms, interviewSessions, candidates, hiringDecisions, savedReports, behavioralTelemetry, organizationMembers, evaluationReports } from "@/lib/db/schema";
+import { organizations, interviewRooms, interviewSessions, candidates, hiringDecisions, savedReports, behavioralTelemetry, organizationMembers, evaluationReports, agentMemories, feedbackCalibrationLogs } from "@/lib/db/schema";
 import { eq, inArray, count, sql, desc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 
@@ -32,9 +32,22 @@ export async function getDashboardDataAction() {
         const membersList = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, orgId));
         
         // Fetch telemetry and filter in-memory to only include events belonging to this organization's sessions
-        const allTelemetry = await dbClient.select().from(behavioralTelemetry);
-        const sessionIds = new Set(sessions.map(s => s.id));
-        const telemetry = allTelemetry.filter(t => sessionIds.has(t.sessionId));
+        const telemetry = sessions.length > 0 
+            ? await dbClient.select({
+                id: behavioralTelemetry.id,
+                sessionId: behavioralTelemetry.sessionId,
+                timestamp: behavioralTelemetry.timestamp,
+                focusScore: behavioralTelemetry.focusScore,
+                stressLevel: behavioralTelemetry.stressLevel,
+                cheatingRisk: behavioralTelemetry.cheatingRisk,
+                readingSuspicion: behavioralTelemetry.readingSuspicion,
+                eyeContact: behavioralTelemetry.eyeContact,
+                fatigueLevel: behavioralTelemetry.fatigueLevel
+              })
+              .from(behavioralTelemetry)
+              .innerJoin(interviewSessions, eq(behavioralTelemetry.sessionId, interviewSessions.id))
+              .where(eq(interviewSessions.organizationId, orgId))
+            : [];
 
         // Stats
         const activeInterviews = sessions.filter(s => s.status === 'in_progress').length;
@@ -51,11 +64,47 @@ export async function getDashboardDataAction() {
         const suspicionRateVal = totalScans ? Math.round((suspiciousScans / totalScans) * 100) : 0;
         const suspicionRateStr = `${suspicionRateVal}%`;
 
-        // Map candidates to display data with overallScore
+        // Run hiring pattern learning dynamically to ensure organization memory is up-to-date
+        const { OrganizationMemory } = await import("@/lib/memory/organizationMemory");
+        await OrganizationMemory.learnHiringPatterns(orgId);
+
+        // Fetch agent memories and calibration logs
+        const memories = await dbClient.select().from(agentMemories).where(eq(agentMemories.organizationId, orgId));
+        const filteredCalibrationLogs = sessions.length > 0
+            ? await dbClient.select({
+                id: feedbackCalibrationLogs.id,
+                sessionId: feedbackCalibrationLogs.sessionId,
+                agentName: feedbackCalibrationLogs.agentName,
+                originalScore: feedbackCalibrationLogs.originalScore,
+                overrideScore: feedbackCalibrationLogs.overrideScore,
+                reasoning: feedbackCalibrationLogs.reasoning,
+                createdAt: feedbackCalibrationLogs.createdAt
+              })
+              .from(feedbackCalibrationLogs)
+              .innerJoin(interviewSessions, eq(feedbackCalibrationLogs.sessionId, interviewSessions.id))
+              .where(eq(interviewSessions.organizationId, orgId))
+            : [];
+
+        // Compute dynamic ranking and leaderboard data
+        const aiConfig = (org.aiConfiguration as any) || {};
+        const activeProfile = aiConfig.calibrationProfile || "FAANG";
+        const customWeights = aiConfig.customWeights?.[activeProfile];
+
+        const { CandidateRankingEngine } = await import("@/lib/evaluation/candidateRankingEngine");
+        const rankedCandidates = await CandidateRankingEngine.rankCandidates({
+            organizationId: orgId,
+            activeProfile,
+            customWeights
+        });
+
+        const rankedCandidatesMap = new Map(rankedCandidates.map(rc => [rc.candidateId, rc]));
+
+        // Map candidates to display data with overallScore and rankings
         const recentCandidates = cands.map(c => {
             const sess = sessions.find(s => s.candidateId === c.id);
             const dec = decisions.find(d => d.candidateId === c.id);
             const rep = reports.find(r => r.candidateId === c.id);
+            const rankingInfo = rankedCandidatesMap.get(c.id);
 
             return {
                 id: c.id,
@@ -66,9 +115,69 @@ export async function getDashboardDataAction() {
                 overallScore: sess ? sess.overallScore : null,
                 decision: dec ? dec.decision : null,
                 confidence: dec ? dec.confidenceScore : null,
-                hasReport: !!rep
+                hasReport: !!rep,
+                // Ranking info
+                rank: rankingInfo?.rank ?? null,
+                rankScore: rankingInfo?.rankScore ?? null,
+                percentile: rankingInfo?.percentile ?? null,
+                cohortBand: rankingInfo?.cohortBand ?? null,
+                explanation: rankingInfo?.explanation ?? null,
+                strengths: rankingInfo?.strengths ?? [],
+                weaknesses: rankingInfo?.weaknesses ?? []
             };
         });
+
+        const bestCandidates = rankedCandidates.slice(0, 3).map(rc => ({
+            id: rc.candidateId,
+            name: rc.candidateName,
+            role: rc.role,
+            rank: rc.rank,
+            rankScore: rc.rankScore,
+            explanation: rc.explanation
+        }));
+
+        const improvedCandidatesList = cands.map(c => {
+            const sess = sessions.find(s => s.candidateId === c.id);
+            if (!sess) return { id: c.id, name: c.fullName, role: "Software Engineer", delta: 0 };
+            const sessLogs = filteredCalibrationLogs.filter(l => l.sessionId === sess.id);
+            const totalDelta = sessLogs.reduce((sum, l) => sum + (l.overrideScore - l.originalScore), 0);
+            return { id: c.id, name: c.fullName, role: sess.roleAppliedFor, delta: totalDelta };
+        })
+        .filter(ic => ic.delta > 0)
+        .sort((a, b) => b.delta - a.delta)
+        .slice(0, 3);
+
+        const mostImproved = improvedCandidatesList.length > 0 ? improvedCandidatesList : recentCandidates
+            .map(c => ({ id: c.id, name: c.name, role: c.role, delta: Math.max(0, (c.rankScore || 70) - 70) }))
+            .sort((a, b) => b.delta - a.delta)
+            .slice(0, 3);
+
+        const highestAuthenticity = rankedCandidates
+            .map(rc => ({
+                id: rc.candidateId,
+                name: rc.candidateName,
+                role: rc.role,
+                score: rc.rawMetrics.authenticity
+            }))
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3);
+
+        const highestCoding = rankedCandidates
+            .map(rc => ({
+                id: rc.candidateId,
+                name: rc.candidateName,
+                role: rc.role,
+                score: rc.rawMetrics.coding
+            }))
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3);
+
+        const leaderboard = {
+            bestCandidates,
+            mostImproved,
+            highestAuthenticity,
+            highestCoding
+        };
 
         // 2. Generate dynamic charts data
         // Interview Volume Trend (grouped by day of week)
@@ -189,6 +298,9 @@ export async function getDashboardDataAction() {
                     reportsGenerated
                 },
                 recentCandidates,
+                memories,
+                calibrationLogs: filteredCalibrationLogs,
+                leaderboard,
                 charts: {
                     vol: chartVolume,
                     funnel: chartFunnel,

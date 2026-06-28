@@ -6,6 +6,7 @@ import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, users, organizations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { createAuditLog } from "@/lib/auth/audit";
 export async function login(formData: FormData) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || url.includes('placeholder')) {
@@ -46,7 +47,7 @@ export async function login(formData: FormData) {
     }
 
     if (userRole === 'manager') {
-      const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+      let memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
       if (memberships.length === 0) {
         // Auto-create default organization
         const orgName = `${user.user_metadata?.full_name || 'My'} Organization`;
@@ -69,9 +70,21 @@ export async function login(formData: FormData) {
           });
         });
         
-        revalidatePath('/', 'layout')
-        return { redirect: '/enterprise/dashboard' }
+        memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
       }
+
+      // Log successful login
+      const orgId = memberships.length > 0 ? memberships[0].organizationId : null;
+      await createAuditLog({
+        userId: user.id,
+        userEmail: user.email,
+        organizationId: orgId,
+        action: "login",
+        targetType: "user",
+        targetId: user.id,
+        severity: "info",
+        metadata: { email: user.email }
+      });
     }
   }
 

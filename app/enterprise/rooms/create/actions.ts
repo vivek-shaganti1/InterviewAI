@@ -8,6 +8,9 @@ import { db } from "@/lib/db";
 import { organizations, recruiters, users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
+import { verifyUserPermission } from "@/lib/auth/rbac";
+import { createAuditLog } from "@/lib/auth/audit";
+
 export async function createRoomAction(data: {
     name: string;
     duration: number;
@@ -25,28 +28,23 @@ export async function createRoomAction(data: {
 }) {
     if (!db) throw new Error("Database not initialized");
 
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) throw new Error("Unauthorized");
-
-    // Make sure the auth user has a users row
-    const existingUser = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
-    if (existingUser.length === 0 || !existingUser[0].organizationId) {
-        throw new Error("No organization configured. Please complete onboarding first.");
+    const authResult = await verifyUserPermission('create_room');
+    if (!authResult.authorized) {
+        throw new Error(authResult.error);
     }
 
-    const orgId = existingUser[0].organizationId;
+    const orgId = authResult.orgId!;
+    const userId = authResult.user!.id;
 
     // 2. Ensure a recruiter exists (FK chain: users -> recruiters -> interview_rooms.created_by)
-    const existingRecruiter = await db.select().from(recruiters).where(eq(recruiters.id, user.id)).limit(1);
+    const existingRecruiter = await db.select().from(recruiters).where(eq(recruiters.id, userId)).limit(1);
     if (existingRecruiter.length === 0) {
         await db.insert(recruiters).values({
-            id: user.id,
+            id: userId,
             department: "Engineering",
         } as any);
     }
-    const recruiterId = user.id;
+    const recruiterId = userId;
 
     // 3. Build room config
     const roomConfig: RoomConfig = {
@@ -80,6 +78,17 @@ export async function createRoomAction(data: {
         roomConfig,
         maxCandidates: 20,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+
+    await createAuditLog({
+        userId: authResult.user?.id,
+        userEmail: authResult.userEmail,
+        organizationId: authResult.orgId,
+        action: "create_room",
+        targetType: "room",
+        targetId: newRoom.id,
+        severity: "info",
+        metadata: { name: data.name, codingEnabled: data.codingEnabled }
     });
 
     revalidatePath("/enterprise/rooms");

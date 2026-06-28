@@ -99,6 +99,8 @@ export const interviewSessions = pgTable('interview_sessions', {
     overallScore: integer('overall_score'),
     hiringDecision: text('hiring_decision'),
     integrityStatus: text('integrity_status').default('GOOD'), // 'GOOD', 'FLAGGED'
+    modelVersion: text('model_version').default('stable'),
+    state: text('state').default('INTRODUCTION'),
 });
 
 // 6. Candidate Memory States
@@ -136,6 +138,8 @@ export const evaluationReports = pgTable('evaluation_reports', {
     suspiciousClaims: jsonb('suspicious_claims'), // Array of strings
     strengths: jsonb('strengths'),
     weaknesses: jsonb('weaknesses'),
+    expectedRubric: text('expected_rubric'), // Grounding expected rubric
+    evidence: jsonb('evidence'), // Grounding evidence chain for scoring explanation
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -468,9 +472,18 @@ export const hiringDecisions = pgTable('hiring_decisions', {
     // Cheating / Suspicion
     suspicionScore: integer('suspicion_score'),
     cheatingImpactApplied: text('cheating_impact_applied'), // Note about how suspicion lowered score
+    authenticityScore: integer('authenticity_score'),
+    truthConfidenceScore: integer('truth_confidence_score'),
+    contradictionList: jsonb('contradiction_list'),
 
     // Exec Summary
     executiveSummary: text('executive_summary').notNull(),
+    
+    // Calibration & Self-evaluation additions
+    calibrationProfile: text('calibration_profile'), // 'Startup', 'FAANG', 'AI Company', 'Consulting'
+    interviewQualityScore: jsonb('interview_quality_score'), // { question_quality, difficulty_progression, coverage, bias_risk }
+    evidenceChain: jsonb('evidence_chain'),
+    
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -554,4 +567,94 @@ export const assessmentIntegritySummaryRelations = relations(assessmentIntegrity
         references: [interviewSessions.id],
     }),
 }));
+
+// v3/v4 Additions
+export const candidateKnowledgeGraphs = pgTable('candidate_knowledge_graphs', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    candidateId: uuid('candidate_id').references(() => candidates.id).notNull(),
+    skills: jsonb('skills').default([]),
+    experience: jsonb('experience').default([]),
+    education: jsonb('education').default([]),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const jobKnowledgeGraphs = pgTable('job_knowledge_graphs', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    jobDescription: text('job_description').notNull(),
+    roleClassification: text('role_classification'),
+    skills: jsonb('skills').default([]),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const feedbackCalibrationLogs = pgTable('feedback_calibration_logs', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
+    agentName: text('agent_name').notNull(),
+    originalScore: integer('original_score').notNull(),
+    overrideScore: integer('override_score').notNull(),
+    reasoning: text('reasoning'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const agentMemories = pgTable('agent_memories', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').references(() => organizations.id).notNull(),
+    agentName: text('agent_name').notNull(),
+    memoryData: jsonb('memory_data').default({}),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const candidateKnowledgeGraphsRelations = relations(candidateKnowledgeGraphs, ({ one }) => ({
+    candidate: one(candidates, {
+        fields: [candidateKnowledgeGraphs.candidateId],
+        references: [candidates.id],
+    }),
+}));
+
+export const jobKnowledgeGraphsRelations = relations(jobKnowledgeGraphs, ({ one }) => ({
+    organization: one(organizations, {
+        fields: [jobKnowledgeGraphs.organizationId],
+        references: [organizations.id],
+    }),
+}));
+
+export const feedbackCalibrationLogsRelations = relations(feedbackCalibrationLogs, ({ one }) => ({
+    session: one(interviewSessions, {
+        fields: [feedbackCalibrationLogs.sessionId],
+        references: [interviewSessions.id],
+    }),
+}));
+
+export const agentMemoriesRelations = relations(agentMemories, ({ one }) => ({
+    organization: one(organizations, {
+        fields: [agentMemories.organizationId],
+        references: [organizations.id],
+    }),
+}));
+
+// 22. Security Audit Logs
+export const securityAuditLogs = pgTable('security_audit_logs', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id'),
+    userEmail: text('user_email'),
+    organizationId: uuid('organization_id').references(() => organizations.id),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    severity: text('severity').default('info').notNull(),
+    metadata: jsonb('metadata'),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const securityAuditLogsRelations = relations(securityAuditLogs, ({ one }) => ({
+    organization: one(organizations, {
+        fields: [securityAuditLogs.organizationId],
+        references: [organizations.id],
+    }),
+}));
+
+
 

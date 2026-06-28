@@ -30,15 +30,39 @@ export async function GET(request: Request) {
   try {
     const dbClient = db!;
 
+    // 1. Authenticate user
+    const { createClient: createServerClient } = await import("@/lib/supabase/server");
+    const supabase = await createServerClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { users } = await import("@/lib/db/schema");
+    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+    if (!userRec || !userRec.organizationId) {
+      return NextResponse.json({ error: "No organization configured" }, { status: 403 });
+    }
+
     // 0. Caching check: Return cached PDF if it already exists to avoid regeneration
-    const existingReports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, reportId)).limit(1);
+    const existingReports = await dbClient.select().from(savedReports).where(and(
+      eq(savedReports.sessionId, reportId),
+      eq(savedReports.organizationId, userRec.organizationId)
+    )).limit(1);
     if (existingReports.length > 0) {
       console.log(`[Cache Hit] PDF report for session ${reportId} already exists in database.`);
       
-      const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, reportId)).limit(1);
+      const sessions = await dbClient.select().from(interviewSessions).where(and(
+        eq(interviewSessions.id, reportId),
+        eq(interviewSessions.organizationId, userRec.organizationId)
+      )).limit(1);
       let candName = "Candidate";
       if (sessions.length > 0) {
-        const cands = await dbClient.select().from(candidates).where(eq(candidates.id, sessions[0].candidateId)).limit(1);
+        const cands = await dbClient.select().from(candidates).where(and(
+          eq(candidates.id, sessions[0].candidateId),
+          eq(candidates.organizationId, userRec.organizationId)
+        )).limit(1);
         if (cands.length > 0) candName = cands[0].fullName;
       }
       
@@ -56,8 +80,10 @@ export async function GET(request: Request) {
       }
     }
 
-    // 1. Fetch Session
-    const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, reportId)).limit(1);
+    const sessions = await dbClient.select().from(interviewSessions).where(and(
+      eq(interviewSessions.id, reportId),
+      eq(interviewSessions.organizationId, userRec.organizationId)
+    )).limit(1);
     if (sessions.length === 0) {
       return NextResponse.json({ error: "Interview session not found" }, { status: 404 });
     }

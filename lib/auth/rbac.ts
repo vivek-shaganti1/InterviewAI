@@ -1,0 +1,145 @@
+import { db } from "@/lib/db/adapters/postgres";
+import { users, organizationMembers, organizations } from "@/lib/db/schema";
+import { eq, and } from "drizzle-orm";
+import { createClient } from "@/utils/supabase/server";
+
+export type EnterpriseRole = 'admin' | 'recruiter' | 'hiring_manager' | 'observer';
+
+export type Permission =
+  | 'view_dashboard'
+  | 'view_candidates'
+  | 'invite_candidate'
+  | 'create_room'
+  | 'delete_room'
+  | 'view_reports'
+  | 'export_data'
+  | 'override_score'
+  | 'manage_team'
+  | 'manage_settings'
+  | 'view_audit_logs'
+  | 'update_memories';
+
+export const ROLE_PERMISSIONS: Record<EnterpriseRole, Permission[]> = {
+  admin: [
+    'view_dashboard',
+    'view_candidates',
+    'invite_candidate',
+    'create_room',
+    'delete_room',
+    'view_reports',
+    'export_data',
+    'override_score',
+    'manage_team',
+    'manage_settings',
+    'view_audit_logs',
+    'update_memories'
+  ],
+  recruiter: [
+    'view_dashboard',
+    'view_candidates',
+    'invite_candidate',
+    'create_room',
+    'view_reports',
+    'export_data',
+    'override_score',
+    'update_memories'
+  ],
+  hiring_manager: [
+    'view_dashboard',
+    'view_candidates',
+    'invite_candidate',
+    'create_room',
+    'view_reports'
+  ],
+  observer: [
+    'view_dashboard',
+    'view_candidates',
+    'view_reports'
+  ]
+};
+
+export function hasPermission(role: EnterpriseRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role]?.includes(permission) || false;
+}
+
+/**
+ * Server Action/API Helper to verify user has specific permission.
+ * Resolves user from Supabase auth, looks up database role, and verifies permissions.
+ */
+export let mockUserOverride: { id: string; email: string; user_metadata?: { role?: string } } | null = null;
+
+export function setMockUserOverride(user: typeof mockUserOverride) {
+  mockUserOverride = user;
+}
+
+export async function verifyUserPermission(permission: Permission) {
+  try {
+    let user: any = null;
+    if (mockUserOverride) {
+      user = mockUserOverride;
+    } else {
+      const supabase = await createClient();
+      const res = await supabase.auth.getUser();
+      user = res.data.user;
+    }
+
+    if (!user) {
+      return { authorized: false, error: 'Unauthorized', user: null, orgId: null, role: null };
+    }
+
+    const dbClient = db!;
+    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const userRec = userRecs[0];
+    if (!userRec || !userRec.organizationId) {
+      return { authorized: false, error: 'No organization configured', user, orgId: null, role: null };
+    }
+
+    const orgId = userRec.organizationId;
+
+    // Get membership record to resolve role
+    const memberships = await dbClient.select().from(organizationMembers)
+      .where(and(
+        eq(organizationMembers.organizationId, orgId),
+        eq(organizationMembers.userId, user.id)
+      ))
+      .limit(1);
+
+    if (memberships.length === 0) {
+      return { authorized: false, error: 'Access Denied: Not a member of the organization', user, orgId, role: null };
+    }
+
+    let roleStr = memberships[0].role.toLowerCase() as EnterpriseRole;
+    
+    // Normalize role string (e.g. legacy manager -> recruiter)
+    if (roleStr === 'manager' as any) {
+      roleStr = 'recruiter';
+    }
+
+    // Verify org owner is always admin
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    if (orgs.length > 0 && orgs[0].ownerId === user.id) {
+      roleStr = 'admin';
+    }
+
+    if (!hasPermission(roleStr, permission)) {
+      return { 
+        authorized: false, 
+        error: `Access Denied: Role "${roleStr}" lacks "${permission}" permission`, 
+        user, 
+        orgId, 
+        role: roleStr 
+      };
+    }
+
+    return { 
+      authorized: true, 
+      user, 
+      orgId, 
+      role: roleStr, 
+      userEmail: user.email 
+    };
+  } catch (err: any) {
+    console.error(`Permission check error for ${permission}:`, err);
+    return { authorized: false, error: err.message || 'Permission check failed', user: null, orgId: null, role: null };
+  }
+}

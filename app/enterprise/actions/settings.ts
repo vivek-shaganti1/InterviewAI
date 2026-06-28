@@ -45,6 +45,9 @@ export async function updateProfileSettings(payload: {
   }
 }
 
+import { verifyUserPermission } from "@/lib/auth/rbac";
+import { createAuditLog } from "@/lib/auth/audit";
+
 export async function updateOrganizationSettings(payload: { 
   name: string;
   logoUrl?: string;
@@ -56,36 +59,12 @@ export async function updateOrganizationSettings(payload: {
   aiConfiguration?: any;
 }) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return { success: false, error: "Unauthorized" };
+    const authResult = await verifyUserPermission('manage_settings');
+    if (!authResult.authorized) {
+      return { success: false, error: authResult.error };
     }
 
     const dbClient = db!;
-    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
-      return { success: false, error: "No organization configured" };
-    }
-
-    // Verify current user is admin or owner
-    const memberships = await dbClient.select().from(organizationMembers)
-      .where(and(
-        eq(organizationMembers.organizationId, userRec.organizationId),
-        eq(organizationMembers.userId, user.id)
-      ))
-      .limit(1);
-    
-    if (memberships.length === 0) {
-      return { success: false, error: "Access Denied: Not a member of the organization" };
-    }
-
-    const role = memberships[0].role;
-    if (role !== "owner" && role !== "admin" && role !== "org_admin" && role !== "super_admin") {
-      return { success: false, error: "Access Denied: Requires Administrator permissions" };
-    }
-
     await dbClient.update(organizations)
       .set({ 
         name: payload.name,
@@ -97,12 +76,109 @@ export async function updateOrganizationSettings(payload: {
         brandColor: payload.brandColor,
         aiConfiguration: payload.aiConfiguration
       })
-      .where(eq(organizations.id, userRec.organizationId));
+      .where(eq(organizations.id, authResult.orgId!));
+
+    await createAuditLog({
+      userId: authResult.user?.id,
+      userEmail: authResult.userEmail,
+      organizationId: authResult.orgId,
+      action: "update_settings",
+      targetType: "organization",
+      targetId: authResult.orgId,
+      severity: "info",
+      metadata: { name: payload.name }
+    });
 
     revalidatePath("/", "layout");
     return { success: true };
   } catch (err: any) {
     console.error("Failed to update organization settings:", err);
     return { success: false, error: err.message || "Failed to update organization settings." };
+  }
+}
+
+export async function updateCalibrationProfileAction(profile: string) {
+  try {
+    const authResult = await verifyUserPermission('manage_settings');
+    if (!authResult.authorized) {
+      return { success: false, error: authResult.error };
+    }
+
+    const dbClient = db!;
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
+    const org = orgs[0];
+    if (!org) return { success: false, error: "Organization not found" };
+
+    const currentConfig = (org.aiConfiguration as any) || {};
+    const newConfig = {
+      ...currentConfig,
+      calibrationProfile: profile
+    };
+
+    await dbClient.update(organizations)
+      .set({ aiConfiguration: newConfig })
+      .where(eq(organizations.id, authResult.orgId!));
+
+    await createAuditLog({
+      userId: authResult.user?.id,
+      userEmail: authResult.userEmail,
+      organizationId: authResult.orgId,
+      action: "update_calibration_profile",
+      targetType: "organization",
+      targetId: authResult.orgId,
+      severity: "info",
+      metadata: { profile }
+    });
+
+    revalidatePath("/", "layout");
+    return { success: true };
+  } catch (err: any) {
+    console.error("Failed to update calibration profile:", err);
+    return { success: false, error: err.message || "Failed to update calibration profile." };
+  }
+}
+
+export async function saveCustomWeightsAction(profile: string, weights: any) {
+  try {
+    const authResult = await verifyUserPermission('manage_settings');
+    if (!authResult.authorized) {
+      return { success: false, error: authResult.error };
+    }
+
+    const dbClient = db!;
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
+    const org = orgs[0];
+    if (!org) return { success: false, error: "Organization not found" };
+
+    const currentConfig = (org.aiConfiguration as any) || {};
+    const customWeights = currentConfig.customWeights || {};
+    customWeights[profile] = weights;
+
+    const newConfig = {
+      ...currentConfig,
+      calibrationProfile: profile,
+      customWeights
+    };
+
+    await dbClient.update(organizations)
+      .set({ aiConfiguration: newConfig })
+      .where(eq(organizations.id, authResult.orgId!));
+
+    await createAuditLog({
+      userId: authResult.user?.id,
+      userEmail: authResult.userEmail,
+      organizationId: authResult.orgId,
+      action: "save_custom_weights",
+      targetType: "organization",
+      targetId: authResult.orgId,
+      severity: "info",
+      metadata: { profile, weights }
+    });
+
+    revalidatePath("/", "layout");
+    return { success: true };
+  } catch (err: any) {
+    console.error("Failed to save custom weights:", err);
+    return { success: false, error: err.message || "Failed to save custom weights." };
   }
 }

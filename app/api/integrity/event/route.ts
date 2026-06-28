@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db/adapters/postgres";
-import { assessmentIntegrityEvents } from "@/lib/db/schema";
+import { InterviewIntelligenceBus } from "@/lib/orchestration/intelligenceBus";
 
 export async function POST(req: Request) {
   try {
@@ -10,16 +9,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    const [newEvent] = await db.insert(assessmentIntegrityEvents).values({
+    // Publish to the central Intelligence Bus
+    await InterviewIntelligenceBus.publishEvent({
       sessionId,
-      userId: userId || null,
       eventType,
-      eventData: eventData || {},
-    }).returning();
+      metadata: { ...eventData, userId }
+    });
 
-    return NextResponse.json({ success: true, event: newEvent });
+    return NextResponse.json({ success: true });
   } catch (err: any) {
-    console.error("Failed to store integrity event:", err);
+    console.error("Failed to route integrity event through Bus:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
