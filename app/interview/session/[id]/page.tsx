@@ -837,7 +837,24 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     suspicionIndex: cheatingRisk === "High" ? 80 : 10,
                     phase: session.state,
                     question: questions[currentQuestion] || "Generate interview questions",
-                    // Map history structure or current transcript status
+                    questionNumber: currentQuestion + 1,
+                    difficulty: difficulty,
+                    timeLeft: timeLeft,
+                    isSpeaking: isSpeaking,
+                    speechPace: speechPace,
+                    energyLevel: energyLevel,
+                    speechDuration: speechDuration,
+                    tabSwitchCount: tabSwitchCount,
+                    copyPasteDetected: copyPasteDetected,
+                    isFullScreen: isFullScreen,
+                    webcamStatus: eyeContactScore > 0 ? "active" : "inactive",
+                    micStatus: isSpeaking || volumeLevel > 10 ? "active" : "inactive",
+                    networkQuality: "Excellent",
+                    faceDetection: eyeContactScore > 0 ? "Success" : "Failed",
+                    multipleFaces: false,
+                    speakingTime: speechDuration,
+                    silencePercent: Math.max(0, 100 - Math.round((speechDuration / Math.max(1, speechDuration + 60)) * 100)),
+                    avgResponseTime: 12,
                     transcript: session.history.map(h => [
                         { role: "ai", text: h.question },
                         { role: "candidate", text: h.answer }
@@ -851,7 +868,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }, 5000);
 
         return () => clearInterval(syncInterval);
-    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion]);
+    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, isSpeaking, speechPace, energyLevel, speechDuration, tabSwitchCount, copyPasteDetected, isFullScreen, volumeLevel]);
 
     useEffect(() => {
 

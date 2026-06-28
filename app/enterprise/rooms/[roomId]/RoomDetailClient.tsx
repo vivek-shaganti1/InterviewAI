@@ -488,19 +488,38 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
           )}
 
           {/* Invite Candidates */}
+          {/* Invite Candidates */}
           <div className="glass-panel rounded-2xl border border-brand-fg/5 dark:border-white/5 p-4 space-y-4">
             <h3 className="text-[10px] font-black uppercase tracking-widest text-brand-fg/25">Invite Candidates</h3>
-            {!isInviting ? (
+            {isRoomFull ? (
+              <div className="p-3.5 bg-red-500/10 border border-red-500/20 rounded-xl text-xs space-y-3">
+                <div className="font-bold text-red-400 flex items-center gap-1.5 uppercase tracking-wider text-[10px]">
+                  <AlertTriangle size={14} /> Room Full
+                </div>
+                <p className="text-[10px] text-brand-fg/60 leading-relaxed">
+                  Active candidate limit ({room.maxCandidates}) reached. Increase capacity under settings to invite more candidates.
+                </p>
+                <div className="flex gap-2">
+                  <button 
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="flex-1 bg-accent-green hover:bg-accent-green/90 text-black font-bold py-2 px-2.5 rounded-lg text-[10px] text-center transition"
+                  >
+                    Increase Capacity
+                  </button>
+                  <button 
+                    onClick={() => setIsInviting(false)}
+                    className="flex-1 bg-brand-fg/5 hover:bg-brand-fg/10 text-brand-fg/75 font-bold py-2 px-2.5 rounded-lg text-[10px] text-center border border-brand-fg/10 transition"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : !isInviting ? (
               <button 
-                disabled={isRoomFull}
                 onClick={() => setIsInviting(true)}
-                className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition duration-300 ${
-                  isRoomFull 
-                    ? "bg-brand-fg/5 text-brand-fg/20 border border-brand-fg/10 cursor-not-allowed" 
-                    : "bg-accent-green text-black hover:bg-accent-green/90 shadow-[0_0_15px_rgba(34,197,94,0.3)]"
-                }`}
+                className="w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition duration-300 bg-accent-green text-black hover:bg-accent-green/90 shadow-[0_0_15px_rgba(34,197,94,0.3)]"
               >
-                <UserPlus size={14} /> {isRoomFull ? "Room Full" : "Send Invitation"}
+                <UserPlus size={14} /> Send Invitation
               </button>
             ) : (
               <form onSubmit={handleInvite} className="space-y-3">
@@ -535,15 +554,11 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
                   </button>
                   <button 
                     type="submit"
-                    disabled={inviteLoading || isRoomFull}
-                    className={`flex-[2] flex justify-center items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition ${
-                      isRoomFull 
-                        ? "bg-brand-fg/5 text-brand-fg/20 border border-brand-fg/10 cursor-not-allowed" 
-                        : "bg-accent-green text-black hover:bg-accent-green/90"
-                    }`}
+                    disabled={inviteLoading}
+                    className="flex-[2] flex justify-center items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition bg-accent-green text-black hover:bg-accent-green/90"
                   >
                     {inviteLoading ? <Loader2 size={12} className="animate-spin" /> : <Mail size={12} />}
-                    {isRoomFull ? "Room Full" : "Send Invite"}
+                    Send Invite
                   </button>
                 </div>
               </form>
