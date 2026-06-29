@@ -20,11 +20,13 @@ export async function runQuestionGeneratorAgent(
         Current Phase: ${targetState}
         Question Type: ${questionType}
 
-        Rules:
-        1. Warmup: Ask about candidate's resume achievements, skills, or projects.
-        2. Technical: Focus on job description requirements (API, RAG, React depending on target role).
-        3. Behavioral: Focus on STAR methodology.
-        4. Coding: Write a brief welcoming prompt presenting the coding challenge (do not print code in text, just transition the candidate).
+        Rules per Phase:
+        - INTRODUCTION: Greet candidate, align expectations for the role.
+        - RESUME: Deep probe projects, strengths, achievements, and address potential weaknesses or tech exaggerations.
+        - TECHNICAL: Ask about tech stack implementation details, scenario debugging, and specific trade-offs.
+        - SYSTEM_DESIGN: Present architecture scenarios detailing load balancing, databases, queues, replication, caching, and scalability constraints.
+        - BEHAVIORAL: Ask scenario-based STAR methodology questions (Situation, Task, Action, Result) regarding conflict, learning, and delivery failures.
+        - CODING: Invite candidate to solve the programming challenge presented in the editor panel (keep welcoming, brief).
 
         Adjust question difficulty to: ${calculatedDifficulty}.
         Output strictly JSON matching this schema:

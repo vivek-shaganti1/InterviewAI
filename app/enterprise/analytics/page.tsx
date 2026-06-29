@@ -229,15 +229,41 @@ export default function AnalyticsDashboard() {
   const compRate = totalCands ? Math.round((completedCands.length / totalCands) * 100) : 0;
   const avgScore = completedCands.length ? Math.round(completedCands.reduce((s:any,c:any)=>s+(c.overallScore||0),0)/completedCands.length) : 0;
 
-  const vol = dbData.charts?.vol || INTERVIEW_VOLUME;
+  const vol = dbData.charts?.vol || [
+    { name: "Mon", count: 0 },
+    { name: "Tue", count: 0 },
+    { name: "Wed", count: 0 },
+    { name: "Thu", count: 0 },
+    { name: "Fri", count: 0 },
+    { name: "Sat", count: 0 },
+    { name: "Sun", count: 0 },
+  ];
   const funnel = dbData.charts?.funnel || [
     { stage: "Scheduled", count: totalCands },
     { stage: "Interviewed", count: completedCands.length + dbData.allCandidates.filter((c:any) => c.status === 'in_progress').length },
     { stage: "Passed", count: completedCands.filter((c:any) => (c.overallScore || 0) >= 75).length },
   ];
-  const radar = dbData.charts?.radar || SKILL_RADAR;
-  const heatmap = dbData.charts?.heatmap || SUSPICION_HEATMAP;
-  const consensus = dbData.charts?.consensus || AI_CONSENSUS;
+  const radar = dbData.charts?.radar || [
+    { subject: "Algorithms", A: 0, fullMark: 100 },
+    { subject: "System Design", A: 0, fullMark: 100 },
+    { subject: "Communication", A: 0, fullMark: 100 },
+    { subject: "React/Frontend", A: 0, fullMark: 100 },
+    { subject: "Backend/API", A: 0, fullMark: 100 },
+    { subject: "Debugging", A: 0, fullMark: 100 },
+  ];
+  const heatmap = dbData.charts?.heatmap || [
+    { time: "05:00", alerts: 0 },
+    { time: "10:00", alerts: 0 },
+    { time: "15:00", alerts: 0 },
+    { time: "20:00", alerts: 0 },
+    { time: "30:00", alerts: 0 },
+  ];
+  const consensus = dbData.charts?.consensus || [
+    { name: "Strong Hire", value: 0, color: "#10b981" },
+    { name: "Hire", value: 0, color: "#34d399" },
+    { name: "Borderline", value: 0, color: "#fbbf24" },
+    { name: "No Hire", value: 0, color: "#ef4444" },
+  ];
   
   const top = completedCands.sort((a:any, b:any) => (b.overallScore || 0) - (a.overallScore || 0)).slice(0, 5).map((c:any, i:number) => ({
     rank: i + 1,

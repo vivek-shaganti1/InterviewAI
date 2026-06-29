@@ -24,8 +24,8 @@ export async function GET(req: Request) {
         
         return NextResponse.json({
             success: true,
-            // Expected state transition: TECHNICAL -> DEEP_DIVE (since count >= 5 and score > 80)
-            transition_check: result.current_state === InterviewState.DEEP_DIVE ? "PASS" : "FAIL",
+            // Expected state transition: TECHNICAL -> SYSTEM_DESIGN (since count >= 5)
+            transition_check: result.current_state === InterviewState.SYSTEM_DESIGN ? "PASS" : "FAIL",
             result
         });
     } catch (error: any) {

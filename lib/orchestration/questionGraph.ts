@@ -36,18 +36,18 @@ export async function generateNextQuestion(
 
         if (historyLength === 0) {
             targetState = InterviewState.INTRODUCTION;
-        } else if (historyLength <= 3) {
-            targetState = InterviewState.WARMUP;
-        } else if (historyLength <= 7) {
+        } else if (historyLength <= 2) {
+            targetState = InterviewState.RESUME;
+        } else if (historyLength <= 5) {
             targetState = InterviewState.TECHNICAL;
-        } else if (historyLength === 8) {
-            targetState = InterviewState.BEHAVIORAL;
-        } else {
-            targetState = InterviewState.TECHNICAL; // Coding round
+        } else if (historyLength <= 7) {
+            targetState = InterviewState.SYSTEM_DESIGN;
+        } else if (historyLength <= 9) {
+            targetState = InterviewState.CODING;
             questionType = "coding";
             
-            // Load coding problem using CodingAssessment Agent (Agent 7)
-            const codingIndex = historyLength - 9; // 9th and 10th questions
+            // Load coding problem using CodingAssessment Agent
+            const codingIndex = historyLength - 8; // 8th and 9th questions are coding
             const bpCoding = blueprint?.coding_questions?.[codingIndex];
             
             const category = roomConfig?.codingCategories?.[0] || "Arrays";
@@ -67,6 +67,8 @@ export async function generateNextQuestion(
                 visibleTestCases: problem.visibleTestCases || [],
                 hiddenTestCases: problem.hiddenTestCases || []
             };
+        } else {
+            targetState = InterviewState.BEHAVIORAL;
         }
 
         // Generate persona instructions

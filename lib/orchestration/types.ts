@@ -3,12 +3,12 @@ import type { CandidateMemoryState } from "@/lib/memory/types";
 
 export enum InterviewState {
     INTRODUCTION = "INTRODUCTION",
-    WARMUP = "WARMUP",
+    RESUME = "RESUME",
     TECHNICAL = "TECHNICAL",
+    SYSTEM_DESIGN = "SYSTEM_DESIGN",
+    CODING = "CODING",
     BEHAVIORAL = "BEHAVIORAL",
-    DEEP_DIVE = "DEEP_DIVE",
-    STRESS_TEST = "STRESS_TEST",
-    CLOSING = "CLOSING"
+    CLOSING = "CLOSING" // Map wrap-up to CLOSING to maintain frontend compatibility
 }
 
 export const NextQuestionSchema = z.object({

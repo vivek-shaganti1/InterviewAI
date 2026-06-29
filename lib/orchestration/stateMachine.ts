@@ -1,49 +1,30 @@
 import { InterviewState, InterviewSession } from "./types";
 
 export function determineNextState(session: InterviewSession): InterviewState {
-    const { question_count, candidate_performance_score, state, telemetry } = session;
-
-    // Telemetry intelligence
-    const isHighlySuspicious = telemetry && telemetry.suspicion_score > 70;
-    const isLosingFocus = telemetry && telemetry.focus_score < 40;
-
-    // If highly suspicious during technical/deep_dive, immediately pivot to behavioral to test authenticity
-    if (isHighlySuspicious && (state === InterviewState.TECHNICAL || state === InterviewState.DEEP_DIVE)) {
-        return InterviewState.BEHAVIORAL;
-    }
+    const { question_count, state } = session;
 
     switch (state) {
         case InterviewState.INTRODUCTION:
-            return InterviewState.WARMUP;
+            return InterviewState.RESUME;
             
-        case InterviewState.WARMUP:
+        case InterviewState.RESUME:
             if (question_count >= 2) return InterviewState.TECHNICAL;
-            return InterviewState.WARMUP;
+            return InterviewState.RESUME;
             
         case InterviewState.TECHNICAL:
-            if (question_count >= 5) {
-                // If candidate is crushing it and focused, go to deep dive
-                if (candidate_performance_score > 80 && !isLosingFocus) return InterviewState.DEEP_DIVE;
-                return InterviewState.BEHAVIORAL;
-            }
+            if (question_count >= 5) return InterviewState.SYSTEM_DESIGN;
             return InterviewState.TECHNICAL;
             
-        case InterviewState.DEEP_DIVE:
-            if (question_count >= 7) {
-                if (candidate_performance_score > 90) return InterviewState.STRESS_TEST;
-                return InterviewState.BEHAVIORAL;
-            }
-            return InterviewState.DEEP_DIVE;
+        case InterviewState.SYSTEM_DESIGN:
+            if (question_count >= 7) return InterviewState.CODING;
+            return InterviewState.SYSTEM_DESIGN;
             
-        case InterviewState.STRESS_TEST:
-            // Stress tests end quickly if focus is lost (candidate is cracking)
-            if (question_count >= 9 || isLosingFocus) return InterviewState.BEHAVIORAL;
-            return InterviewState.STRESS_TEST;
+        case InterviewState.CODING:
+            if (question_count >= 9) return InterviewState.BEHAVIORAL;
+            return InterviewState.CODING;
             
         case InterviewState.BEHAVIORAL:
-            if (question_count >= 10 || (question_count >= 8 && candidate_performance_score < 50)) {
-                return InterviewState.CLOSING;
-            }
+            if (question_count >= 10) return InterviewState.CLOSING;
             return InterviewState.BEHAVIORAL;
             
         case InterviewState.CLOSING:

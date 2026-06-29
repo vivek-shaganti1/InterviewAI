@@ -3,24 +3,52 @@ import { ModelAbstractionLayer } from "@/lib/orchestration/modelAbstraction";
 import { db } from "@/lib/db/adapters/postgres";
 import { jobKnowledgeGraphs } from "@/lib/db/schema";
 
+export interface SkillGraphItem {
+  name: string;
+  category: "Critical" | "Important" | "Optional";
+  description: string;
+}
+
+export interface JDIntelligenceResult {
+  skills: string[];
+  skillGraph: SkillGraphItem[];
+  seniority: "Junior" | "Mid" | "Senior" | "Lead" | "Principal";
+  techStack: string[];
+  preferredQualifications: string[];
+  interviewDifficulty: "Easy" | "Medium" | "Hard";
+}
+
 export async function parseJobDescriptionIntelligence(
   organizationId: string,
   jobDescription: string,
   roleClassification: string
-): Promise<any> {
+): Promise<JDIntelligenceResult> {
   return await AgentRegistry.runControlledTask("JDIntelligence", async () => {
     const messages = [
       {
         role: "system",
-        content: `You are the JDIntelligence Agent. Parse the target job description (JD) and extract the required technical and soft skills (as a string array). Return strictly a JSON object matching this schema:
+        content: `You are the enterprise JDIntelligence Agent. 
+        Parse the target job description (JD) and extract the required technical and soft skills.
+        Classify each skill in the Skill Graph as "Critical", "Important", or "Optional".
+        Also resolve the seniority target, full tech stack list, preferred qualifications, and recommended interview difficulty.
+        
+        Return strictly a JSON object matching this schema:
         {
-          "skills": ["TypeScript", "PostgreSQL", "System Design", ...]
+          "skills": ["TypeScript", "PostgreSQL", "System Design"],
+          "skillGraph": [
+            { "name": "TypeScript", "category": "Critical", "description": "Core language for frontend/backend development" },
+            { "name": "System Design", "category": "Important", "description": "Designing scalable architectures" }
+          ],
+          "seniority": "Senior",
+          "techStack": ["Next.js", "Node.js", "Drizzle", "PostgreSQL"],
+          "preferredQualifications": ["Experience with Server-Sent Events", "AI agent orchestration"],
+          "interviewDifficulty": "Hard"
         }
         Do not wrap in markdown.`
       },
       {
         role: "user",
-        content: `JOB DESCRIPTION:\n${jobDescription}`
+        content: `JOB DESCRIPTION:\n${jobDescription}\n\nROLE CLASSIFICATION:\n${roleClassification}`
       }
     ];
 
@@ -28,7 +56,15 @@ export async function parseJobDescriptionIntelligence(
       responseFormat: "json_object"
     });
 
-    let parsed = { skills: [] };
+    let parsed: JDIntelligenceResult = {
+      skills: [],
+      skillGraph: [],
+      seniority: "Mid",
+      techStack: [],
+      preferredQualifications: [],
+      interviewDifficulty: "Medium"
+    };
+
     try {
       parsed = JSON.parse(responseText);
     } catch (err) {
