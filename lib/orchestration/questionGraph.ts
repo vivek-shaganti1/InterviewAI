@@ -29,46 +29,68 @@ export async function generateNextQuestion(
         // Determine current difficulty using AdaptiveDifficulty Agent (Agent 6)
         const calculatedDifficulty = await runAdaptiveDifficultyAgent(session.history || []);
 
-        // Determine target phase based on history index
+        const totalQuestions = roomConfig?.questionCount ?? 10;
+        const codingEnabled = roomConfig?.enableCodingRound !== false;
+
         let targetState = InterviewState.INTRODUCTION;
         let questionType: "text" | "coding" = "text";
         let codingMetadata: any = undefined;
 
-        if (historyLength === 0) {
+        if (historyLength <= 0) {
             targetState = InterviewState.INTRODUCTION;
-        } else if (historyLength <= 2) {
-            targetState = InterviewState.RESUME;
-        } else if (historyLength <= 5) {
-            targetState = InterviewState.TECHNICAL;
-        } else if (historyLength <= 7) {
-            targetState = InterviewState.SYSTEM_DESIGN;
-        } else if (historyLength <= 9) {
-            targetState = InterviewState.CODING;
-            questionType = "coding";
-            
-            // Load coding problem using CodingAssessment Agent
-            const codingIndex = historyLength - 8; // 8th and 9th questions are coding
-            const bpCoding = blueprint?.coding_questions?.[codingIndex];
-            
-            const category = roomConfig?.codingCategories?.[0] || "Arrays";
-            
-            let problem;
-            if (bpCoding) {
-                problem = bpCoding;
-            } else {
-                problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "");
-            }
-            
-            codingMetadata = {
-                title: problem.title,
-                description: problem.description,
-                difficulty: problem.difficulty,
-                category: problem.category,
-                visibleTestCases: problem.visibleTestCases || [],
-                hiddenTestCases: problem.hiddenTestCases || []
-            };
+        } else if (historyLength >= totalQuestions - 1) {
+            targetState = InterviewState.CLOSING;
         } else {
-            targetState = InterviewState.BEHAVIORAL;
+            const availableSlots = totalQuestions - 2;
+            let resumeCount = Math.max(1, Math.round(availableSlots * 0.15)); // 15%
+            let codingCount = codingEnabled ? Math.max(1, Math.round(availableSlots * 0.20)) : 0; // 20%
+            let technicalCount = Math.max(1, Math.round(availableSlots * 0.35)); // 35%
+            let sysDesignCount = Math.max(1, Math.round(availableSlots * 0.15)); // 15%
+            let behavioralCount = Math.max(1, availableSlots - (resumeCount + codingCount + sysDesignCount + technicalCount));
+
+            // Align to availableSlots exactly
+            let sum = resumeCount + codingCount + sysDesignCount + technicalCount + behavioralCount;
+            if (sum !== availableSlots) {
+                behavioralCount += (availableSlots - sum);
+            }
+
+            const resumeEnd = 1 + resumeCount;
+            const technicalEnd = resumeEnd + technicalCount;
+            const codingEnd = technicalEnd + codingCount;
+            const behavioralEnd = codingEnd + behavioralCount;
+
+            if (historyLength < resumeEnd) {
+                targetState = InterviewState.RESUME;
+            } else if (historyLength < technicalEnd) {
+                targetState = InterviewState.TECHNICAL;
+            } else if (historyLength < codingEnd) {
+                targetState = InterviewState.CODING;
+                questionType = "coding";
+
+                const codingIndex = historyLength - technicalEnd;
+                const bpCoding = blueprint?.coding_questions?.[codingIndex];
+                const category = roomConfig?.codingCategories?.[0] || "Arrays";
+
+                let problem;
+                if (bpCoding) {
+                    problem = bpCoding;
+                } else {
+                    problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "");
+                }
+
+                codingMetadata = {
+                    title: problem.title,
+                    description: problem.description,
+                    difficulty: problem.difficulty,
+                    category: problem.category,
+                    visibleTestCases: problem.visibleTestCases || [],
+                    hiddenTestCases: problem.hiddenTestCases || []
+                };
+            } else if (historyLength < behavioralEnd) {
+                targetState = InterviewState.BEHAVIORAL;
+            } else {
+                targetState = InterviewState.SYSTEM_DESIGN;
+            }
         }
 
         // Generate persona instructions

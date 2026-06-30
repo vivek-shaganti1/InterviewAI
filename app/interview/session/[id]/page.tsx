@@ -108,6 +108,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         useState<any[]>([]);
     const [evaluating, setEvaluating] = useState(false);
     const [currentQuestion, setCurrentQuestion] = useState(0);
+    const [pendingNextQuestion, setPendingNextQuestion] = useState<string | null>(null);
+    const [pendingNextState, setPendingNextState] = useState<any>(null);
+    const [hasEvaluatedCurrent, setHasEvaluatedCurrent] = useState(false);
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState("");
     const [timeLeft, setTimeLeft] = useState(120);
@@ -355,10 +358,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             if (evaluation.verification_question) {
                 setAiMood("Verifying suspicious claim...");
                 setSession(updatedSession);
-                setQuestions(prev => [...prev, evaluation.verification_question!]);
+                setPendingNextQuestion(evaluation.verification_question!);
+                setPendingNextState(updatedSession.state);
+                setHasEvaluatedCurrent(true);
                 setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
-                setCurrentQuestion(prev => prev + 1);
-                setAnswer("");
             } else {
                 setAiMood("Routing next question...");
 
@@ -375,17 +378,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 setSession(finalSession);
                 setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
 
-                if (finalSession.state === InterviewState.CLOSING) {
-                    setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
-                    setCurrentQuestion(prev => prev + 1);
-                    setAnswer("");
-                    setAiMood("Closing question");
-                } else {
-                    setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
-                    setCurrentQuestion(prev => prev + 1);
-                    setAnswer("");
-                    setAiMood("Ready for next question");
-                }
+                setPendingNextQuestion(qData.nextQuestion.question_text);
+                setPendingNextState(qData.nextQuestion.current_state);
+                setHasEvaluatedCurrent(true);
+                setAiMood("Ready for next question");
             }
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
@@ -474,17 +470,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             setSession(finalSession);
             setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: `Final Score: ${finalScoreVal}/100. ${evaluation.weaknesses?.join(", ")}`, timestamp: Date.now() }]);
 
+            setPendingNextQuestion(qData.nextQuestion.question_text);
+            setPendingNextState(qData.nextQuestion.current_state);
+            setHasEvaluatedCurrent(true);
+            setAiMood("Ready for next question");
             if (finalSession.state === InterviewState.CLOSING) {
-                setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
-                setCurrentQuestion(prev => prev + 1);
-                setAnswer("");
-                setAiMood("Closing question");
-                setIsCodingMode(false); // Make sure to exit coding mode so they can type/speak their closing response!
-            } else {
-                setQuestions(prev => [...prev, qData.nextQuestion.question_text]);
-                setCurrentQuestion(prev => prev + 1);
-                setAnswer("");
-                setAiMood("Ready for next question");
+                setIsCodingMode(false); // Exit coding mode on closing
             }
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
@@ -668,25 +659,36 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
 
     const nextQuestion = () => {
+        stopListening();
         if (currentQuestion < questions.length - 1) {
-            stopListening();
+            // View next historical question
+            const nextIdx = currentQuestion + 1;
+            setCurrentQuestion(nextIdx);
+            setAnswer(session.history[nextIdx]?.answer || "");
+            setFeedback(allEvaluations[nextIdx]?.semantic_analysis?.reasoning_quality || "");
+            setScore((allScores[nextIdx] ? allScores[nextIdx] * 10 : 0) + "/100");
+        } else if (hasEvaluatedCurrent && pendingNextQuestion) {
+            // Move to newly generated question
+            setQuestions(prev => [...prev, pendingNextQuestion]);
             setCurrentQuestion(prev => prev + 1);
-            setTimeLeft(120);
+            setPendingNextQuestion(null);
+            setPendingNextState(null);
+            setHasEvaluatedCurrent(false);
             setAnswer("");
             setFeedback("");
+            setScore("");
+            setTimeLeft(120);
         }
     };
 
     const previousQuestion = () => {
-
+        stopListening();
         if (currentQuestion > 0) {
-
-            setCurrentQuestion(
-                prev => prev - 1
-            );
-
-            setAnswer("");
-            setFeedback("");
+            const prevIdx = currentQuestion - 1;
+            setCurrentQuestion(prevIdx);
+            setAnswer(session.history[prevIdx]?.answer || "");
+            setFeedback(allEvaluations[prevIdx]?.semantic_analysis?.reasoning_quality || "");
+            setScore((allScores[prevIdx] ? allScores[prevIdx] * 10 : 0) + "/100");
         }
     };
     const aiReaction = (
@@ -1057,61 +1059,31 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         Interview Setup
                     </h2>
 
-                    <div className="mt-6 space-y-6">
-
-                        <div>
-                            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-fg/50">
-                                Select Role
-                            </p>
-
-                            <select
-                                value={role}
-                                onChange={(e) => setRole(e.target.value)}
-                                className="w-full rounded-2xl border border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-4 py-3 outline-none text-sm transition-all focus:border-accent-green/50 focus:bg-brand-fg/[0.04] focus:ring-1 focus:ring-accent-green/50"
-                            >
-
-                            <option value="">
-                                Choose Role
-                            </option>
-
-                            <option>
-                                Frontend Developer
-                            </option>
-
-                            <option>
-                                Python Developer
-                            </option>
-
-                            <option>
-                                AI Engineer
-                            </option>
-
-                        </select>
-                        </div>
-                        <div>
-                            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-fg/50">
-                                Interviewer Mode
-                            </p>
-                            <select
-                                value={interviewerMode}
-                                onChange={(e) => setInterviewerMode(e.target.value)}
-                                className="w-full rounded-2xl border border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-4 py-3 outline-none text-sm transition-all focus:border-accent-green/50 focus:bg-brand-fg/[0.04] focus:ring-1 focus:ring-accent-green/50"
-                            >
-
-                                <option value="friendly">
-                                    Friendly
-                                </option>
-
-                                <option value="faang">
-                                    FAANG
-                                </option>
-
-                                <option value="startup">
-                                    Startup
-                                </option>
-
-                            </select>
-
+                    <div className="mt-6 space-y-6 text-left">
+                        <div className="space-y-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
+                            <div className="flex items-center gap-2 text-accent-green text-xs font-bold uppercase tracking-wider mb-2">
+                                <span>Assessment Config</span>
+                            </div>
+                            <div className="space-y-3 text-sm">
+                                <div>
+                                    <span className="text-[10px] text-brand-fg/40 uppercase font-bold block">Role / Title</span>
+                                    <span className="font-semibold text-white">{role || roomConfig?.roleTitle || "Senior UI/UX Developer"}</span>
+                                </div>
+                                <div>
+                                    <span className="text-[10px] text-brand-fg/40 uppercase font-bold block">Interview Mode</span>
+                                    <span className="font-semibold text-brand-fg/80 capitalize">{roomConfig?.interviewerPersona || "Friendly"}</span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-white/5">
+                                    <div>
+                                        <span className="text-brand-fg/40 block">Questions</span>
+                                        <span className="font-semibold text-white">{roomConfig?.questionCount || 10} Questions</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-brand-fg/40 block">Duration</span>
+                                        <span className="font-semibold text-white">{roomConfig?.interviewDuration || 45} mins</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <motion.button
@@ -1239,6 +1211,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 </span>
                             </button>
 
+                            {/* Progress Indicator Pill */}
+                             <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-accent-green/20 px-4 py-1.5 text-xs font-semibold text-brand-fg/80 shadow-[0_0_15px_rgba(0,255,135,0.1)]">
+                                 <span>Question {currentQuestion + 1} / {roomConfig?.questionCount || 10}</span>
+                                 <span className="text-brand-fg/30">|</span>
+                                 <span className="text-accent-green">{Math.round((currentQuestion / (roomConfig?.questionCount || 10)) * 100)}% Progress</span>
+                                 <span className="text-brand-fg/30">|</span>
+                                 <span>{Math.max(0, (roomConfig?.questionCount || 10) - currentQuestion)} Remaining ({Math.max(1, Math.round((Math.max(0, (roomConfig?.questionCount || 10) - currentQuestion)) * 1.5))} mins est.)</span>
+                             </div>
+
                             {/* Timer Pill */}
                             <div className="flex items-center gap-3 rounded-full border border-accent-green/20 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-4 py-1.5 shadow-[0_0_15px_rgba(0,255,135,0.15)]">
                                 <span className="relative flex h-2.5 w-2.5">
@@ -1309,13 +1290,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 <div className="flex flex-wrap items-center gap-3">
                                     <button
                                         onClick={previousQuestion}
-                                        className="rounded-full border border-accent-green/10 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-5 py-2 text-sm font-semibold hover:bg-brand-fg/[0.05] hover:shadow-[0_0_15px_rgba(0,255,135,0.2)] transition-all"
+                                        disabled={currentQuestion === 0}
+                                        className="rounded-full border border-accent-green/10 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-5 py-2 text-sm font-semibold hover:bg-brand-fg/[0.05] hover:shadow-[0_0_15px_rgba(0,255,135,0.2)] transition-all disabled:opacity-30 disabled:pointer-events-none"
                                     >
                                         Previous
                                     </button>
                                     <button
                                         onClick={nextQuestion}
-                                        className="rounded-full border border-accent-green/10 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-5 py-2 text-sm font-semibold hover:bg-brand-fg/[0.05] hover:shadow-[0_0_15px_rgba(0,255,135,0.2)] transition-all"
+                                        disabled={!hasEvaluatedCurrent && currentQuestion === questions.length - 1}
+                                        className="rounded-full border border-accent-green/10 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-5 py-2 text-sm font-semibold hover:bg-brand-fg/[0.05] hover:shadow-[0_0_15px_rgba(0,255,135,0.2)] transition-all disabled:opacity-30 disabled:pointer-events-none"
                                     >
                                         Next
                                     </button>
@@ -1323,7 +1306,8 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                         whileHover={{ scale: 1.03 }}
                                         whileTap={{ scale: 0.98 }}
                                         onClick={() => evaluateAnswer()}
-                                        className="group relative flex items-center justify-center rounded-full bg-brand-fg text-brand-bg px-5 py-2 text-sm font-semibold shadow-md transition-all duration-300 hover:shadow-[0_0_20px_rgba(0,255,135,0.3)]"
+                                        disabled={hasEvaluatedCurrent || currentQuestion < questions.length - 1 || evaluating}
+                                        className="group relative flex items-center justify-center rounded-full bg-brand-fg text-brand-bg px-5 py-2 text-sm font-semibold shadow-md transition-all duration-300 hover:shadow-[0_0_20px_rgba(0,255,135,0.3)] disabled:opacity-50 disabled:pointer-events-none"
                                     >
                                         <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-full pointer-events-none" />
                                         <span className="relative z-10 group-hover:text-white transition-colors duration-300 flex items-center gap-2">
