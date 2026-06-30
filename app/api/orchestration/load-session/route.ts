@@ -91,6 +91,20 @@ export async function POST(req: Request) {
             }
         }
 
+        const evaluations = reports.map(r => ({
+            technical_score: r.technicalScore,
+            communication_score: r.communicationScore,
+            architecture_score: r.architectureScore,
+            authenticity_score: r.authenticityScore,
+            suspicious_claims: r.suspiciousClaims as any,
+            strengths: r.strengths as any,
+            weaknesses: r.weaknesses as any,
+            semantic_analysis: {
+                reasoning_quality: r.strengths ? `Strengths: ${(r.strengths as string[]).join(", ")}. Weaknesses: ${(r.weaknesses as string[]).join(", ")}` : "Evaluated answer",
+                hallucination_detected: false
+            }
+        }));
+
         // 6. Return reconstructed state
         return NextResponse.json({
             success: true,
@@ -102,12 +116,15 @@ export async function POST(req: Request) {
                 candidate_performance_score: 50, // default placeholder
                 history
             },
+            candidateName: candidate ? candidate.fullName : "Candidate",
+            candidateEmail: candidate ? candidate.email : "",
             blueprint,
             roomConfig,
             role: roleClassification,
             jobDescription,
             resumeText,
-            questions: history.map(h => h.question)
+            questions: history.map(h => h.question),
+            evaluations
         });
 
     } catch (error: any) {

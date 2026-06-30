@@ -7,9 +7,11 @@ import { exportToPDF } from "@/lib/utils/exportPdf";
 
 type Props = {
     evaluations: EvaluationResult[];
+    candidateName?: string;
+    sessionId?: string;
 };
 
-export default function RecruiterReport({ evaluations }: Props) {
+export default function RecruiterReport({ evaluations, candidateName = "Candidate", sessionId }: Props) {
     if (!evaluations || evaluations.length === 0) return null;
 
     // Aggregate scores across the interview, handling mixed evaluation types (Voice vs Code)
@@ -46,7 +48,7 @@ export default function RecruiterReport({ evaluations }: Props) {
                 <div className="flex items-center justify-center gap-4">
                     <p className="text-brand-fg/50 uppercase tracking-widest text-sm">Post-Interview Analysis</p>
                     <button 
-                        onClick={() => exportToPDF(evaluations, "Candidate_Interview_Report")}
+                        onClick={() => exportToPDF(evaluations, `${candidateName.replace(/\s+/g, "_")}_Interview_Report`, candidateName, sessionId)}
                         className="flex items-center gap-2 text-xs text-accent-green border border-accent-green/30 hover:bg-accent-green/10 px-3 py-1.5 rounded-full transition-colors"
                     >
                         <Download size={14} /> Export PDF

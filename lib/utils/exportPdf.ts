@@ -1,15 +1,21 @@
-export const exportToPDF = async (evaluations: any[], filename: string) => {
+export const exportToPDF = async (
+    evaluations: any[], 
+    filename: string, 
+    candidateName: string, 
+    sessionId?: string
+) => {
     try {
         const response = await fetch('/api/pdf', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                candidateName: "Alex Chen",
+                candidateName,
+                sessionId,
                 evaluations
             })
         });
 
-        if (!response.ok) throw new Error("Failed to generate PDF");
+        if (!response.ok) throw new Error("Server-side PDF generation failed");
 
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -21,7 +27,29 @@ export const exportToPDF = async (evaluations: any[], filename: string) => {
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
     } catch (err) {
-        console.error("PDF Export failed:", err);
-        alert("LaTeX PDF Export Failed. Please check the console.");
+        console.warn("PDF compilation failed, falling back to browser print:", err);
+        
+        try {
+            // Fallback 1: Browser Print View
+            alert("Generating a printable report document...");
+            window.print();
+        } catch (printErr) {
+            console.error("Print fallback failed, downloading report data:", printErr);
+            
+            // Fallback 2: Download JSON report
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
+                candidateName,
+                exportDate: new Date().toISOString(),
+                evaluations
+            }, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `${filename}_Report.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+            
+            alert("Export completed. A backup JSON report has been downloaded.");
+        }
     }
 };

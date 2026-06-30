@@ -55,37 +55,46 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         if (!sessionId) return;
         const loadSessionInfo = async () => {
             try {
-                const res = await getSessionDetails(sessionId);
-                if (res.data) {
-                    setCandidateId(res.data.candidateId);
-                    setOrganizationId(res.data.organizationId);
-                    if (res.data.modelVersion) {
-                        setModelVersion(res.data.modelVersion);
-                    }
-                    if (res.data.roleAppliedFor && !role) {
-                        setRole(res.data.roleAppliedFor);
-                    }
-                    if (res.data.roomConfig) {
-                        const config = res.data.roomConfig as any;
-                        setRoomConfig(config);
-                        if (config.interviewDuration) {
-                            setTimeLeft(config.interviewDuration * 60);
+                const res = await fetch("/api/orchestration/load-session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sessionId })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    setCandidateId(data.session.candidateId || null);
+                    setCandidateName(data.candidateName);
+                    setRoomConfig(data.roomConfig);
+                    setRole(data.role);
+                    setJobDescription(data.jobDescription);
+                    setResumeText(data.resumeText);
+                    
+                    if (data.session.history && data.session.history.length > 0) {
+                        setSession(data.session);
+                        setQuestions(data.questions);
+                        setBlueprint(data.blueprint);
+                        
+                        if (data.evaluations) {
+                            setAllEvaluations(data.evaluations);
+                            setAllScores(data.evaluations.map((e: any) => e.technical_score || 0));
                         }
-                        if (config.jobDescription) {
-                            setJobDescription(config.jobDescription);
-                        }
-                        if (config.roleTitle) {
-                            setRole(config.roleTitle);
-                        }
+                        
+                        setCurrentQuestion(data.session.history.length);
+                        const duration = data.roomConfig?.interviewDuration || 45;
+                        setTimeLeft(duration * 60);
+                    } else {
+                        const duration = data.roomConfig?.interviewDuration || 45;
+                        setTimeLeft(duration * 60);
                     }
                 }
             } catch (err) {
-                console.error("Failed to load session details on mount:", err);
+                console.error("Failed to load and resume session details on mount:", err);
             }
         };
         loadSessionInfo();
     }, [sessionId]);
 
+    const [candidateName, setCandidateName] = useState("Candidate");
     const [role, setRole] = useState("");
     const [questions, setQuestions] = useState<string[]>([]);
     const [jobDescription, setJobDescription] = useState("");
@@ -1021,7 +1030,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         </p>
 
                         <div className="mt-8 text-left">
-                            <RecruiterReportComponent evaluations={allEvaluations} />
+                            <RecruiterReportComponent 
+                                evaluations={allEvaluations} 
+                                candidateName={candidateName}
+                                sessionId={sessionId}
+                            />
                         </div>
 
                         <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
