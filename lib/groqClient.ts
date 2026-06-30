@@ -213,7 +213,6 @@ export function getGroqClient() {
     return new MockGroq() as unknown as Groq;
   }
 
-  // Otherwise, wrap the real Groq client in a proxy that falls back to the mock if a 401 is encountered
   const realClient = new Groq({ apiKey });
 
   return new Proxy(realClient, {
@@ -228,15 +227,20 @@ export function getGroqClient() {
                 get(compTarget, compProp) {
                   if (compProp === 'create') {
                     return async function(params: any) {
+                      const model = params.model || "unknown";
+                      const messagesCount = params.messages?.length || 0;
+                      console.log(`[GROQ API REQUEST] Model: ${model}. Message segments: ${messagesCount}. Temperature: ${params.temperature || 0.7}`);
                       try {
-                        return await realCompletions.create(params);
+                        const start = Date.now();
+                        const result = await realCompletions.create(params);
+                        const duration = Date.now() - start;
+                        console.log(`[GROQ API SUCCESS] Call resolved in ${duration}ms.`);
+                        return result;
                       } catch (err: any) {
-                        if (err.status === 401 || err.message?.includes("invalid_api_key") || err.message?.includes("Invalid API Key")) {
-                          console.warn("⚠️ Real Groq API key failed (401). Falling back to local MockGroq client.");
-                          const mockCompletions = new MockChatCompletions();
-                          return await mockCompletions.create(params);
-                        }
-                        throw err;
+                        const errorMsg = err.message || String(err);
+                        const status = err.status || "Unknown Status";
+                        console.error(`[GROQ API FAILURE] Status Code: ${status}. Detail: ${errorMsg}`);
+                        throw new Error(`AI LLM Service Unavailable [${status}]: ${errorMsg}`);
                       }
                     };
                   }
