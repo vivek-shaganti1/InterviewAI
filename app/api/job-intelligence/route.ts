@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { planInterview } from "@/lib/agents/plannerAgent";
 import { db } from "@/lib/db/adapters/postgres";
-import { interviewSessions, interviewRooms, organizations } from "@/lib/db/schema";
+import { interviewSessions, interviewRooms, organizations, roomCandidates } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -18,12 +18,12 @@ export async function POST(req: Request) {
             );
         }
 
-        // Standard default parameters
         let difficulty = "Medium";
         let strictness = 50;
         let weights = { technical: 50, communication: 25, architecture: 25 };
         let calibrationProfile = "FAANG";
         let roleClassification = "Software Engineer";
+        let resolvedJdText = jdText;
 
         if (sessionId) {
             try {
@@ -41,15 +41,27 @@ export async function POST(req: Request) {
                         if (orgConf.weights) weights = orgConf.weights;
                     }
 
-                    // Try to fetch room calibration details
-                    const roomCandidateRes = await db.select().from(interviewRooms)
-                        .where(eq(interviewRooms.organizationId, session.organizationId)).limit(1);
-                    if (roomCandidateRes.length > 0) {
-                        const room = roomCandidateRes[0];
+                    // Fetch the exact room calibration details
+                    const roomRes = await db.select({
+                        roomConfig: interviewRooms.roomConfig,
+                        name: interviewRooms.name
+                    })
+                    .from(roomCandidates)
+                    .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+                    .where(eq(roomCandidates.sessionId, sessionId))
+                    .limit(1);
+
+                    if (roomRes.length > 0) {
+                        const room = roomRes[0];
                         const roomConfig = room.roomConfig as any;
                         if (roomConfig) {
                             calibrationProfile = roomConfig.calibrationProfile || calibrationProfile;
-                            if (roomConfig.codingDifficulty) difficulty = roomConfig.codingDifficulty;
+                            if (roomConfig.difficulty) difficulty = roomConfig.difficulty;
+                            if (roomConfig.codingDifficulty && !roomConfig.difficulty) difficulty = roomConfig.codingDifficulty;
+                            if (roomConfig.roleTitle) roleClassification = roomConfig.roleTitle;
+                            if (roomConfig.jobDescription && !resolvedJdText) {
+                                resolvedJdText = roomConfig.jobDescription;
+                            }
                         }
                     }
                 }
@@ -58,9 +70,16 @@ export async function POST(req: Request) {
             }
         }
 
+        if (!resolvedJdText) {
+            return NextResponse.json(
+                { error: "No Job Description provided" },
+                { status: 400 }
+            );
+        }
+
         const blueprint = await planInterview({
             resumeText: candidateIntelligence?.rawText || "",
-            jobDescription: jdText,
+            jobDescription: resolvedJdText,
             roleClassification,
             difficulty,
             strictness,

@@ -78,7 +78,12 @@ export default function InviteCandidatePage() {
                 strictness: 5,
                 cheatingSensitivity: 5,
                 interviewerPersona: "startup_cto",
-                weights: { resume: 30, jd: 40, dsa: 30, behavioral: 0, systemDesign: 0 }
+                weights: { resume: 30, jd: 40, dsa: 30, behavioral: 0, systemDesign: 0 },
+                jobDescription: "Technical assessment for " + newRoomName,
+                experienceLevel: "Mid Level",
+                skillsRequired: ["Software Engineering"],
+                interviewType: "technical",
+                difficulty: newRoomDifficulty,
             });
             if (result.success && result.roomId) {
                 // Refresh list and auto-select

@@ -25,7 +25,7 @@ import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
 import { useAssessmentIntegrity } from "@/hooks/useAssessmentIntegrity";
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
-import { Maximize, Minimize, Code2 } from "lucide-react";
+import { Maximize, Minimize, Code2, Briefcase } from "lucide-react";
 import {
     interviewerStyles,
 }
@@ -46,6 +46,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [candidateId, setCandidateId] = useState<string | null>(null);
     const [organizationId, setOrganizationId] = useState<string | null>(null);
     const [modelVersion, setModelVersion] = useState("stable");
+    const [roomConfig, setRoomConfig] = useState<any>(null);
 
     // Track integrity events and calculate score
     useAssessmentIntegrity({ sessionId, userId: candidateId });
@@ -66,8 +67,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     }
                     if (res.data.roomConfig) {
                         const config = res.data.roomConfig as any;
+                        setRoomConfig(config);
                         if (config.interviewDuration) {
                             setTimeLeft(config.interviewDuration * 60);
+                        }
+                        if (config.jobDescription) {
+                            setJobDescription(config.jobDescription);
+                        }
+                        if (config.roleTitle) {
+                            setRole(config.roleTitle);
                         }
                     }
                 }
@@ -611,13 +619,13 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         try {
             setLoading(true);
 
-            // Phase 2: Generate Job Intelligence (Blueprint)
             const bpResponse = await fetch("/api/job-intelligence", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     jdText: jobDescription,
                     candidateIntelligence,
+                    sessionId: sessionId,
                 }),
             });
             const bpData = await bpResponse.json();
@@ -914,11 +922,45 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         };
 
         const handleBlock = (e: Event) => {
-            e.preventDefault();
-            incrementViolation(e.type + "_attempt", `Blocked ${e.type} operation`);
+            if (!session || session.state === InterviewState.INTRODUCTION) {
+                // Clipboard block is disabled before the interview starts
+                return;
+            }
+
+            const activeEl = document.activeElement;
+            if (activeEl) {
+                const tagName = activeEl.tagName.toLowerCase();
+                const id = activeEl.id || "";
+                const nameAttr = activeEl.getAttribute("name") || "";
+                
+                // Allow paste on whitelisted inputs
+                if (
+                    id.includes("candidate-name") ||
+                    id.includes("candidate-email") ||
+                    id.includes("otp") ||
+                    nameAttr.includes("email") ||
+                    nameAttr.includes("name")
+                ) {
+                    return;
+                }
+
+                // Block paste ONLY in protected answer/assessment fields
+                const isProtectedArea = 
+                    id === "answer-textarea" || 
+                    activeEl.classList.contains("answer-textarea") ||
+                    activeEl.classList.contains("monaco-editor") || 
+                    activeEl.classList.contains("monaco-editor-background") ||
+                    id.includes("coding-area");
+
+                if (isProtectedArea) {
+                    e.preventDefault();
+                    incrementViolation(e.type + "_attempt", `Blocked ${e.type} operation in assessment area`);
+                }
+            }
         };
 
         const handleBlur = () => {
+            if (!session || session.state === InterviewState.INTRODUCTION) return;
             incrementViolation("window_blur", "Focus lost on active window");
         };
 
@@ -927,6 +969,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         };
 
         const handleFullscreen = () => {
+            if (!session || session.state === InterviewState.INTRODUCTION) return;
             if (!document.fullscreenElement) {
                 incrementViolation("fullscreen_exit", "Fullscreen mode exited");
             }
@@ -952,7 +995,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             window.removeEventListener("focus", handleFocus);
             document.removeEventListener("fullscreenchange", handleFullscreen);
         };
-    }, [session?.id, postProctoringEvent]);
+    }, [session?.id, session?.state, postProctoringEvent]);
     if (interviewFinished) {
         return (
             <main className="relative min-h-screen overflow-y-auto bg-brand-bg text-brand-fg py-12 px-6">
@@ -1103,12 +1146,55 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                     ✓ Profile extracted: {candidateIntelligence.candidate_profile.name}
                                 </div>
                             )}
-                            <textarea
-                                value={jobDescription}
-                                onChange={(e) => setJobDescription(e.target.value)}
-                                placeholder="Paste Job Description..."
-                                className="mt-4 min-h-[140px] w-full rounded-2xl border border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] p-4 outline-none text-sm transition-all focus:border-accent-green/50 focus:bg-brand-fg/[0.04] focus:ring-1 focus:ring-accent-green/50 resize-none"
-                            />
+                            {roomConfig?.jobDescription ? (
+                                <div className="mt-4 space-y-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5 text-left">
+                                    <div className="flex items-center gap-2 text-accent-green text-xs font-bold uppercase tracking-wider">
+                                        <Briefcase size={12} />
+                                        <span>Job Details (Read-Only)</span>
+                                    </div>
+                                    <div className="space-y-2.5 text-sm">
+                                        <div>
+                                            <span className="text-[10px] text-brand-fg/40 uppercase font-bold block">Role</span>
+                                            <span className="font-semibold text-white">{role || roomConfig.roleTitle || "Software Engineer"}</span>
+                                        </div>
+                                        {roomConfig.experienceLevel && (
+                                            <div>
+                                                <span className="text-[10px] text-brand-fg/40 uppercase font-bold block">Experience</span>
+                                                <span className="font-medium text-brand-fg/80">{roomConfig.experienceLevel}</span>
+                                            </div>
+                                        )}
+                                        {roomConfig.skillsRequired && roomConfig.skillsRequired.length > 0 && (
+                                            <div>
+                                                <span className="text-[10px] text-brand-fg/40 uppercase font-bold block">Required Skills</span>
+                                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                                    {roomConfig.skillsRequired.map((skill: string) => (
+                                                        <span key={skill} className="px-2 py-0.5 bg-accent-green/10 text-accent-green rounded-md text-[10px] font-semibold border border-accent-green/20">
+                                                            {skill}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+                                        <div className="grid grid-cols-2 gap-2 text-xs pt-2.5 border-t border-white/5">
+                                            <div>
+                                                <span className="text-brand-fg/40 block">Difficulty</span>
+                                                <span className="font-semibold text-accent-green">{roomConfig.difficulty || "Medium"}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-brand-fg/40 block">Duration</span>
+                                                <span className="font-semibold text-brand-fg/80">{roomConfig.interviewDuration || 45} Mins</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <textarea
+                                    value={jobDescription}
+                                    onChange={(e) => setJobDescription(e.target.value)}
+                                    placeholder="Paste Job Description..."
+                                    className="mt-4 min-h-[140px] w-full rounded-2xl border border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] p-4 outline-none text-sm transition-all focus:border-accent-green/50 focus:bg-brand-fg/[0.04] focus:ring-1 focus:ring-accent-green/50 resize-none"
+                                />
+                            )}
                         </div>
                     </div>
                 </motion.aside>

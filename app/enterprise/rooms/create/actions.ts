@@ -25,6 +25,11 @@ export async function createRoomAction(data: {
     cheatingSensitivity: number;
     interviewerPersona: string;
     weights: { resume: number; jd: number; dsa: number; behavioral: number; systemDesign: number };
+    jobDescription: string;
+    experienceLevel: string;
+    skillsRequired: string[];
+    interviewType: string;
+    difficulty: string;
 }) {
     if (!db) throw new Error("Database not initialized");
 
@@ -65,6 +70,12 @@ export async function createRoomAction(data: {
         jdFocus: data.weights.jd,
         stressTestIntensity: data.interviewerPersona === 'aggressive' ? 80 : 30,
         behavioralIntensity: data.interviewerPersona === 'startup_cto' ? 'deep' : 'medium',
+        roleTitle: data.name,
+        jobDescription: data.jobDescription,
+        experienceLevel: data.experienceLevel,
+        skillsRequired: data.skillsRequired,
+        interviewType: data.interviewType,
+        difficulty: data.difficulty,
     };
 
     // 4. Create the room

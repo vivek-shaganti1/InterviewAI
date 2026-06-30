@@ -45,6 +45,10 @@ export interface RoomConfig {
   roleTitle: string;
   jobDescription: string;
   customInstructions: string;
+  experienceLevel?: string;
+  skillsRequired?: string[];
+  interviewType?: string;
+  difficulty?: string;
 }
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
@@ -76,6 +80,10 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   roleTitle: '',
   jobDescription: '',
   customInstructions: '',
+  experienceLevel: 'Mid Level',
+  skillsRequired: [],
+  interviewType: 'technical',
+  difficulty: 'Medium',
 };
 
 // ─── Template Presets ───────────────────────────────────────────
