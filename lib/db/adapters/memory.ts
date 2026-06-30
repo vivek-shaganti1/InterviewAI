@@ -247,14 +247,26 @@ class MemoryOrganizationRepository implements IOrganizationRepository {
 // ─── Room Repository ────────────────────────────────────────────
 
 class MemoryRoomRepository implements IRoomRepository {
-  async findById(id: string) { return roomsStore.find(r => r.id === id) || null; }
-  async findByCode(code: string) { return roomsStore.find(r => r.roomCode === code) || null; }
+  async findById(id: string) {
+    const r = roomsStore.find(r => r.id === id);
+    if (!r) return null;
+    const count = roomCandidatesStore.filter(c => c.roomId === r.id && !['expired', 'cancelled', 'archived', 'rejected'].includes(c.status)).length;
+    return { ...r, candidateCount: count };
+  }
+
+  async findByCode(code: string) {
+    const r = roomsStore.find(r => r.roomCode === code);
+    if (!r) return null;
+    const count = roomCandidatesStore.filter(c => c.roomId === r.id && !['expired', 'cancelled', 'archived', 'rejected'].includes(c.status)).length;
+    return { ...r, candidateCount: count };
+  }
+
   async findByOrganization(orgId: string, status?: string) {
     let results = roomsStore.filter(r => r.organizationId === orgId);
     if (status) results = results.filter(r => r.status === status);
     return results.map(r => ({
       ...r,
-      candidateCount: roomCandidatesStore.filter(c => c.roomId === r.id).length,
+      candidateCount: roomCandidatesStore.filter(c => c.roomId === r.id && !['expired', 'cancelled', 'archived', 'rejected'].includes(c.status)).length,
     }));
   }
   async create(data: Partial<RoomData>) {

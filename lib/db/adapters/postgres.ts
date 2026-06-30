@@ -6,7 +6,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from '../schema';
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, sql } from 'drizzle-orm';
 import {
   IDatabaseAdapter,
   IUserRepository,
@@ -335,23 +335,77 @@ class PostgresOrganizationRepository implements IOrganizationRepository {
 }
 
 class PostgresRoomRepository implements IRoomRepository {
+  async getActiveCandidateCount(roomId: string): Promise<number> {
+    const res = await db.select({
+      count: sql<number>`count(${schema.roomCandidates.id})::int`
+    })
+    .from(schema.roomCandidates)
+    .where(and(
+      eq(schema.roomCandidates.roomId, roomId),
+      sql`${schema.roomCandidates.status} NOT IN ('expired', 'cancelled', 'archived', 'rejected')`
+    ));
+    return res[0]?.count || 0;
+  }
+
   async findById(id: string): Promise<RoomData | null> {
     const res = await db.select().from(schema.interviewRooms).where(eq(schema.interviewRooms.id, id)).limit(1);
-    return (res[0] as unknown as RoomData) || null;
+    if (res.length === 0) return null;
+    const count = await this.getActiveCandidateCount(id);
+    return {
+      ...(res[0] as unknown as RoomData),
+      candidateCount: count
+    };
   }
 
   async findByCode(code: string): Promise<RoomData | null> {
     const res = await db.select().from(schema.interviewRooms).where(eq(schema.interviewRooms.roomCode, code)).limit(1);
-    return (res[0] as unknown as RoomData) || null;
+    if (res.length === 0) return null;
+    const count = await this.getActiveCandidateCount(res[0].id);
+    return {
+      ...(res[0] as unknown as RoomData),
+      candidateCount: count
+    };
   }
 
   async findByOrganization(orgId: string, status?: string): Promise<RoomData[]> {
-    let query = db.select().from(schema.interviewRooms).where(eq(schema.interviewRooms.organizationId, orgId));
+    const sq = db.select({
+      roomId: schema.roomCandidates.roomId,
+      count: sql<number>`count(${schema.roomCandidates.id})::int`.as("count")
+    })
+    .from(schema.roomCandidates)
+    .where(sql`${schema.roomCandidates.status} NOT IN ('expired', 'cancelled', 'archived', 'rejected')`)
+    .groupBy(schema.roomCandidates.roomId)
+    .as("sq");
+
+    let whereClause = eq(schema.interviewRooms.organizationId, orgId);
     if (status) {
-      query = db.select().from(schema.interviewRooms).where(and(eq(schema.interviewRooms.organizationId, orgId), eq(schema.interviewRooms.status, status))) as any;
+      whereClause = and(whereClause, eq(schema.interviewRooms.status, status)) as any;
     }
+
+    const query = db.select({
+      id: schema.interviewRooms.id,
+      organizationId: schema.interviewRooms.organizationId,
+      createdBy: schema.interviewRooms.createdBy,
+      name: schema.interviewRooms.name,
+      roomCode: schema.interviewRooms.roomCode,
+      status: schema.interviewRooms.status,
+      templateId: schema.interviewRooms.templateId,
+      roomConfig: schema.interviewRooms.roomConfig,
+      maxCandidates: schema.interviewRooms.maxCandidates,
+      expiresAt: schema.interviewRooms.expiresAt,
+      createdAt: schema.interviewRooms.createdAt,
+      updatedAt: schema.interviewRooms.updatedAt,
+      candidateCount: sql<number>`COALESCE(${sq.count}, 0)`
+    })
+    .from(schema.interviewRooms)
+    .leftJoin(sq, eq(schema.interviewRooms.id, sq.roomId))
+    .where(whereClause);
+
     const res = await query;
-    return res as unknown as RoomData[];
+    return res.map(row => ({
+      ...row,
+      candidateCount: row.candidateCount
+    })) as unknown as RoomData[];
   }
 
   async create(data: Partial<RoomData>): Promise<RoomData> {

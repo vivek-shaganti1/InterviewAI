@@ -9,6 +9,7 @@ import { createClient } from "@/utils/supabase/server";
 
 import { verifyUserPermission } from "@/lib/auth/rbac";
 import { createAuditLog } from "@/lib/auth/audit";
+import { revalidatePath } from "next/cache";
 
 export async function inviteCandidateAction(roomId: string, candidateEmail: string, candidateName: string) {
     try {
@@ -31,11 +32,7 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
         // Audit Capacity: Verify only active candidates count toward room capacity limit
         const allRoomCands = await dbClient.select().from(roomCandidates).where(eq(roomCandidates.roomId, roomId));
         const activeCount = allRoomCands.filter(c => 
-            c.status !== 'expired' && 
-            c.status !== 'bounced' && 
-            c.status !== 'failed' && 
-            c.pipelineStatus !== 'rejected' && 
-            c.pipelineStatus !== 'archived'
+            !['expired', 'cancelled', 'archived', 'rejected'].includes(c.status)
         ).length;
 
         if (activeCount >= room.maxCandidates) {
@@ -142,6 +139,8 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
             return { success: false, error: `DELIVERY FAILED: ${emailResult.error || "Email delivery failed"}` };
         }
 
+        revalidatePath("/enterprise/rooms");
+        revalidatePath(`/enterprise/rooms/${roomId}`);
         return { success: true, invitation: invite.invite };
     } catch (e: any) {
         console.error("Failed to invite candidate:", e);
@@ -211,7 +210,13 @@ export async function getInviteLinkAction(roomId: string, candidateEmail: string
 
 export async function markCandidateInvalidAction(candidateId: string) {
     try {
-        await db.update(roomCandidates).set({ status: 'expired' }).where(eq(roomCandidates.id, candidateId));
+        const cands = await db.select().from(roomCandidates).where(eq(roomCandidates.id, candidateId)).limit(1);
+        if (cands.length > 0) {
+            const roomId = cands[0].roomId;
+            await db.update(roomCandidates).set({ status: 'expired' }).where(eq(roomCandidates.id, candidateId));
+            revalidatePath("/enterprise/rooms");
+            revalidatePath(`/enterprise/rooms/${roomId}`);
+        }
         return { success: true };
     } catch (e: any) {
         console.error("Failed to mark candidate invalid:", e);
@@ -260,6 +265,8 @@ export async function updateRoomConfigAction(roomId: string, updates: { name?: s
             metadata: { updates }
         });
 
+        revalidatePath("/enterprise/rooms");
+        revalidatePath(`/enterprise/rooms/${roomId}`);
         return { success: true, room: updatedRoom };
     } catch (e: any) {
         console.error("Failed to update room config:", e);
