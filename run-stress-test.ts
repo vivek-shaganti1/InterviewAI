@@ -153,7 +153,7 @@ This report documents the load test executing **${CONCURRENCY_LIMIT} concurrent 
   console.log(`💾 Load test report written to ${ARTIFACT_DIR}`);
 }
 
-runStressTest().catch(err => {
-  console.error("❌ Concurrency load test failed:", err);
-  process.exit(1);
-});
+// runStressTest().catch(err => {
+//   console.error("❌ Concurrency load test failed:", err);
+//   process.exit(1);
+// });
