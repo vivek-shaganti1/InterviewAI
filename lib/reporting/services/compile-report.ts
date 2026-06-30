@@ -1,12 +1,9 @@
 import { ReportData } from "../schemas/report.schema";
 import { generateLatexString } from "../generators/latex-generator";
-import fs from "fs";
-import path from "path";
-import os from "os";
-import { execSync } from "child_process";
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, organizations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import tar from "tar-stream";
 
 async function fetchChartImage(config: any): Promise<Buffer> {
   const url = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(config))}`;
@@ -195,30 +192,36 @@ export async function compileReportPdf(data: ReportData): Promise<Buffer> {
     fetchChartImage(getQuestionTypePerformanceConfig(data.questionTypePerformance))
   ]);
 
-  // 2. Create a temporary folder structure to bundle tar file
-  const id = Math.random().toString(36).substring(7);
-  const tempDir = path.join(os.tmpdir(), `report-${id}`);
-  fs.mkdirSync(tempDir, { recursive: true });
+  // 2. Compress files in memory using tar-stream
+  const tarBuffer: Buffer = await new Promise((resolve, reject) => {
+    const pack = tar.pack();
+    const chunks: Buffer[] = [];
+    
+    pack.on("data", (chunk) => chunks.push(chunk));
+    pack.on("end", () => resolve(Buffer.concat(chunks)));
+    pack.on("error", (err) => reject(err));
+    
+    const files = [
+      { name: "report.tex", data: Buffer.from(latexStr) },
+      { name: "score_trend.png", data: scoreTrendBuf },
+      { name: "skill_distribution.png", data: skillDistBuf },
+      { name: "confidence_trend.png", data: confidenceTrendBuf },
+      { name: "question_breakdown.png", data: questionBreakdownBuf }
+    ];
 
-  const tarFile = path.join(os.tmpdir(), `report-${id}.tar`);
+    for (const file of files) {
+      pack.entry({ name: file.name, size: file.data.length }, file.data);
+    }
+    
+    pack.finalize();
+  });
 
   try {
-    // Write report.tex and image assets
-    fs.writeFileSync(path.join(tempDir, "report.tex"), latexStr);
-    fs.writeFileSync(path.join(tempDir, "score_trend.png"), scoreTrendBuf);
-    fs.writeFileSync(path.join(tempDir, "skill_distribution.png"), skillDistBuf);
-    fs.writeFileSync(path.join(tempDir, "confidence_trend.png"), confidenceTrendBuf);
-    fs.writeFileSync(path.join(tempDir, "question_breakdown.png"), questionBreakdownBuf);
-
-    // 3. Compress using system tar utility
-    execSync(`tar -cf "${tarFile}" -C "${tempDir}" .`);
-    const tarBuffer = fs.readFileSync(tarFile);
-
     console.log(`Compiling tarball PDF via latexonline.cc (POST)... [${tarBuffer.length} bytes]`);
     const compileUrl = `https://latexonline.cc/data?target=report.tex&command=pdflatex`;
 
     const formData = new FormData();
-    const blob = new Blob([tarBuffer], { type: "application/x-tar" });
+    const blob = new Blob([new Uint8Array(tarBuffer)], { type: "application/x-tar" });
     formData.append("file", blob, "report.tar");
 
     const response = await fetch(compileUrl, {
@@ -240,17 +243,5 @@ export async function compileReportPdf(data: ReportData): Promise<Buffer> {
     const customError = new Error(err instanceof Error ? err.message : String(err));
     (customError as any).rawLatex = latexStr;
     throw customError;
-  } finally {
-    // 4. Clean up temp files
-    try {
-      if (fs.existsSync(tempDir)) {
-        fs.rmSync(tempDir, { recursive: true, force: true });
-      }
-      if (fs.existsSync(tarFile)) {
-        fs.unlinkSync(tarFile);
-      }
-    } catch (cleanupErr) {
-      console.error("[Cleanup Warning] Failed to clean up temp PDF compilation files:", cleanupErr);
-    }
   }
 }

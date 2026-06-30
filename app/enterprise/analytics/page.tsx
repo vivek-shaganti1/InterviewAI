@@ -98,7 +98,7 @@ const LIVE_EVENTS = [
 ];
 
 const TOP_PERFORMERS = [
-  { rank: 1, name: "eee", score: 95, role: "AI Developer", org: "Acme AI Corp", tier: "Top 1%" },
+  { rank: 1, name: "Sarah Connor", score: 95, role: "AI Developer", org: "Acme AI Corp", tier: "Top 1%" },
   { rank: 2, name: "vivek", score: 88, role: "Junior Full Stack developer", org: "Acme AI Corp", tier: "Top 5%" },
 ];
 

@@ -64,15 +64,32 @@ export async function POST(req: Request) {
         const authenticityScores = evaluations.map(e => e.authenticityScore);
         const avgAuthenticityScore = authenticityScores.length > 0 ? (authenticityScores.reduce((a, b) => a + b, 0) / authenticityScores.length) * 10 : 70;
 
-        // Weighted formula calculation
-        const finalOverallScore = Math.round(
-            (avgTechScore * 0.40) +
-            (avgCodingScore * 0.30) +
-            (avgCommScore * 0.10) +
-            (integrityScore * 0.10) +
-            (avgFocusScore * 0.05) +
-            (avgAuthenticityScore * 0.05)
-        );
+        // Weighted formula calculation with strict mathematical bounds [0, 100]
+        const techWeight = 0.40;
+        const codingWeight = 0.30;
+        const commWeight = 0.10;
+        const integrityWeight = 0.10;
+        const focusWeight = 0.05;
+        const authWeight = 0.05;
+
+        // Ensure each score component is normalized out of 100 before weighting
+        // Drizzle schema maps scores Technical/Comm/Auth from 0-10, so * 10 normalizes to 0-100.
+        // Integrity and Focus are stored directly from 0-100.
+        const normalizedTech = Math.min(100, Math.max(0, avgTechScore));
+        const normalizedCoding = Math.min(100, Math.max(0, avgCodingScore));
+        const normalizedComm = Math.min(100, Math.max(0, avgCommScore));
+        const normalizedIntegrity = Math.min(100, Math.max(0, integrityScore));
+        const normalizedFocus = Math.min(100, Math.max(0, avgFocusScore));
+        const normalizedAuth = Math.min(100, Math.max(0, avgAuthenticityScore));
+
+        const finalOverallScore = Math.min(100, Math.max(0, Math.round(
+            (normalizedTech * techWeight) +
+            (normalizedCoding * codingWeight) +
+            (normalizedComm * commWeight) +
+            (normalizedIntegrity * integrityWeight) +
+            (normalizedFocus * focusWeight) +
+            (normalizedAuth * authWeight)
+        )));
 
         // Load calibration profile
         let calibrationProfile = "FAANG";
