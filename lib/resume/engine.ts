@@ -71,11 +71,16 @@ try {
     } catch (error) {
         console.error("Failed to parse Groq response or invalid API Key. Falling back to Mock Intelligence Data:", error);
         
-        // Fallback Mock Data for Demo Purposes
+        const firstLine = resumeText.trim().split("\n")[0]?.trim() || "Candidate";
+        const cleanName = firstLine.length > 0 && firstLine.length < 50 ? firstLine : "Candidate";
+        const emailMatch = resumeText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        const extractedEmail = emailMatch ? emailMatch[0] : "candidate@interview-prep.com";
+
+        // Fallback Data using extracted heuristics
         return {
             candidate_profile: {
-                name: "Demo Candidate",
-                email: "demo.candidate@test.com",
+                name: cleanName,
+                email: extractedEmail,
                 phone: "+1 (555) 019-8372",
                 skills: ["React", "TypeScript", "Node.js", "Python", "System Design"],
                 technologies: ["Next.js", "Tailwind CSS", "PostgreSQL", "Docker", "AWS"],

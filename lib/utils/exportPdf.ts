@@ -31,7 +31,7 @@ export const exportToPDF = async (
         
         try {
             // Fallback 1: Browser Print View
-            alert("Generating a printable report document...");
+            alert("We couldn't generate the formatted PDF right now. Your report is safe and an alternative print document is being prepared.");
             window.print();
         } catch (printErr) {
             console.error("Print fallback failed, downloading report data:", printErr);
@@ -49,7 +49,7 @@ export const exportToPDF = async (
             downloadAnchor.click();
             downloadAnchor.remove();
             
-            alert("Export completed. A backup JSON report has been downloaded.");
+            alert("An alternative JSON data download has been prepared for backup.");
         }
     }
 };
