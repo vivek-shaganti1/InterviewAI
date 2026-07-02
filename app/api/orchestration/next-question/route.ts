@@ -34,8 +34,18 @@ export async function POST(req: Request) {
 
     } catch (error: any) {
         console.error("Orchestration API error:", error);
+        let message = error.message || "Failed to generate next question";
+        
+        if (
+            message.includes("Cognitive Governor") || 
+            message.includes("InterviewPlanner") || 
+            message.includes("Agent")
+        ) {
+            message = "We encountered a temporary disruption while crafting your interview experience. Please try again or wait a moment while we reconnect.";
+        }
+        
         return NextResponse.json(
-            { error: error.message || "Failed to generate next question" },
+            { error: message },
             { status: 500 }
         );
     }

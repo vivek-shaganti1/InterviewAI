@@ -670,7 +670,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             if (!bpData.success) throw new Error(typeof bpData.error === 'object' ? JSON.stringify(bpData.error) : bpData.error);
             const fetchedBlueprint = bpData.blueprint;
             setBlueprint(fetchedBlueprint);
-            setRole(fetchedBlueprint.role_classification);
+            if (fetchedBlueprint?.role_classification) {
+                setRole(fetchedBlueprint.role_classification);
+            }
 
             // Phase 3: Start Interview Orchestration
             const initialSession: InterviewSession = {

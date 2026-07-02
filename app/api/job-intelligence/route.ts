@@ -77,15 +77,24 @@ export async function POST(req: Request) {
             );
         }
 
-        const blueprint = await planInterview({
-            resumeText: candidateIntelligence?.rawText || "",
-            jobDescription: resolvedJdText,
-            roleClassification,
-            difficulty,
-            strictness,
-            weights,
-            calibrationProfile
-        });
+        let blueprint;
+        try {
+            blueprint = await planInterview({
+                resumeText: candidateIntelligence?.rawText || "",
+                jobDescription: resolvedJdText,
+                roleClassification,
+                difficulty,
+                strictness,
+                weights,
+                calibrationProfile
+            });
+        } catch (planErr: any) {
+            console.warn(`[Recovery] Job Intelligence planner failed: ${planErr.message}. Yielding fallback blueprint.`);
+            blueprint = {
+                role_classification: roleClassification,
+                coding_questions: []
+            };
+        }
 
         return NextResponse.json({
             success: true,
