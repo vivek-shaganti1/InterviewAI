@@ -61,7 +61,7 @@ Update and output the new Candidate Memory State.`;
                 { role: "system", content: SYSTEM_PROMPT },
                 { role: "user", content: userPrompt }
             ],
-            model: "llama-3.3-70b-versatile",
+            model: "gpt-oss-120b",
             temperature: 0.1,
             response_format: { type: "json_object" },
         });
@@ -83,8 +83,23 @@ Update and output the new Candidate Memory State.`;
         }
 
         return CandidateMemoryStateSchema.parse(parsedJson);
-    } catch (error) {
-        console.error("Failed to parse Memory State or Invalid API Key. Falling back to Mock Memory Data:", error);
+    } catch (error: any) {
+        const errorMsg = error.message || String(error);
+        if (error.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
+            console.error("[AUTHENTICATION ERROR (401)]: Invalid Groq API Key specified.", error);
+        } else if (error.status === 403) {
+            console.error("[PERMISSION ERROR (403)]: Forbidden access to Groq API endpoint.", error);
+        } else if (error.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
+            console.error("[RATE LIMIT ERROR (429)]: Groq API rate limit or quota exceeded.", error);
+        } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
+            console.error("[TIMEOUT ERROR]: Groq API request timed out.", error);
+        } else if (error instanceof SyntaxError) {
+            console.error("[FORMAT ERROR]: Groq API returned invalid JSON syntax format.", error);
+        } else if (error.name === "ZodError" || error.errors !== undefined) {
+            console.error("[SCHEMA ERROR]: Groq API output format did not match Zod validation schema.", error);
+        } else {
+            console.error(`[API FAILURE]: Groq API Call failed: ${errorMsg}`, error);
+        }
         
         const fallback = {
             strong_domains: previousState?.strong_domains || ["React", "JavaScript"],

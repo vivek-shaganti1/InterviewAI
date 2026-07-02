@@ -3,17 +3,15 @@
 import { motion } from "framer-motion";
 import { CheckCircle, AlertTriangle, ShieldAlert, Brain, Target, Shield, Users, LineChart, Download } from "lucide-react";
 import type { EvaluationResult } from "@/lib/evaluation/validation";
-import type { RecruiterReport as ReportType } from "@/lib/reporting/types";
 import { exportToPDF } from "@/lib/utils/exportPdf";
 
 type Props = {
     evaluations: EvaluationResult[];
-    report?: ReportType;
     candidateName?: string;
     sessionId?: string;
 };
 
-export default function RecruiterReport({ evaluations, report, candidateName = "Candidate", sessionId }: Props) {
+export default function RecruiterReport({ evaluations, candidateName = "Candidate", sessionId }: Props) {
     if (!evaluations || evaluations.length === 0) return null;
 
     // Aggregate scores across the interview, handling mixed evaluation types (Voice vs Code)
@@ -34,11 +32,7 @@ export default function RecruiterReport({ evaluations, report, candidateName = "
 
     const components = [avgTech, avgComm, avgArch, avgCoding > 0 ? (avgCoding / 10) : 0].filter(c => c > 0);
     const overallScore = components.length > 0 ? Math.round(components.reduce((a, b) => a + b, 0) / components.length) : 0;
-    
-    // Use LLM report recommendation if available, else fallback
-    const recommendation = report?.recommendation || (overallScore >= 8 ? "Strong Hire" : overallScore >= 6 ? "Hire" : overallScore >= 4 ? "Borderline" : "Reject");
-    const strengths = report?.candidate_strengths || evaluations.flatMap(e => e.strengths || []);
-    const weaknesses = report?.weakness_areas || evaluations.flatMap(e => e.weaknesses || []);
+    const recommendation = overallScore >= 8 ? "Strong Hire" : overallScore >= 6 ? "Hire" : overallScore >= 4 ? "Borderline" : "Reject";
 
     return (
         <motion.div 
@@ -86,7 +80,7 @@ export default function RecruiterReport({ evaluations, report, candidateName = "
                         Key Strengths
                     </h3>
                     <ul className="space-y-3">
-                        {strengths.slice(0, 4).map((s, i) => (
+                        {evaluations[0]?.strengths?.slice(0, 4).map((s, i) => (
                             <li key={i} className="flex items-start gap-3 text-sm text-brand-fg/80 bg-white/5 p-3 rounded-xl border border-white/5">
                                 <CheckCircle size={16} className="text-accent-green shrink-0 mt-0.5" />
                                 <span>{s}</span>
@@ -101,7 +95,7 @@ export default function RecruiterReport({ evaluations, report, candidateName = "
                         Areas of Concern
                     </h3>
                     <ul className="space-y-3">
-                        {weaknesses.slice(0, 4).map((w, i) => (
+                        {evaluations[0]?.weaknesses?.slice(0, 4).map((w, i) => (
                             <li key={i} className="flex items-start gap-3 text-sm text-brand-fg/80 bg-white/5 p-3 rounded-xl border border-white/5">
                                 <AlertTriangle size={16} className="text-amber-500 shrink-0 mt-0.5" />
                                 <span>{w}</span>

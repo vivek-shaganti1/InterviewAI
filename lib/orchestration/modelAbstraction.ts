@@ -37,7 +37,7 @@ export class ModelAbstractionLayer {
     // Stable
     return {
       provider: "grok",
-      model: "llama-3.3-70b-versatile",
+      model: "gpt-oss-120b",
       temperature: 0.1
     };
   }
@@ -50,7 +50,7 @@ export class ModelAbstractionLayer {
     options: ModelRequestOptions = {}
   ): Promise<string> {
     const provider = options.provider || this.defaultProvider;
-    const model = options.model || "llama-3.3-70b-versatile";
+    const model = options.model || "gpt-oss-120b";
     const temperature = options.temperature ?? 0.2;
     const responseFormat = options.responseFormat || "text";
 
@@ -59,22 +59,13 @@ export class ModelAbstractionLayer {
     // If provider is Grok (or falls back), route through getGroqClient
     if (provider === "grok" || provider === "local" || provider === "ollama") {
       const client = getGroqClient();
-      const startTime = Date.now();
-      try {
-        const completion = await client.chat.completions.create({
-          messages,
-          model: "llama-3.3-70b-versatile", // Using Llama 70b as the core model engine
-          temperature,
-          response_format: responseFormat === "json_object" ? { type: "json_object" } : undefined
-        });
-        const latency = Date.now() - startTime;
-        console.log(`[Groq Success] Model: llama-3.3-70b-versatile | Latency: ${latency}ms | Tokens: ${completion.usage?.total_tokens} | Status: 200`);
-        return completion.choices[0]?.message?.content || "";
-      } catch (err: any) {
-        const latency = Date.now() - startTime;
-        console.error(`[Groq Failure] Model: llama-3.3-70b-versatile | Latency: ${latency}ms | Error: ${err.message}`);
-        throw err;
-      }
+      const completion = await client.chat.completions.create({
+        messages,
+        model: "gpt-oss-120b", // Using gpt-oss-120b as the core model engine
+        temperature,
+        response_format: responseFormat === "json_object" ? { type: "json_object" } : undefined
+      });
+      return completion.choices[0]?.message?.content || "";
     }
 
     // Swappable provider simulators (Mocking active endpoints with fallback to Groq to ensure execution viability)
@@ -95,21 +86,12 @@ export class ModelAbstractionLayer {
 
     // Standard fallback to the stable Groq/Llama engine to maintain execution stability
     const client = getGroqClient();
-    const startTime = Date.now();
-    try {
-      const completion = await client.chat.completions.create({
-        messages,
-        model: "llama-3.3-70b-versatile",
-        temperature,
-        response_format: responseFormat === "json_object" ? { type: "json_object" } : undefined
-      });
-      const latency = Date.now() - startTime;
-      console.log(`[Groq Fallback Success] Model: llama-3.3-70b-versatile | Latency: ${latency}ms | Tokens: ${completion.usage?.total_tokens} | Status: 200`);
-      return completion.choices[0]?.message?.content || "";
-    } catch (err: any) {
-      const latency = Date.now() - startTime;
-      console.error(`[Groq Fallback Failure] Model: llama-3.3-70b-versatile | Latency: ${latency}ms | Error: ${err.message}`);
-      throw err;
-    }
+    const completion = await client.chat.completions.create({
+      messages,
+      model: "gpt-oss-120b",
+      temperature,
+      response_format: responseFormat === "json_object" ? { type: "json_object" } : undefined
+    });
+    return completion.choices[0]?.message?.content || "";
   }
 }

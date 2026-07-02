@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp, integer, boolean, jsonb, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, serial, text, timestamp, integer, boolean, jsonb, uuid, bigint } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // 1. Organizations
@@ -182,7 +182,7 @@ export const replayEvents = pgTable('replay_events', {
     id: uuid('id').primaryKey().defaultRandom(),
     sessionId: uuid('session_id').references(() => interviewSessions.id).notNull(),
     eventType: text('event_type').notNull(), // 'tab_switch', 'cheating_warning', 'stress_spike', 'contradiction'
-    eventTimestamp: integer('event_timestamp').notNull(), // ms relative to interview start
+    eventTimestamp: bigint('event_timestamp', { mode: 'number' }).notNull(), // ms relative to interview start
     metadata: jsonb('metadata'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });

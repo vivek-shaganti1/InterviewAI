@@ -12,7 +12,7 @@ export async function POST(req: Request) {
         const completion =
             await groq.chat.completions.create({
 
-                model: "llama-3.3-70b-versatile",
+                model: "gpt-oss-120b",
 
                 messages: [
                     {
@@ -185,7 +185,7 @@ Return ONLY ONE follow-up question.
         const followUp =
             await groq.chat.completions.create({
 
-                model: "llama-3.3-70b-versatile",
+                model: "gpt-oss-120b",
 
                 messages: [
                     {

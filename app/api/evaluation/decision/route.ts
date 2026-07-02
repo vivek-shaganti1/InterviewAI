@@ -11,7 +11,9 @@ import {
     candidateResumes,
     users,
     organizations,
-    assessmentIntegritySummary
+    assessmentIntegritySummary,
+    interviewRooms,
+    roomCandidates
 } from "@/lib/db/schema";
 import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
 import { getGroqClient } from "@/lib/groqClient";
@@ -45,6 +47,14 @@ export async function POST(req: Request) {
         const coding = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
         const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
         const integritySummaryRes = await dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1);
+        const roomRes = await dbClient.select({
+            roomConfig: interviewRooms.roomConfig
+        })
+        .from(roomCandidates)
+        .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+        .where(eq(roomCandidates.sessionId, sessionId))
+        .limit(1);
+        const roomConfig: any = roomRes.length > 0 ? roomRes[0].roomConfig : null;
 
         // 3. Compute mathematical metrics
         const integrityScore = integritySummaryRes.length > 0 ? integritySummaryRes[0].integrityScore : 100;
@@ -100,10 +110,21 @@ export async function POST(req: Request) {
         }
 
         // 4. Generate AI explainable report and self-evaluation audit scores
+        const actualQAs = evaluations.map(e => ({
+            question: e.question,
+            answer: e.answer,
+            score: e.technicalScore
+        }));
+
         const contextData = {
             candidate: {
                 name: candidate.fullName,
                 resumeSkills: resume.skills,
+            },
+            interview_evidence: {
+                total_configured_questions: roomConfig?.questionCount || 10,
+                total_answered_questions: evaluations.length,
+                submitted_answers: actualQAs
             },
             scores: {
                 overall: finalOverallScore,
@@ -119,14 +140,17 @@ export async function POST(req: Request) {
 
         const prompt = `
 You are the Unified Hiring Decision Engine for InterviewAI.
-Analyze the following aggregated candidate results:
+Analyze the following aggregated candidate results and dynamic QAs:
 ${JSON.stringify(contextData, null, 2)}
+
+CRITICAL REQUIREMENT:
+The candidate may have abandoned or completed only part of the interview. Do NOT evaluate, estimate, or hallucinate strengths, weaknesses, or recommendations for parts of the interview that the candidate did not perform. Base your summary, strengths, weaknesses, and decisions STRICTLY on the submitted_answers evidence list. If only one answer was submitted, evaluate only that single answer.
 
 Return strictly valid JSON matching this structure:
 {
   "decision": "Strong Hire" | "Hire" | "Borderline" | "No Hire" | "Strong No Hire",
-  "why_passed": "string explaining how they met requirements",
-  "why_failed": "string explaining their shortcomings",
+  "why_passed": "string explaining how they met requirements based only on evidence",
+  "why_failed": "string explaining their shortcomings based only on evidence",
   "major_strengths": ["string"],
   "major_weaknesses": ["string"],
   "risk_factors": ["string"],
@@ -142,7 +166,7 @@ Return strictly valid JSON matching this structure:
 `;
 
         const aiResponse = await groq.chat.completions.create({
-            model: "llama-3.3-70b-versatile",
+            model: "gpt-oss-120b",
             messages: [{ role: "system", content: prompt }],
             response_format: { type: "json_object" },
             temperature: 0.1,

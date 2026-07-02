@@ -182,20 +182,6 @@ class MockChatCompletions {
         "Describe the architecture of your most complex system design.",
         "How do you optimize Largest Contentful Paint (LCP) in Next.js?"
       ].join("\n");
-    } else if (systemMessage.includes("Generate the next single interview question") || systemMessage.includes("Generate the next single interview question for the candidate")) {
-      let role = "General Engineer";
-      if (userMessage.includes("Java")) role = "Java Developer";
-      if (userMessage.includes("Python")) role = "Python Developer";
-      if (userMessage.includes("Frontend")) role = "Frontend Engineer";
-      if (userMessage.includes("Backend")) role = "Backend Engineer";
-      if (userMessage.includes("AI")) role = "AI Engineer";
-      
-      content = JSON.stringify({
-        question_text: `Can you describe a challenging technical problem you solved recently as a ${role}?`,
-        expected_answer_keywords: ["problem", "solution", "architecture", "trade-offs"],
-        complexity: 6,
-        is_follow_up: false
-      });
     } else {
       content = JSON.stringify({ message: "Mock response" });
     }

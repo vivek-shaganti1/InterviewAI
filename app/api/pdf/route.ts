@@ -29,35 +29,34 @@ export async function POST(req: Request) {
         let dbSession: any = null;
         let dbCandidate: any = null;
 
-        let userRec = { organizationId: "" };
+        // 1. Authenticate user and verify export_data permission
         const { verifyUserPermission } = await import("@/lib/auth/rbac");
         const { createAuditLog } = await import("@/lib/auth/audit");
         const authResult = await verifyUserPermission('export_data');
         if (!authResult.authorized) {
-            if (!sessionId) {
-                return NextResponse.json({ error: authResult.error }, { status: 403 });
-            }
-            // Allow unauthenticated candidate to export if they know the UUID
-        } else {
-            userRec.organizationId = authResult.orgId!;
+            return NextResponse.json({ error: authResult.error }, { status: 403 });
         }
+        const userRec = { organizationId: authResult.orgId! };
 
         // 0. Caching check: Return cached PDF if it already exists to avoid regeneration
         if (sessionId) {
-            const existingReports = await dbClient.select().from(savedReports).where(
-                eq(savedReports.sessionId, sessionId)
-            ).limit(1);
+            const existingReports = await dbClient.select().from(savedReports).where(and(
+                eq(savedReports.sessionId, sessionId),
+                eq(savedReports.organizationId, userRec.organizationId)
+            )).limit(1);
             if (existingReports.length > 0) {
               console.log(`[Cache Hit] PDF report for session ${sessionId} already exists in DB.`);
               
-              const sessions = await dbClient.select().from(interviewSessions).where(
-                eq(interviewSessions.id, sessionId)
-              ).limit(1);
+              const sessions = await dbClient.select().from(interviewSessions).where(and(
+                eq(interviewSessions.id, sessionId),
+                eq(interviewSessions.organizationId, userRec.organizationId)
+              )).limit(1);
               let candName = "Candidate";
               if (sessions.length > 0) {
-                const cands = await dbClient.select().from(candidates).where(
-                  eq(candidates.id, sessions[0].candidateId)
-                ).limit(1);
+                const cands = await dbClient.select().from(candidates).where(and(
+                  eq(candidates.id, sessions[0].candidateId),
+                  eq(candidates.organizationId, userRec.organizationId)
+                )).limit(1);
                 if (cands.length > 0) candName = cands[0].fullName;
               }
               
@@ -88,9 +87,10 @@ export async function POST(req: Request) {
 
         if (sessionId) {
             // 1. Fetch Session from Database
-            const sessions = await dbClient.select().from(interviewSessions).where(
-                eq(interviewSessions.id, sessionId)
-            ).limit(1);
+            const sessions = await dbClient.select().from(interviewSessions).where(and(
+                eq(interviewSessions.id, sessionId),
+                eq(interviewSessions.organizationId, userRec.organizationId)
+            )).limit(1);
             if (sessions.length === 0) {
                 return NextResponse.json({ error: "Session not found" }, { status: 404 });
             }
@@ -98,9 +98,10 @@ export async function POST(req: Request) {
             dbSession = session;
 
             // 2. Fetch Candidate
-            const cands = await dbClient.select().from(candidates).where(
-                eq(candidates.id, session.candidateId)
-            ).limit(1);
+            const cands = await dbClient.select().from(candidates).where(and(
+                eq(candidates.id, session.candidateId),
+                eq(candidates.organizationId, userRec.organizationId)
+            )).limit(1);
             if (cands.length === 0) {
                 return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
             }

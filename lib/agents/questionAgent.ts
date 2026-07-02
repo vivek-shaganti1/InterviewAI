@@ -12,15 +12,6 @@ export async function runQuestionGeneratorAgent(
   codingMetadata?: any
 ): Promise<NextQuestion> {
   return await AgentRegistry.runControlledTask("QuestionGenerator", async () => {
-    
-    // Strict Validation
-    if (!blueprint) {
-      throw new Error("QuestionGenerator FATAL: Blueprint is missing.");
-    }
-    if (!blueprint.jobDescription && !blueprint.roleClassification) {
-      throw new Error("QuestionGenerator FATAL: Both Job Description and Role are missing in blueprint.");
-    }
-
     const messages = [
       {
         role: "system",
@@ -54,39 +45,32 @@ export async function runQuestionGeneratorAgent(
       }
     ];
 
-    console.log(`\n=============================================`);
-    console.log(`[PROMPT BUILDER] QuestionGenerator Payload`);
-    console.log(`=============================================`);
-    console.log(`Role/JD info present: ${!!blueprint.jobDescription || !!blueprint.roleClassification}`);
-    console.log(`History Length: ${history.length}`);
-    console.log(`Target State: ${targetState}`);
-    console.log(`Question Type: ${questionType}`);
-    console.log(`Messages:\n`, JSON.stringify(messages, null, 2));
-    console.log(`=============================================\n`);
-
     const responseText = await ModelAbstractionLayer.executeCompletion(messages, {
       responseFormat: "json_object"
     });
 
     try {
       const parsed = JSON.parse(responseText);
-      
-      if (!parsed.question_text || parsed.question_text.trim() === "") {
-        throw new Error("QuestionGenerator parsed successfully but question_text was empty.");
-      }
-
       return {
         current_state: targetState,
-        question_text: parsed.question_text,
+        question_text: parsed.question_text || "Please describe how you would address this challenge.",
         expected_answer_keywords: parsed.expected_answer_keywords || [],
         complexity: parsed.complexity || 5,
         is_follow_up: parsed.is_follow_up || false,
         question_type: questionType,
         coding_metadata: codingMetadata
       };
-    } catch (err: any) {
-      console.error("[QuestionGenerator] Parsing error. Response was:", responseText);
-      throw new Error(`Unable to generate interview questions. ${err.message}`);
+    } catch (err) {
+      console.error("QuestionGenerator parsing error, fallback used:", err);
+      return {
+        current_state: targetState,
+        question_text: questionType === "coding" ? "Please write your solution in the editor panel." : "Can you explain your approach to system modularity?",
+        expected_answer_keywords: ["modularity", "clean code"],
+        complexity: 5,
+        is_follow_up: false,
+        question_type: questionType,
+        coding_metadata: codingMetadata
+      };
     }
   });
 }

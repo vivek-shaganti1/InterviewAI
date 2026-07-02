@@ -4,15 +4,22 @@ import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { updateSession } from '@/utils/supabase/middleware';
 
-// Create a new ratelimiter, that allows 10 requests per 10 seconds
-const ratelimit = new Ratelimit({
-  redis: new Redis({
-    url: process.env.UPSTASH_REDIS_REST_URL || '',
-    token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
-  }),
-  limiter: Ratelimit.slidingWindow(10, "10 s"),
-  analytics: true,
-});
+// Lazily initialize ratelimiter to prevent startup crashes when env credentials are missing
+let ratelimit: Ratelimit | null = null;
+if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+  try {
+    ratelimit = new Ratelimit({
+      redis: new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN,
+      }),
+      limiter: Ratelimit.slidingWindow(10, "10 s"),
+      analytics: true,
+    });
+  } catch (e) {
+    console.error("Failed to initialize Upstash Redis Ratelimit client:", e);
+  }
+}
 
 export async function middleware(request: NextRequest) {
     const pathname = request.nextUrl.pathname;
@@ -38,8 +45,8 @@ export async function middleware(request: NextRequest) {
     const isProtected = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route));
 
     if (isProtected) {
-        if (!process.env.UPSTASH_REDIS_REST_URL) {
-            console.warn("Missing UPSTASH_REDIS_REST_URL. Bypassing rate limit.");
+        if (!ratelimit) {
+            console.warn("Ratelimiter not active: Missing UPSTASH_REDIS_REST_URL or initialization failed. Bypassing rate limit.");
             return authResponse;
         }
 
