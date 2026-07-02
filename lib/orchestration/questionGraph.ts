@@ -11,7 +11,8 @@ export async function generateNextQuestion(
     roomConfig?: any
 ): Promise<NextQuestion> {
     const historyLength = session.history ? session.history.length : 0;
-    const questionLimit = roomConfig?.questionCount ?? 10;
+    const parsedQuestionCount = roomConfig?.questionCount ? parseInt(roomConfig.questionCount.toString(), 10) : 10;
+    const questionLimit = isNaN(parsedQuestionCount) ? 10 : parsedQuestionCount;
 
     // 1. Question Count Enforcer
     if (historyLength >= questionLimit) {
@@ -35,7 +36,8 @@ export async function generateNextQuestion(
 
     const determineStateAndDifficulty = async () => {
         const calculatedDifficulty = await runAdaptiveDifficultyAgent(session.history || []);
-        const totalQuestions = roomConfig?.questionCount ?? 10;
+        const parsedQuestionCount = roomConfig?.questionCount ? parseInt(roomConfig.questionCount.toString(), 10) : 10;
+        const totalQuestions = isNaN(parsedQuestionCount) ? 10 : parsedQuestionCount;
         const codingEnabled = roomConfig?.enableCodingRound !== false;
 
         let targetState = InterviewState.INTRODUCTION;

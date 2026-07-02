@@ -117,11 +117,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         setCurrentQuestion(data.session.history.length);
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
-                        setTimerStart(Date.now());
                     } else {
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
-                        setTimerStart(Date.now());
                     }
                 }
             } catch (err) {
@@ -697,6 +695,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
             setQuestions([qData.nextQuestion.question_text]);
             setSession(initialSession); // Sync state
+            setTimerStart(Date.now()); 
 
         } catch (error: any) {
             console.error("Orchestration Error:", error);
