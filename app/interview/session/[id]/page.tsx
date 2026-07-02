@@ -1079,9 +1079,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         </p>
 
                         <div className="mt-8 text-left">
-                            <RecruiterReport
+                            <RecruiterReportComponent
                                 evaluations={allEvaluations}
-                                report={recruiterReport}
+                                report={recruiterReport || undefined}
                                 candidateName={data?.name || "Candidate"}
                                 sessionId={session.id!}
                             />
