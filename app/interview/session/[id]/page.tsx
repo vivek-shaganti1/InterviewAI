@@ -69,7 +69,42 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     setJobDescription(data.jobDescription);
                     setResumeText(data.resumeText);
                     
-                    if (data.session.history && data.session.history.length > 0) {
+                    if (data.savedState) {
+                        const saved = data.savedState;
+                        setSession(data.session);
+                        setQuestions(saved.questions || data.questions || []);
+                        setBlueprint(data.blueprint);
+                        
+                        if (saved.evaluations) {
+                            setAllEvaluations(saved.evaluations);
+                            setAllScores(saved.evaluations.map((e: any) => e.technical_score || 0));
+                        } else if (data.evaluations) {
+                            setAllEvaluations(data.evaluations);
+                            setAllScores(data.evaluations.map((e: any) => e.technical_score || 0));
+                        }
+                        
+                        if (saved.transcript) {
+                            setTranscript(saved.transcript);
+                        } else if (data.session.history) {
+                            setTranscript(data.session.history.map((h: any) => [
+                                { role: "ai", text: h.question },
+                                { role: "candidate", text: h.answer }
+                            ]).flat());
+                        }
+
+                        setCurrentQuestion(saved.currentQuestionIndex !== undefined ? saved.currentQuestionIndex : data.session.history.length);
+                        
+                        if (saved.timerStart) {
+                            setTimerStart(saved.timerStart);
+                        } else {
+                            setTimerStart(Date.now());
+                        }
+                        
+                        const duration = data.roomConfig?.interviewDuration || 45;
+                        if (saved.timeLeft) setTimeLeft(saved.timeLeft);
+                        else setTimeLeft(duration * 60);
+                        
+                    } else if (data.session.history && data.session.history.length > 0) {
                         setSession(data.session);
                         setQuestions(data.questions);
                         setBlueprint(data.blueprint);
@@ -82,9 +117,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         setCurrentQuestion(data.session.history.length);
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
+                        setTimerStart(Date.now());
                     } else {
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
+                        setTimerStart(Date.now());
                     }
                 }
             } catch (err) {
@@ -123,6 +160,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState("");
     const [timeLeft, setTimeLeft] = useState(120);
+    const [timerStart, setTimerStart] = useState<number | null>(null);
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [fillerCount, setFillerCount] = useState(0);
     const [difficulty, setDifficulty] =
@@ -737,21 +775,24 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     };
     useEffect(() => {
-        if (questions.length === 0 || interviewFinished || timeLeft <= 0) return;
+        if (questions.length === 0 || interviewFinished || timerStart === null) return;
+        const duration = roomConfig?.interviewDuration || 45;
 
         const timer = setInterval(() => {
-            setTimeLeft((prev) => {
-                if (prev <= 1) {
-                    clearInterval(timer);
-                    forceCloseSession();
-                    return 0;
-                }
-                return prev - 1;
-            });
+            const elapsedSeconds = Math.floor((Date.now() - timerStart) / 1000);
+            const remaining = (duration * 60) - elapsedSeconds;
+            
+            if (remaining <= 0) {
+                setTimeLeft(0);
+                clearInterval(timer);
+                forceCloseSession();
+            } else {
+                setTimeLeft(remaining);
+            }
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [timeLeft, questions.length, interviewFinished]);
+    }, [timerStart, questions.length, interviewFinished, roomConfig?.interviewDuration]);
 
 
 
@@ -856,9 +897,13 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     suspicionIndex: cheatingRisk === "High" ? 80 : 10,
                     phase: session.state,
                     question: questions[currentQuestion] || "Generate interview questions",
+                    currentQuestionIndex: currentQuestion,
+                    questions: questions,
+                    evaluations: allEvaluations,
                     questionNumber: currentQuestion + 1,
                     difficulty: difficulty,
                     timeLeft: timeLeft,
+                    timerStart: timerStart,
                     isSpeaking: isSpeaking,
                     speechPace: speechPace,
                     energyLevel: energyLevel,
@@ -874,7 +919,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     speakingTime: speechDuration,
                     silencePercent: Math.max(0, 100 - Math.round((speechDuration / Math.max(1, speechDuration + 60)) * 100)),
                     avgResponseTime: 12,
-                    transcript: session.history.map(h => [
+                    transcript: transcript.length > 0 ? transcript : session.history.map(h => [
                         { role: "ai", text: h.question },
                         { role: "candidate", text: h.answer }
                     ]).flat()
@@ -887,7 +932,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }, 5000);
 
         return () => clearInterval(syncInterval);
-    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, isSpeaking, speechPace, energyLevel, speechDuration, tabSwitchCount, copyPasteDetected, isFullScreen, volumeLevel]);
+    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, timerStart, transcript, allEvaluations, isSpeaking, speechPace, energyLevel, speechDuration, tabSwitchCount, copyPasteDetected, isFullScreen, volumeLevel]);
 
     useEffect(() => {
 
