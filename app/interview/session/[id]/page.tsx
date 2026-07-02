@@ -116,16 +116,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         
                         setCurrentQuestion(data.session.history.length);
                         
-                        // Restore timer state
-                        if (saved.timerStart) {
-                            setTimerStart(saved.timerStart);
-                        }
-                        if (saved.timeLeft !== undefined) {
-                            setTimeLeft(saved.timeLeft);
-                        } else {
-                            const duration = data.roomConfig?.interviewDuration || 45;
-                            setTimeLeft(duration * 60);
-                        }
+                        // Initialize timer from room config if no saved state exists
+                        const duration = data.roomConfig?.interviewDuration || 45;
+                        setTimeLeft(duration * 60);
+                        setTimerStart(Date.now());
                     } else {
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
