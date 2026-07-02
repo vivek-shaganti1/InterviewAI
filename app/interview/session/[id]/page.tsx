@@ -115,8 +115,17 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         }
                         
                         setCurrentQuestion(data.session.history.length);
-                        const duration = data.roomConfig?.interviewDuration || 45;
-                        setTimeLeft(duration * 60);
+                        
+                        // Restore timer state
+                        if (saved.timerStart) {
+                            setTimerStart(saved.timerStart);
+                        }
+                        if (saved.timeLeft !== undefined) {
+                            setTimeLeft(saved.timeLeft);
+                        } else {
+                            const duration = data.roomConfig?.interviewDuration || 45;
+                            setTimeLeft(duration * 60);
+                        }
                     } else {
                         const duration = data.roomConfig?.interviewDuration || 45;
                         setTimeLeft(duration * 60);
@@ -1076,10 +1085,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         </p>
 
                         <div className="mt-8 text-left">
-                            <RecruiterReportComponent 
-                                evaluations={allEvaluations} 
-                                candidateName={candidateName}
-                                sessionId={sessionId}
+                            <RecruiterReport
+                                evaluations={allEvaluations}
+                                report={recruiterReport}
+                                candidateName={data?.name || "Candidate"}
+                                sessionId={session.id!}
                             />
                         </div>
 
