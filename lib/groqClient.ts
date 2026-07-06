@@ -227,6 +227,15 @@ export function getGroqClient() {
                 get(compTarget, compProp) {
                   if (compProp === 'create') {
                     return async function(params: any) {
+                      // Map abstract model names to correct prefixed API model identifiers
+                      const modelMap: Record<string, string> = {
+                        "gpt-oss-120b": "openai/gpt-oss-120b",
+                        "qwen3.6-27b": "qwen/qwen3.6-27b"
+                      };
+                      if (params.model && modelMap[params.model]) {
+                        params.model = modelMap[params.model];
+                      }
+
                       const model = params.model || "unknown";
                       const messagesCount = params.messages?.length || 0;
                       console.log(`[GROQ API REQUEST] Model: ${model}. Message segments: ${messagesCount}. Temperature: ${params.temperature || 0.7}`);
