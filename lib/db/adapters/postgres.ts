@@ -445,9 +445,11 @@ class PostgresRoomRepository implements IRoomRepository {
       emailLogMetadata: schema.emailLogs.metadata,
       emailLogStatus: schema.emailLogs.deliveryStatus,
       emailLogId: schema.emailLogs.id,
+      candidateId: schema.candidates.id,
     })
     .from(schema.roomCandidates)
     .leftJoin(schema.emailLogs, eq(schema.roomCandidates.candidateEmail, schema.emailLogs.recipient))
+    .leftJoin(schema.candidates, eq(schema.roomCandidates.candidateEmail, schema.candidates.email))
     .where(eq(schema.roomCandidates.roomId, roomId));
 
     // De-duplicate if multiple logs exist (keep the latest or failure/bounced status)

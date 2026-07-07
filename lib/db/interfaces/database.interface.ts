@@ -178,6 +178,7 @@ export interface RoomCandidateData {
   joinedAt: Date | null;
   completedAt: Date | null;
   createdAt: Date;
+  candidateId?: string | null;
 }
 
 export interface RecruiterNoteData {

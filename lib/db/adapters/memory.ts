@@ -299,7 +299,14 @@ class MemoryRoomRepository implements IRoomRepository {
     });
   }
   async getCandidates(roomId: string) {
-    return roomCandidatesStore.filter(c => c.roomId === roomId);
+    const list = roomCandidatesStore.filter(c => c.roomId === roomId);
+    return list.map(c => {
+      const u = usersStore.find(x => x.email === c.candidateEmail);
+      return {
+        ...c,
+        candidateId: u ? u.id : null
+      };
+    });
   }
   async addCandidate(data: Partial<RoomCandidateData>) {
     const c: RoomCandidateData = {

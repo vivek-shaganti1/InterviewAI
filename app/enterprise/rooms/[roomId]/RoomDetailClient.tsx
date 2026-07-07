@@ -308,10 +308,16 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
 
                       {/* Name & Command Center link */}
                       <div>
-                        <Link href={`/enterprise/candidates/${c.id}`} className="text-sm font-bold hover:text-accent-green transition-colors flex items-center gap-1">
-                          {c.candidateName || c.candidateEmail}
-                          <ArrowUpRight size={10} className="opacity-40" />
-                        </Link>
+                        {c.candidateId ? (
+                          <Link href={`/enterprise/candidates/${c.candidateId}`} className="text-sm font-bold hover:text-accent-green transition-colors flex items-center gap-1">
+                            {c.candidateName || c.candidateEmail}
+                            <ArrowUpRight size={10} className="opacity-40" />
+                          </Link>
+                        ) : (
+                          <span className="text-sm font-bold text-brand-fg/60">
+                            {c.candidateName || c.candidateEmail}
+                          </span>
+                        )}
                         <div className="text-[10px] text-brand-fg/30 mt-0.5">{c.candidateEmail}</div>
                       </div>
                     </div>
