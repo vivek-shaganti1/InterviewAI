@@ -15,34 +15,39 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Session ID is required" }, { status: 400 });
         }
 
-        // 1. Fetch Session
-        const sessionRes = await db.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1);
+        // 1. Fetch Session, Candidate, Resume, Room Config and Evaluation Reports in parallel
+        const [sessionRes, roomRes, reports] = await Promise.all([
+            db.select({
+                session: interviewSessions,
+                candidate: candidates,
+                resume: candidateResumes
+            })
+            .from(interviewSessions)
+            .leftJoin(candidates, eq(interviewSessions.candidateId, candidates.id))
+            .leftJoin(candidateResumes, eq(candidates.id, candidateResumes.candidateId))
+            .where(eq(interviewSessions.id, sessionId))
+            .limit(1),
+            
+            db.select({
+                roomConfig: interviewRooms.roomConfig,
+                name: interviewRooms.name
+            })
+            .from(roomCandidates)
+            .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+            .where(eq(roomCandidates.sessionId, sessionId))
+            .limit(1),
+
+            db.select().from(evaluationReports)
+                .where(eq(evaluationReports.sessionId, sessionId))
+                .orderBy(evaluationReports.createdAt)
+        ]);
+
         if (sessionRes.length === 0) {
             return NextResponse.json({ error: "Session not found" }, { status: 404 });
         }
-        const session = sessionRes[0];
-
-        // 2. Fetch Candidate & Resume
-        const candidateRes = await db.select().from(candidates).where(eq(candidates.id, session.candidateId)).limit(1);
-        const candidate = candidateRes[0] || null;
-
-        let resumeText = "";
-        if (candidate) {
-            const resumeRows = await db.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidate.id)).limit(1);
-            if (resumeRows.length > 0) {
-                resumeText = resumeRows[0].rawText;
-            }
-        }
-
-        // 3. Fetch Room Config
-        const roomRes = await db.select({
-            roomConfig: interviewRooms.roomConfig,
-            name: interviewRooms.name
-        })
-        .from(roomCandidates)
-        .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
-        .where(eq(roomCandidates.sessionId, sessionId))
-        .limit(1);
+        const session = sessionRes[0].session;
+        const candidate = sessionRes[0].candidate;
+        const resumeText = sessionRes[0].resume?.rawText || "";
 
         let roomConfig: any = null;
         let jobDescription = "";
@@ -61,11 +66,6 @@ export async function POST(req: Request) {
                 if (roomConfig.codingDifficulty && !roomConfig.difficulty) difficulty = roomConfig.codingDifficulty;
             }
         }
-
-        // 4. Fetch Evaluation Reports (History)
-        const reports = await db.select().from(evaluationReports)
-            .where(eq(evaluationReports.sessionId, sessionId))
-            .orderBy(evaluationReports.createdAt);
 
         const history = reports.map(r => ({
             question: r.question,

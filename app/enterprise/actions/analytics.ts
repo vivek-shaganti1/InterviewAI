@@ -24,16 +24,14 @@ export async function getDashboardDataAction() {
         const org = orgs[0];
         if (!org) return { success: false, error: "Organization not found" };
 
-        // 1. Fetch all candidates and sessions for this org
-        const cands = await dbClient.select().from(candidates).where(eq(candidates.organizationId, orgId));
-        const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.organizationId, orgId));
-        const decisions = await dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.organizationId, orgId));
-        const reports = await dbClient.select().from(savedReports).where(eq(savedReports.organizationId, orgId));
-        const membersList = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, orgId));
-        
-        // Fetch telemetry and filter in-memory to only include events belonging to this organization's sessions
-        const telemetry = sessions.length > 0 
-            ? await dbClient.select({
+        // 1. Fetch all candidates, sessions, decisions, reports, members and telemetry in parallel
+        const [cands, sessions, decisions, reports, membersList, telemetry] = await Promise.all([
+            dbClient.select().from(candidates).where(eq(candidates.organizationId, orgId)),
+            dbClient.select().from(interviewSessions).where(eq(interviewSessions.organizationId, orgId)),
+            dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.organizationId, orgId)),
+            dbClient.select().from(savedReports).where(eq(savedReports.organizationId, orgId)),
+            dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, orgId)),
+            dbClient.select({
                 id: behavioralTelemetry.id,
                 sessionId: behavioralTelemetry.sessionId,
                 timestamp: behavioralTelemetry.timestamp,
@@ -43,11 +41,11 @@ export async function getDashboardDataAction() {
                 readingSuspicion: behavioralTelemetry.readingSuspicion,
                 eyeContact: behavioralTelemetry.eyeContact,
                 fatigueLevel: behavioralTelemetry.fatigueLevel
-              })
-              .from(behavioralTelemetry)
-              .innerJoin(interviewSessions, eq(behavioralTelemetry.sessionId, interviewSessions.id))
-              .where(eq(interviewSessions.organizationId, orgId))
-            : [];
+            })
+            .from(behavioralTelemetry)
+            .innerJoin(interviewSessions, eq(behavioralTelemetry.sessionId, interviewSessions.id))
+            .where(eq(interviewSessions.organizationId, orgId))
+        ]);
 
         // Stats
         const activeInterviews = sessions.filter(s => s.status === 'in_progress').length;

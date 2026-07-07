@@ -133,16 +133,18 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
     setInviteLoading(false);
   };
 
-  const handleRetryInvite = async (c: any) => {
+  const handleRetryInvite = React.useCallback(async (c: any) => {
+    if (!room?.id) return;
     const res = await retryInviteAction(room.id, c.candidateEmail, c.candidateName || "");
     if (res.success) {
       alert(`Retry email dispatched successfully to ${c.candidateEmail}`);
     } else {
       alert(`Retry failed: ${res.error}`);
     }
-  };
+  }, [room?.id]);
 
-  const handleCopyInviteLink = async (c: any) => {
+  const handleCopyInviteLink = React.useCallback(async (c: any) => {
+    if (!room?.id) return;
     const res = await getInviteLinkAction(room.id, c.candidateEmail);
     if (res.success && res.inviteUrl) {
       navigator.clipboard.writeText(res.inviteUrl);
@@ -150,9 +152,9 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
     } else {
       alert(`Could not copy link: ${res.error || "no active link found"}`);
     }
-  };
+  }, [room?.id]);
 
-  const handleMarkInvalid = async (c: any) => {
+  const handleMarkInvalid = React.useCallback(async (c: any) => {
     if (confirm(`Are you sure you want to mark ${c.candidateEmail} as invalid? This clears room capacity space.`)) {
       const res = await markCandidateInvalidAction(c.id);
       if (res.success) {
@@ -160,7 +162,7 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
         setCandsList(prev => prev.map(p => p.id === c.id ? { ...p, status: 'expired' } : p));
       }
     }
-  };
+  }, []);
 
   if (!room) {
     return (
@@ -203,9 +205,9 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const toggleCompare = (id: string) => {
+  const toggleCompare = React.useCallback((id: string) => {
     setCompareIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : prev.length < 2 ? [...prev, id] : [prev[1], id]);
-  };
+  }, []);
 
   const compareA = compareIds.length >= 1 ? completed.find(c => c.id === compareIds[0]) : null;
   const compareB = compareIds.length >= 2 ? completed.find(c => c.id === compareIds[1]) : null;
@@ -273,154 +275,23 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
             )}
           </div>
 
-          {candsList.sort((a, b) => (b.overallScore || 0) - (a.overallScore || 0)).map((c, i) => {
-            const lifecycle = getCandidateLifecycle(c);
-            const statusCfg = STATUS_COLORS[lifecycle] || STATUS_COLORS.invited;
-            const isSelected = compareIds.includes(c.id);
-            const isCompleted = c.status === 'completed';
-            const hasBounce = lifecycle === 'failed' || lifecycle === 'bounced';
-            const bounceReason = c.emailLogMetadata?.bounceReason || "Domain Rejected";
-
-            return (
-              <motion.div
-                key={c.id}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.25 + i * 0.03 }}
-                className={`glass-panel rounded-2xl p-4 border transition-all duration-300 ${
-                  isSelected ? "border-accent-green/40 bg-accent-green/5" : "border-brand-fg/5 dark:border-white/5"
-                }`}
-              >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      {/* Score / Status */}
-                      <div className={`h-10 w-10 rounded-xl flex items-center justify-center text-xs font-black ${
-                        isCompleted
-                          ? (c.overallScore || 0) >= 85 ? "bg-green-500/10 text-green-500"
-                            : (c.overallScore || 0) >= 70 ? "bg-yellow-500/10 text-yellow-500"
-                            : "bg-red-500/10 text-red-500"
-                          : c.status === 'in_progress' ? "bg-green-500/10 text-green-500 animate-pulse"
-                          : "bg-brand-fg/5 dark:bg-white/5 text-brand-fg/20"
-                      }`}>
-                        {isCompleted ? c.overallScore : c.status === 'in_progress' ? '⚡' : '—'}
-                      </div>
-
-                      {/* Name & Command Center link */}
-                      <div>
-                        {c.candidateId ? (
-                          <Link href={`/enterprise/candidates/${c.candidateId}`} className="text-sm font-bold hover:text-accent-green transition-colors flex items-center gap-1">
-                            {c.candidateName || c.candidateEmail}
-                            <ArrowUpRight size={10} className="opacity-40" />
-                          </Link>
-                        ) : (
-                          <span className="text-sm font-bold text-brand-fg/60">
-                            {c.candidateName || c.candidateEmail}
-                          </span>
-                        )}
-                        <div className="text-[10px] text-brand-fg/30 mt-0.5">{c.candidateEmail}</div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                      <div className="flex flex-col items-end gap-1">
-                        <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${statusCfg.bg} ${statusCfg.color} ${statusCfg.border}`}>
-                          {statusCfg.label}
-                        </span>
-                        {(() => {
-                          const ts = c.status === 'completed' ? c.completedAt 
-                            : c.status === 'in_progress' ? (c.joinedAt || c.createdAt)
-                            : c.status === 'joined' ? c.joinedAt
-                            : c.status === 'opened' ? (c.openedAt || c.createdAt)
-                            : c.status === 'delivered' ? (c.deliveredAt || c.createdAt)
-                            : c.status === 'bounced' ? (c.bouncedAt || c.createdAt)
-                            : c.createdAt;
-                          return ts ? (
-                            <span className="text-[8px] text-brand-fg/30 font-semibold uppercase tracking-wider">
-                              {new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          ) : null;
-                        })()}
-                      </div>
-
-                      {isCompleted && (
-                        <button
-                          onClick={() => toggleCompare(c.id)}
-                          className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-lg transition-all ${
-                            isSelected ? "bg-accent-green text-brand-bg" : "bg-brand-fg/5 dark:bg-white/5 text-brand-fg/25 hover:text-brand-fg"
-                          }`}
-                        >
-                          {isSelected ? "✓ Compare" : "Compare"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Progress bar representing recruitment funnel state */}
-                  <div className="w-full bg-brand-fg/5 dark:bg-white/5 h-1 rounded-full overflow-hidden mt-1">
-                    <div 
-                      className="h-full bg-gradient-to-r from-accent-green to-accent-emerald transition-all duration-500"
-                      style={{
-                        width: lifecycle === 'hired' ? '100%' :
-                               lifecycle === 'shortlisted' ? '90%' :
-                               lifecycle === 'ranked' ? '80%' :
-                               lifecycle === 'ai_evaluated' ? '70%' :
-                               lifecycle === 'completed' ? '60%' :
-                               lifecycle === 'in_progress' ? '50%' :
-                               lifecycle === 'interview_started' ? '40%' :
-                               lifecycle === 'joined' ? '30%' :
-                               lifecycle === 'verified' ? '25%' :
-                               lifecycle === 'clicked' ? '20%' :
-                               lifecycle === 'opened' ? '15%' :
-                               lifecycle === 'delivered' ? '10%' :
-                               lifecycle === 'sent' ? '5%' : '2%'
-                      }}
-                    />
-                  </div>
-
-                  {/* Bounce / Delivery Failure Alert */}
-                  {hasBounce && (
-                    <div className="mt-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs space-y-2 text-red-400">
-                      <div className="flex items-center gap-1.5 font-bold">
-                        <AlertTriangle size={12} className="shrink-0" />
-                        <span>DELIVERY FAILED: {bounceReason}</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        <button 
-                          onClick={() => handleRetryInvite(c)}
-                          className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-white font-bold transition text-[9px] uppercase tracking-wider"
-                        >
-                          Retry
-                        </button>
-                        <button 
-                          onClick={() => handleCopyInviteLink(c)}
-                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
-                        >
-                          Copy Link
-                        </button>
-                        <button 
-                          onClick={() => handleMarkInvalid(c)}
-                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
-                        >
-                          Mark Invalid
-                        </button>
-                        <button 
-                          onClick={() => {
-                            setInviteEmail(c.candidateEmail);
-                            setInviteName(c.candidateName || "");
-                            setIsInviting(true);
-                          }}
-                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
-                        >
-                          Change Email
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })}
+          {candsList.sort((a, b) => (b.overallScore || 0) - (a.overallScore || 0)).map((c, i) => (
+            <CandidateRow
+              key={c.id}
+              c={c}
+              isSelected={compareIds.includes(c.id)}
+              onToggleCompare={toggleCompare}
+              onRetryInvite={handleRetryInvite}
+              onCopyInviteLink={handleCopyInviteLink}
+              onMarkInvalid={handleMarkInvalid}
+              onChangeEmail={(candidate) => {
+                setInviteEmail(candidate.candidateEmail);
+                setInviteName(candidate.candidateName || "");
+                setIsInviting(true);
+              }}
+              index={i}
+            />
+          ))}
         </motion.div>
 
         {/* Comparison Panel */}
@@ -677,3 +548,175 @@ function ConfigPill({ icon, label }: { icon: React.ReactNode; label: string }) {
     </span>
   );
 }
+
+interface CandidateRowProps {
+  c: any;
+  isSelected: boolean;
+  onToggleCompare: (id: string) => void;
+  onRetryInvite: (c: any) => void;
+  onCopyInviteLink: (c: any) => void;
+  onMarkInvalid: (c: any) => void;
+  onChangeEmail: (c: any) => void;
+  index: number;
+}
+
+const CandidateRow = React.memo(function CandidateRow({
+  c,
+  isSelected,
+  onToggleCompare,
+  onRetryInvite,
+  onCopyInviteLink,
+  onMarkInvalid,
+  onChangeEmail,
+  index
+}: CandidateRowProps) {
+  const lifecycle = getCandidateLifecycle(c);
+  const statusCfg = STATUS_COLORS[lifecycle] || STATUS_COLORS.invited;
+  const isCompleted = c.status === 'completed';
+  const hasBounce = lifecycle === 'failed' || lifecycle === 'bounced';
+  const bounceReason = c.emailLogMetadata?.bounceReason || "Domain Rejected";
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: 0.25 + index * 0.03 }}
+      className={`glass-panel rounded-2xl p-4 border transition-all duration-300 ${
+        isSelected ? "border-accent-green/40 bg-accent-green/5" : "border-brand-fg/5 dark:border-white/5"
+      }`}
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {/* Score / Status */}
+            <div className={`h-10 w-10 rounded-xl flex items-center justify-center text-xs font-black ${
+              isCompleted
+                ? (c.overallScore || 0) >= 85 ? "bg-green-500/10 text-green-500"
+                  : (c.overallScore || 0) >= 70 ? "bg-yellow-500/10 text-yellow-500"
+                  : "bg-red-500/10 text-red-500"
+                : c.status === 'in_progress' ? "bg-green-500/10 text-green-500 animate-pulse"
+                : "bg-brand-fg/5 dark:bg-white/5 text-brand-fg/20"
+            }`}>
+              {isCompleted ? c.overallScore : c.status === 'in_progress' ? '⚡' : '—'}
+            </div>
+
+            {/* Name & Command Center link */}
+            <div>
+              {c.candidateId ? (
+                <Link href={`/enterprise/candidates/${c.candidateId}`} className="text-sm font-bold hover:text-accent-green transition-colors flex items-center gap-1">
+                  {c.candidateName || c.candidateEmail}
+                  <ArrowUpRight size={10} className="opacity-40" />
+                </Link>
+              ) : (
+                <span className="text-sm font-bold text-brand-fg/60">
+                  {c.candidateName || c.candidateEmail}
+                </span>
+              )}
+              <div className="text-[10px] text-brand-fg/30 mt-0.5">{c.candidateEmail}</div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="flex flex-col items-end gap-1">
+              <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${statusCfg.bg} ${statusCfg.color} ${statusCfg.border}`}>
+                {statusCfg.label}
+              </span>
+              {(() => {
+                const ts = c.status === 'completed' ? c.completedAt 
+                  : c.status === 'in_progress' ? (c.joinedAt || c.createdAt)
+                  : c.status === 'joined' ? c.joinedAt
+                  : c.status === 'opened' ? (c.openedAt || c.createdAt)
+                  : c.status === 'delivered' ? (c.deliveredAt || c.createdAt)
+                  : c.status === 'bounced' ? (c.bouncedAt || c.createdAt)
+                  : c.createdAt;
+                return ts ? (
+                  <span className="text-[8px] text-brand-fg/30 font-semibold uppercase tracking-wider">
+                    {new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                ) : null;
+              })()}
+            </div>
+
+            {isCompleted && (
+              <button
+                onClick={() => onToggleCompare(c.id)}
+                className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-lg transition-all ${
+                  isSelected ? "bg-accent-green text-brand-bg" : "bg-brand-fg/5 dark:bg-white/5 text-brand-fg/25 hover:text-brand-fg"
+                }`}
+              >
+                {isSelected ? "✓ Compare" : "Compare"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Progress bar representing recruitment funnel state */}
+        <div className="w-full bg-brand-fg/5 dark:bg-white/5 h-1 rounded-full overflow-hidden mt-1">
+          <div 
+            className="h-full bg-gradient-to-r from-accent-green to-accent-emerald transition-all duration-500"
+            style={{
+              width: lifecycle === 'hired' ? '100%' :
+                     lifecycle === 'shortlisted' ? '90%' :
+                     lifecycle === 'ranked' ? '80%' :
+                     lifecycle === 'ai_evaluated' ? '70%' :
+                     lifecycle === 'completed' ? '60%' :
+                     lifecycle === 'in_progress' ? '50%' :
+                     lifecycle === 'interview_started' ? '40%' :
+                     lifecycle === 'joined' ? '30%' :
+                     lifecycle === 'verified' ? '25%' :
+                     lifecycle === 'clicked' ? '20%' :
+                     lifecycle === 'opened' ? '15%' :
+                     lifecycle === 'delivered' ? '10%' :
+                     lifecycle === 'sent' ? '5%' : '2%'
+            }}
+          />
+        </div>
+
+        {/* Bounce / Delivery Failure Alert */}
+        {hasBounce && (
+          <div className="mt-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs space-y-2 text-red-400">
+            <div className="flex items-center gap-1.5 font-bold">
+              <AlertTriangle size={12} className="shrink-0" />
+              <span>DELIVERY FAILED: {bounceReason}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <button 
+                onClick={() => onRetryInvite(c)}
+                className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-white font-bold transition text-[9px] uppercase tracking-wider"
+              >
+                Retry
+              </button>
+              <button 
+                onClick={() => onCopyInviteLink(c)}
+                className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
+              >
+                Copy Link
+              </button>
+              <button 
+                onClick={() => onMarkInvalid(c)}
+                className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
+              >
+                Mark Invalid
+              </button>
+              <button 
+                onClick={() => onChangeEmail(c)}
+                className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-white font-bold transition text-[9px] uppercase tracking-wider"
+              >
+                Change Email
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}, (prevProps, nextProps) => {
+  return prevProps.isSelected === nextProps.isSelected &&
+         prevProps.index === nextProps.index &&
+         prevProps.c.status === nextProps.c.status &&
+         prevProps.c.overallScore === nextProps.c.overallScore &&
+         prevProps.c.pipelineStatus === nextProps.c.pipelineStatus &&
+         prevProps.c.candidateName === nextProps.c.candidateName &&
+         prevProps.c.candidateEmail === nextProps.c.candidateEmail &&
+         prevProps.c.candidateId === nextProps.c.candidateId;
+});
