@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
-import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms, evaluationReports } from "@/lib/db/schema";
+import { eq, desc } from "drizzle-orm";
 import { generateNextQuestion } from "@/lib/orchestration/questionGraph";
 
 export async function POST(req: Request) {
@@ -18,11 +18,12 @@ export async function POST(req: Request) {
 
         // Securely load context from DB to prevent client-side bypass/tampering
         let roomConfig: any = null;
-        let resumeText = "";
+        let resumeData: any = null;
         let jobDescription = "";
+        let evaluations: any[] = [];
         
         try {
-            const [sessionRes, roomRes] = await Promise.all([
+            const [sessionRes, roomRes, evalRes] = await Promise.all([
                 db.select({
                     resume: candidateResumes
                 })
@@ -38,21 +39,39 @@ export async function POST(req: Request) {
                 .from(roomCandidates)
                 .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
                 .where(eq(roomCandidates.sessionId, session.id))
-                .limit(1)
+                .limit(1),
+
+                db.select()
+                .from(evaluationReports)
+                .where(eq(evaluationReports.sessionId, session.id))
+                .orderBy(desc(evaluationReports.createdAt))
             ]);
 
             if (sessionRes.length > 0 && sessionRes[0].resume) {
-                resumeText = sessionRes[0].resume.rawText || "";
+                resumeData = sessionRes[0].resume;
             }
             if (roomRes.length > 0 && roomRes[0].roomConfig) {
                 roomConfig = roomRes[0].roomConfig;
                 jobDescription = roomConfig.jobDescription || "";
             }
+            if (evalRes) {
+                evaluations = evalRes;
+            }
         } catch (dbErr) {
             console.error("Error fetching context from DB in next-question:", dbErr);
         }
 
-        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeText, jobDescription);
+        // TASK 3: VERIFY CONTEXT ARRIVES
+        const missingContext = [];
+        if (!resumeData?.rawText) missingContext.push("resumeText is empty");
+        if (!jobDescription) missingContext.push("jobDescription is empty");
+        if (!roomConfig) missingContext.push("roomConfig is empty");
+        
+        if (missingContext.length > 0) {
+            console.warn(`[CONTEXT_WARNING] Next question generated with missing context: ${missingContext.join(", ")}`);
+        }
+
+        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeData, jobDescription, evaluations);
 
         return NextResponse.json({
             success: true,

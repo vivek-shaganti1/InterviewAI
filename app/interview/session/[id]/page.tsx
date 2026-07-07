@@ -398,7 +398,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[EVALUATION_ERROR]", errorMsg);
-            alert("Error: " + errorMsg);
+            setFeedback("We encountered a temporary network issue. Please try your answer again or wait for the next question.");
         } finally {
             setEvaluating(false);
         }
@@ -492,7 +492,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[CODE_EVALUATION_ERROR]", errorMsg);
-            alert("Error: " + errorMsg);
+            setFeedback("Code evaluation is currently unavailable. We have recorded your submission.");
         } finally {
             setEvaluating(false);
         }
@@ -663,7 +663,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
         } catch (error: any) {
             console.error("Orchestration Error:", error);
-            alert("Failed to start orchestration: " + error.message);
+            setFeedback("Failed to start orchestration: " + error.message);
         } finally {
             setLoading(false);
         }

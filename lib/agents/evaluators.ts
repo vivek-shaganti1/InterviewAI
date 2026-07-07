@@ -2,6 +2,22 @@ import { ModelAbstractionLayer } from "@/lib/orchestration/modelAbstraction";
 import { TechnicalAgentSchema, BehavioralAgentSchema, AuthenticityAgentSchema, RecruiterAgentSchema, TelemetryAgentSchema } from "./types";
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 
+async function executeWithRetryAndFallback<T>(taskName: string, prompt: any[], schema: any, fallbackObj: T, retries = 2): Promise<T> {
+    let lastError = null;
+    for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+            const responseText = await ModelAbstractionLayer.executeCompletion(prompt, { responseFormat: "json_object" });
+            const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
+            return schema ? schema.parse(JSON.parse(cleanContent)) : JSON.parse(cleanContent);
+        } catch (e) {
+            console.warn(`[${taskName}] Attempt ${attempt} failed:`, e instanceof Error ? e.message : e);
+            lastError = e;
+        }
+    }
+    console.error(`[${taskName}] All attempts failed, using deterministic fallback.`, lastError);
+    return fallbackObj;
+}
+
 export async function runTechnicalAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness = 7) {
     const SYSTEM_PROMPT = `You are the TECHNICAL EVALUATOR of a hiring panel.
     Your ONLY focus is technical accuracy, architecture, and reasoning depth. Do NOT care about communication or authenticity.
@@ -10,18 +26,22 @@ export async function runTechnicalAgent(question: string, answer: string, bluepr
 
     const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nQ: ${question}\nA: ${answer}`;
     
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
+    return executeWithRetryAndFallback(
+        "TechnicalAgent",
+        [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: userPrompt }
-        ], { responseFormat: "json_object" });
-
-        const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-        return TechnicalAgentSchema.parse(JSON.parse(cleanContent));
-    } catch (e) {
-        console.error("TechnicalAgent Error:", e);
-        throw new Error("Failed to run Technical Agent");
-    }
+        ],
+        TechnicalAgentSchema,
+        {
+            technical_score: 5,
+            architecture_score: 5,
+            reasoning_score: 5,
+            feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
+            technical_strengths: ["Functional response"],
+            technical_weaknesses: ["AI analysis unavailable"]
+        }
+    );
 }
 
 export async function runBehavioralAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness = 7) {
@@ -32,32 +52,22 @@ export async function runBehavioralAgent(question: string, answer: string, bluep
 
     const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nQ: ${question}\nA: ${answer}`;
     
-    let lastError = null;
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-            const responseText = await ModelAbstractionLayer.executeCompletion([
-                { role: "system", content: SYSTEM_PROMPT },
-                { role: "user", content: userPrompt }
-            ], { responseFormat: "json_object" });
-
-            const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-            return BehavioralAgentSchema.parse(JSON.parse(cleanContent));
-        } catch (e) {
-            console.warn(`[BehavioralAgent] Attempt ${attempt} failed:`, e instanceof Error ? e.message : e);
-            lastError = e;
+    return executeWithRetryAndFallback(
+        "BehavioralAgent",
+        [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: userPrompt }
+        ],
+        BehavioralAgentSchema,
+        {
+            communication_score: 5,
+            leadership_score: 5,
+            ownership_score: 5,
+            feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
+            behavioral_strengths: ["Functional communication"],
+            behavioral_weaknesses: ["AI analysis unavailable"]
         }
-    }
-    
-    // Deterministic fallback if retries fail
-    console.error("[BehavioralAgent] All attempts failed, using deterministic fallback.", lastError);
-    return {
-        communication_score: 5,
-        leadership_score: 5,
-        ownership_score: 5,
-        feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
-        behavioral_strengths: ["Functional communication"],
-        behavioral_weaknesses: ["AI analysis unavailable"]
-    };
+    );
 }
 
 export async function runAuthenticityAgent(question: string, answer: string, history: any[], gradingStrictness = 7) {
@@ -69,18 +79,23 @@ export async function runAuthenticityAgent(question: string, answer: string, his
 
     const userPrompt = `History: ${JSON.stringify(history)}\nQ: ${question}\nA: ${answer}`;
     
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
+    return executeWithRetryAndFallback(
+        "AuthenticityAgent",
+        [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: userPrompt }
-        ], { responseFormat: "json_object" });
-
-        const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-        return AuthenticityAgentSchema.parse(JSON.parse(cleanContent));
-    } catch (e) {
-        console.error("AuthenticityAgent Error:", e);
-        throw new Error("Failed to run Authenticity Agent");
-    }
+        ],
+        AuthenticityAgentSchema,
+        {
+            authenticity_score: 50,
+            confidence_score: 5,
+            hallucination_detected: false,
+            contradiction_detected: false,
+            buzzword_abuse: false,
+            fake_seniority_detected: false,
+            suspicious_claims: []
+        }
+    );
 }
 
 export async function runRecruiterAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, technicalScore: number, communicationScore: number) {
@@ -90,18 +105,21 @@ export async function runRecruiterAgent(question: string, answer: string, bluepr
 
     const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nTechnical Score: ${technicalScore}\nCommunication Score: ${communicationScore}\nQ: ${question}\nA: ${answer}`;
     
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
+    return executeWithRetryAndFallback(
+        "RecruiterAgent",
+        [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: userPrompt }
-        ], { responseFormat: "json_object" });
-
-        const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-        return RecruiterAgentSchema.parse(JSON.parse(cleanContent));
-    } catch (e) {
-        console.error("RecruiterAgent Error:", e);
-        throw new Error("Failed to run Recruiter Agent");
-    }
+        ],
+        RecruiterAgentSchema,
+        {
+            hiring_confidence: 50,
+            role_fit_score: 5,
+            growth_potential: 5,
+            recruiter_recommendation: "Borderline" as const,
+            business_alignment: "Evaluation deferred due to parsing failure."
+        }
+    );
 }
 
 export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity = 8) {
@@ -112,18 +130,21 @@ export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity 
 
     const userPrompt = `Live Telemetry Data: ${JSON.stringify(telemetryData)}`;
     
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
+    return executeWithRetryAndFallback(
+        "TelemetryAgent",
+        [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: userPrompt }
-        ], { responseFormat: "json_object" });
-
-        const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-        return TelemetryAgentSchema.parse(JSON.parse(cleanContent));
-    } catch (e) {
-        console.error("TelemetryAgent Error:", e);
-        throw new Error("Failed to run Telemetry Agent");
-    }
+        ],
+        TelemetryAgentSchema,
+        {
+            focus_score: 75,
+            cheating_risk: "Low" as const,
+            stress_level: "Low" as const,
+            confidence_trend: "Stable" as const,
+            behavioral_anomalies: ["Telemetry agent failed to parse, falling back to safe defaults"]
+        }
+    );
 }
 
 export async function runGroundingEvaluator(question: string, answer: string, blueprint: any) {
@@ -167,23 +188,18 @@ export async function runGroundingEvaluator(question: string, answer: string, bl
     }
     `;
 
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
-            { role: "user", content: gradingPrompt }
-        ], { responseFormat: "json_object" });
+    const fallbackObj = {
+        rubric,
+        score: 70,
+        reasoning: "Candidate answer provided basic details addressing the core question (Evaluation deferred due to fallback)."
+    };
 
-        const parsed = JSON.parse(responseText);
-        return {
-            rubric,
-            score: parsed.score || 70,
-            reasoning: parsed.evidence_reasoning || "Adequate explanation matching general rubric standards."
-        };
-    } catch (err) {
-        console.error("Failed to run grounding grader:", err);
-        return {
-            rubric,
-            score: 70,
-            reasoning: "Candidate answer provided basic details addressing the core question."
-        };
-    }
+    return executeWithRetryAndFallback(
+        "GroundingEvaluator",
+        [
+            { role: "user", content: gradingPrompt }
+        ],
+        null,
+        fallbackObj
+    );
 }

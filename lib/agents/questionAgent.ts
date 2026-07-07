@@ -10,8 +10,9 @@ export async function runQuestionGeneratorAgent(
   personaInstructions: string,
   questionType: "text" | "coding",
   codingMetadata?: any,
-  resumeText?: string,
-  jobDescription?: string
+  resumeData?: any,
+  jobDescription?: string,
+  evaluations?: any[]
 ): Promise<NextQuestion> {
   return await AgentRegistry.runControlledTask("QuestionGenerator", async () => {
     const messages = [
@@ -25,7 +26,7 @@ export async function runQuestionGeneratorAgent(
         Difficulty: ${calculatedDifficulty}
 
         CRITICAL PERSONALIZATION RULES:
-        1. You MUST explicitly reference the candidate's specific projects, technologies, or achievements from their RESUME.
+        1. You MUST explicitly reference the candidate's specific projects, technologies, or achievements from their RESUME DATA.
         2. You MUST explicitly tie the question to the specific skills and responsibilities in the JOB DESCRIPTION.
         3. NEVER use generic fallback questions (e.g., "Describe a challenging problem") unless the Resume and JD are completely empty.
         4. Do NOT repeat previous questions. Use the HISTORY to create a logical progression or follow-up.
@@ -33,6 +34,7 @@ export async function runQuestionGeneratorAgent(
         6. For TECHNICAL phase: Create a technical scenario bridging their past experience with the company's needs.
         7. For SYSTEM_DESIGN phase: Ask them to architect a system relevant to the company's domain, referencing a scale problem they solved before.
         8. For BEHAVIORAL phase: Ask a STAR methodology question contextualized to the role.
+        9. Consider PREVIOUS EVALUATIONS. If the candidate was weak in a previous answer, probe deeper into that area. If they were strong, move to advanced topics.
 
         Output strictly JSON matching this schema:
         {
@@ -45,7 +47,7 @@ export async function runQuestionGeneratorAgent(
       },
       {
         role: "user",
-        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME:\n${resumeText || "Not provided."}\n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
+        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME DATA:\n${JSON.stringify(resumeData || {})} \n\nPREVIOUS EVALUATIONS:\n${JSON.stringify(evaluations?.slice(-3) || [])} \n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
       }
     ];
 

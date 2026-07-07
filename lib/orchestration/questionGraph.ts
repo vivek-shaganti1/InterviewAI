@@ -9,8 +9,9 @@ export async function generateNextQuestion(
     session: InterviewSession,
     blueprint: BlueprintInput | null,
     roomConfig?: any,
-    resumeText?: string,
-    jobDescription?: string
+    resumeData?: any,
+    jobDescription?: string,
+    evaluations?: any[]
 ): Promise<NextQuestion> {
     return await AgentRegistry.runControlledTask("InterviewPlanner", async () => {
         const historyLength = session.history ? session.history.length : 0;
@@ -113,8 +114,9 @@ export async function generateNextQuestion(
             personaInstructions,
             questionType,
             codingMetadata,
-            resumeText,
-            jobDescription
+            resumeData,
+            jobDescription,
+            evaluations
         );
 
         return nextQ;
