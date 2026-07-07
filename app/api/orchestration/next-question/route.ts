@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { db } from "@/lib/db/adapters/postgres";
+import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { generateNextQuestion } from "@/lib/orchestration/questionGraph";
-import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
 
 export async function POST(req: Request) {
     try {
@@ -14,18 +16,43 @@ export async function POST(req: Request) {
             );
         }
 
-        // Securely load roomConfig from DB to prevent client-side bypass/tampering
-        let roomConfig = null;
+        // Securely load context from DB to prevent client-side bypass/tampering
+        let roomConfig: any = null;
+        let resumeText = "";
+        let jobDescription = "";
+        
         try {
-            const sessionDetails = await getSessionDetails(session.id);
-            if (sessionDetails.data && sessionDetails.data.roomConfig) {
-                roomConfig = sessionDetails.data.roomConfig;
+            const [sessionRes, roomRes] = await Promise.all([
+                db.select({
+                    resume: candidateResumes
+                })
+                .from(interviewSessions)
+                .leftJoin(candidates, eq(interviewSessions.candidateId, candidates.id))
+                .leftJoin(candidateResumes, eq(candidates.id, candidateResumes.candidateId))
+                .where(eq(interviewSessions.id, session.id))
+                .limit(1),
+                
+                db.select({
+                    roomConfig: interviewRooms.roomConfig
+                })
+                .from(roomCandidates)
+                .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+                .where(eq(roomCandidates.sessionId, session.id))
+                .limit(1)
+            ]);
+
+            if (sessionRes.length > 0 && sessionRes[0].resume) {
+                resumeText = sessionRes[0].resume.rawText || "";
+            }
+            if (roomRes.length > 0 && roomRes[0].roomConfig) {
+                roomConfig = roomRes[0].roomConfig;
+                jobDescription = roomConfig.jobDescription || "";
             }
         } catch (dbErr) {
-            console.error("Error fetching room config from DB in next-question:", dbErr);
+            console.error("Error fetching context from DB in next-question:", dbErr);
         }
 
-        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig);
+        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeText, jobDescription);
 
         return NextResponse.json({
             success: true,

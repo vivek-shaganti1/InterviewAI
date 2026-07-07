@@ -9,26 +9,31 @@ export async function runQuestionGeneratorAgent(
   history: any[],
   personaInstructions: string,
   questionType: "text" | "coding",
-  codingMetadata?: any
+  codingMetadata?: any,
+  resumeText?: string,
+  jobDescription?: string
 ): Promise<NextQuestion> {
   return await AgentRegistry.runControlledTask("QuestionGenerator", async () => {
     const messages = [
       {
         role: "system",
         content: `${personaInstructions}
-        Generate the next single interview question for the candidate.
+        You are an elite enterprise technical interviewer. Your objective is to generate the next highly personalized interview question.
+        
         Current Phase: ${targetState}
         Question Type: ${questionType}
+        Difficulty: ${calculatedDifficulty}
 
-        Rules per Phase:
-        - INTRODUCTION: Greet candidate, align expectations for the role.
-        - RESUME: Deep probe projects, strengths, achievements, and address potential weaknesses or tech exaggerations.
-        - TECHNICAL: Ask about tech stack implementation details, scenario debugging, and specific trade-offs.
-        - SYSTEM_DESIGN: Present architecture scenarios detailing load balancing, databases, queues, replication, caching, and scalability constraints.
-        - BEHAVIORAL: Ask scenario-based STAR methodology questions (Situation, Task, Action, Result) regarding conflict, learning, and delivery failures.
-        - CODING: Invite candidate to solve the programming challenge presented in the editor panel (keep welcoming, brief).
+        CRITICAL PERSONALIZATION RULES:
+        1. You MUST explicitly reference the candidate's specific projects, technologies, or achievements from their RESUME.
+        2. You MUST explicitly tie the question to the specific skills and responsibilities in the JOB DESCRIPTION.
+        3. NEVER use generic fallback questions (e.g., "Describe a challenging problem") unless the Resume and JD are completely empty.
+        4. Do NOT repeat previous questions. Use the HISTORY to create a logical progression or follow-up.
+        5. For RESUME phase: "I saw on your resume that you built [Specific Project]. Given that we need [Skill from JD], how would you..."
+        6. For TECHNICAL phase: Create a technical scenario bridging their past experience with the company's needs.
+        7. For SYSTEM_DESIGN phase: Ask them to architect a system relevant to the company's domain, referencing a scale problem they solved before.
+        8. For BEHAVIORAL phase: Ask a STAR methodology question contextualized to the role.
 
-        Adjust question difficulty to: ${calculatedDifficulty}.
         Output strictly JSON matching this schema:
         {
           "question_text": "Question text here...",
@@ -40,8 +45,7 @@ export async function runQuestionGeneratorAgent(
       },
       {
         role: "user",
-        content: `BLUEPRINT: ${JSON.stringify(blueprint || {})}
-                  HISTORY: ${JSON.stringify(history.slice(-3))}`
+        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME:\n${resumeText || "Not provided."}\n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
       }
     ];
 

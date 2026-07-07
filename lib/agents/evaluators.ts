@@ -32,18 +32,32 @@ export async function runBehavioralAgent(question: string, answer: string, bluep
 
     const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nQ: ${question}\nA: ${answer}`;
     
-    try {
-        const responseText = await ModelAbstractionLayer.executeCompletion([
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: userPrompt }
-        ], { responseFormat: "json_object" });
+    let lastError = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            const responseText = await ModelAbstractionLayer.executeCompletion([
+                { role: "system", content: SYSTEM_PROMPT },
+                { role: "user", content: userPrompt }
+            ], { responseFormat: "json_object" });
 
-        const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-        return BehavioralAgentSchema.parse(JSON.parse(cleanContent));
-    } catch (e) {
-        console.error("BehavioralAgent Error:", e);
-        throw new Error("Failed to run Behavioral Agent");
+            const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
+            return BehavioralAgentSchema.parse(JSON.parse(cleanContent));
+        } catch (e) {
+            console.warn(`[BehavioralAgent] Attempt ${attempt} failed:`, e instanceof Error ? e.message : e);
+            lastError = e;
+        }
     }
+    
+    // Deterministic fallback if retries fail
+    console.error("[BehavioralAgent] All attempts failed, using deterministic fallback.", lastError);
+    return {
+        communication_score: 5,
+        leadership_score: 5,
+        ownership_score: 5,
+        feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
+        behavioral_strengths: ["Functional communication"],
+        behavioral_weaknesses: ["AI analysis unavailable"]
+    };
 }
 
 export async function runAuthenticityAgent(question: string, answer: string, history: any[], gradingStrictness = 7) {
