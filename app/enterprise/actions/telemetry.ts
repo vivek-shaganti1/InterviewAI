@@ -27,6 +27,7 @@ export async function getSessionDetails(sessionId: string) {
       hiringDecision: interviewSessions.hiringDecision,
       modelVersion: interviewSessions.modelVersion,
       roomConfig: interviewRooms.roomConfig,
+      roomStatus: interviewRooms.status,
     })
     .from(interviewSessions)
     .leftJoin(candidates, eq(interviewSessions.candidateId, candidates.id))

@@ -33,3 +33,53 @@ export async function deleteRoomAction(roomId: string) {
         return { success: false, error: "Failed to delete room" };
     }
 }
+
+export async function pauseRoomAction(roomId: string) {
+    try {
+        const authResult = await verifyUserPermission('create_room');
+        await roomRepository.update(roomId, { status: 'paused' });
+        
+        await createAuditLog({
+            userId: authResult?.user?.id || 'system',
+            userEmail: authResult?.userEmail || 'system',
+            organizationId: authResult?.orgId || 'system',
+            action: "pause_room",
+            targetType: "room",
+            targetId: roomId,
+            severity: "info",
+            metadata: { roomId }
+        }).catch(() => {});
+
+        revalidatePath(`/enterprise/rooms/${roomId}`);
+        revalidatePath("/enterprise/rooms");
+        return { success: true };
+    } catch (error: any) {
+        console.error("Failed to pause room:", error);
+        return { success: false, error: error.message || "Failed to pause room" };
+    }
+}
+
+export async function resumeRoomAction(roomId: string) {
+    try {
+        const authResult = await verifyUserPermission('create_room');
+        await roomRepository.update(roomId, { status: 'active' });
+        
+        await createAuditLog({
+            userId: authResult?.user?.id || 'system',
+            userEmail: authResult?.userEmail || 'system',
+            organizationId: authResult?.orgId || 'system',
+            action: "resume_room",
+            targetType: "room",
+            targetId: roomId,
+            severity: "info",
+            metadata: { roomId }
+        }).catch(() => {});
+
+        revalidatePath(`/enterprise/rooms/${roomId}`);
+        revalidatePath("/enterprise/rooms");
+        return { success: true };
+    } catch (error: any) {
+        console.error("Failed to resume room:", error);
+        return { success: false, error: error.message || "Failed to resume room" };
+    }
+}

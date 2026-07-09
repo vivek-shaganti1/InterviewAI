@@ -467,12 +467,32 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
           <div className="glass-panel rounded-2xl border border-brand-fg/5 dark:border-white/5 p-4 space-y-2">
             <h3 className="text-[10px] font-black uppercase tracking-widest text-brand-fg/25 mb-2">Room Actions</h3>
             {room.status === 'active' && (
-              <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-yellow-500 hover:bg-yellow-500/5 transition">
+              <button 
+                onClick={async () => {
+                  try {
+                    const { pauseRoomAction } = await import('../actions');
+                    const res = await pauseRoomAction(room.id);
+                    if (res.success) {
+                      setRoom({...room, status: 'paused'});
+                    }
+                  } catch(e) {}
+                }}
+                className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-yellow-500 hover:bg-yellow-500/5 transition">
                 <Pause size={12} /> Pause Room
               </button>
             )}
             {room.status === 'paused' && (
-              <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-green-500 hover:bg-green-500/5 transition">
+              <button 
+                onClick={async () => {
+                  try {
+                    const { resumeRoomAction } = await import('../actions');
+                    const res = await resumeRoomAction(room.id);
+                    if (res.success) {
+                      setRoom({...room, status: 'active'});
+                    }
+                  } catch(e) {}
+                }}
+                className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-green-500 hover:bg-green-500/5 transition">
                 <Play size={12} /> Resume Room
               </button>
             )}

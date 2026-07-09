@@ -25,7 +25,7 @@ import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
 import { useAssessmentIntegrity } from "@/hooks/useAssessmentIntegrity";
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
-import { Maximize, Minimize, Code2, Briefcase } from "lucide-react";
+import { Maximize, Minimize, Code2, Briefcase, Loader2, ShieldCheck } from "lucide-react";
 import {
     interviewerStyles,
 }
@@ -44,6 +44,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const router = useRouter();
 
     const [candidateId, setCandidateId] = useState<string | null>(null);
+    const [roomPaused, setRoomPaused] = useState(false);
     const [organizationId, setOrganizationId] = useState<string | null>(null);
     const [modelVersion, setModelVersion] = useState("stable");
     const [roomConfig, setRoomConfig] = useState<any>(null);
@@ -61,6 +62,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     body: JSON.stringify({ sessionId })
                 });
                 const data = await res.json();
+                if (data.error === "ROOM_PAUSED") {
+                    setRoomPaused(true);
+                    return;
+                }
                 if (data.success) {
                     setCandidateId(data.session.candidateId || null);
                     setCandidateName(data.candidateName);
@@ -90,7 +95,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         setTimeLeft(maxDurationSeconds);
                     }
                 }
-            } catch (err) {
+            } catch (err: any) {
                 console.error("Failed to load and resume session details on mount:", err);
             }
         };
@@ -398,7 +403,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[EVALUATION_ERROR]", errorMsg);
-            setFeedback("We encountered a temporary network issue. Please try your answer again or wait for the next question.");
+            if (errorMsg.includes("ROOM_PAUSED")) {
+                setRoomPaused(true);
+            } else {
+                setFeedback("We encountered a temporary network issue. Please try your answer again or wait for the next question.");
+            }
         } finally {
             setEvaluating(false);
         }
@@ -492,7 +501,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[CODE_EVALUATION_ERROR]", errorMsg);
-            setFeedback("Code evaluation is currently unavailable. We have recorded your submission.");
+            if (errorMsg.includes("ROOM_PAUSED")) {
+                setRoomPaused(true);
+            } else {
+                setFeedback("Failed to evaluate code. Please try submitting again.");
+            }
         } finally {
             setEvaluating(false);
         }
@@ -1010,6 +1023,36 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             document.removeEventListener("fullscreenchange", handleFullscreen);
         };
     }, [session?.id, session?.state, postProctoringEvent]);
+
+    if (!blueprint) {
+        return (
+            <div className="min-h-screen bg-brand-bg flex items-center justify-center p-6 text-brand-fg flex-col space-y-4">
+                <Loader2 size={32} className="animate-spin text-accent-green" />
+                <p className="text-sm font-medium opacity-50">Initializing AI Interview...</p>
+            </div>
+        );
+    }
+
+    if (roomPaused) {
+        return (
+            <div className="min-h-screen bg-brand-bg flex items-center justify-center p-6 text-brand-fg flex-col space-y-4">
+                <div className="p-4 bg-yellow-500/20 rounded-full">
+                    <ShieldCheck size={48} className="text-yellow-500" />
+                </div>
+                <h1 className="text-2xl font-bold">Interview Paused</h1>
+                <p className="text-sm font-medium opacity-50 text-center max-w-md">
+                    The recruiter has temporarily paused this interview room. <br />
+                    Please wait here, the session will resume automatically when unpaused.
+                </p>
+                <button 
+                    onClick={() => window.location.reload()}
+                    className="mt-4 px-6 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition">
+                    Check Status
+                </button>
+            </div>
+        );
+    }
+
     if (interviewFinished) {
         return (
             <main className="relative min-h-screen overflow-y-auto bg-brand-bg text-brand-fg py-12 px-6">

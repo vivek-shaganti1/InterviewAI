@@ -30,7 +30,8 @@ export async function POST(req: Request) {
             
             db.select({
                 roomConfig: interviewRooms.roomConfig,
-                name: interviewRooms.name
+                name: interviewRooms.name,
+                status: interviewRooms.status
             })
             .from(roomCandidates)
             .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
@@ -58,6 +59,9 @@ export async function POST(req: Request) {
         let calibrationProfile = "FAANG";
 
         if (roomRes.length > 0) {
+            if (roomRes[0].status === 'paused') {
+                return NextResponse.json({ error: "ROOM_PAUSED" }, { status: 403 });
+            }
             roomConfig = roomRes[0].roomConfig;
             if (roomConfig) {
                 jobDescription = roomConfig.jobDescription || "";

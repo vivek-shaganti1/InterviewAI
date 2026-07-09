@@ -34,7 +34,8 @@ export async function POST(req: Request) {
                 .limit(1),
                 
                 db.select({
-                    roomConfig: interviewRooms.roomConfig
+                    roomConfig: interviewRooms.roomConfig,
+                    status: interviewRooms.status
                 })
                 .from(roomCandidates)
                 .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
@@ -50,9 +51,14 @@ export async function POST(req: Request) {
             if (sessionRes.length > 0 && sessionRes[0].resume) {
                 resumeData = sessionRes[0].resume;
             }
-            if (roomRes.length > 0 && roomRes[0].roomConfig) {
-                roomConfig = roomRes[0].roomConfig;
-                jobDescription = roomConfig.jobDescription || "";
+            if (roomRes.length > 0) {
+                if (roomRes[0].status === 'paused') {
+                    return NextResponse.json({ success: false, error: "ROOM_PAUSED" });
+                }
+                if (roomRes[0].roomConfig) {
+                    roomConfig = roomRes[0].roomConfig;
+                    jobDescription = roomConfig.jobDescription || "";
+                }
             }
             if (evalRes) {
                 evaluations = evalRes;

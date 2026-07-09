@@ -21,8 +21,13 @@ export async function POST(req: Request) {
         if (sessionId) {
             try {
                 const sessionDetails = await getSessionDetails(sessionId);
-                if (sessionDetails.data && sessionDetails.data.roomConfig) {
-                    roomConfig = sessionDetails.data.roomConfig;
+                if (sessionDetails.data) {
+                    if (sessionDetails.data.roomStatus === 'paused') {
+                        return NextResponse.json({ error: "ROOM_PAUSED" }, { status: 403 });
+                    }
+                    if (sessionDetails.data.roomConfig) {
+                        roomConfig = sessionDetails.data.roomConfig;
+                    }
                 }
             } catch (dbErr) {
                 console.error("Error fetching room config in evaluation route:", dbErr);

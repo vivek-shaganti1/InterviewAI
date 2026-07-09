@@ -43,9 +43,9 @@ async function verify() {
         };
 
         try {
-            const nextQ = await generateNextQuestion(session, blueprint, roomConfig, resumeData, roomConfig.jobDescription, []);
-            console.log("SUCCESS! Generated Question:");
-            console.log(nextQ.question_text);
+            const nextQ = await generateNextQuestion(session as any, blueprint, roomConfig, resumeData, roomConfig.jobDescription, []);
+    console.log("SUCCESS! Generated Question:");
+    console.log(nextQ.question_text);
             
             if (nextQ.question_text.length < 15) {
                 console.log("❌ Failed: Question too short or generic.");

@@ -1,0 +1,29 @@
+{
+  "errors": [
+    {
+      "severity": "High",
+      "component": "Auth Flow",
+      "message": "Login failed to navigate: Navigation timeout of 10000 ms exceeded"
+    },
+    {
+      "severity": "High",
+      "component": "Auth Flow",
+      "message": "Login did not redirect to dashboard. Current URL: http://localhost:3000/login"
+    },
+    {
+      "severity": "High",
+      "component": "Browser Console",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    }
+  ],
+  "slowPages": [
+    {
+      "route": "/",
+      "duration": 5498
+    }
+  ],
+  "brokenLinks": [],
+  "failedAPIs": [],
+  "aiFailures": [],
+  "uiInconsistencies": []
+}
