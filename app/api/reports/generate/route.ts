@@ -52,23 +52,25 @@ export async function GET(request: Request) {
       }
     }
 
+    const orgId = userRec.organizationId as string;
+
     // 0. Caching check: Return cached PDF if it already exists to avoid regeneration
     const existingReports = await dbClient.select().from(savedReports).where(and(
       eq(savedReports.sessionId, reportId),
-      eq(savedReports.organizationId, userRec.organizationId)
+      eq(savedReports.organizationId, orgId)
     )).limit(1);
     if (existingReports.length > 0) {
       console.log(`[Cache Hit] PDF report for session ${reportId} already exists in database.`);
       
       const sessions = await dbClient.select().from(interviewSessions).where(and(
         eq(interviewSessions.id, reportId),
-        eq(interviewSessions.organizationId, userRec.organizationId)
+        eq(interviewSessions.organizationId, orgId)
       )).limit(1);
       let candName = "Candidate";
       if (sessions.length > 0) {
         const cands = await dbClient.select().from(candidates).where(and(
           eq(candidates.id, sessions[0].candidateId),
-          eq(candidates.organizationId, userRec.organizationId)
+          eq(candidates.organizationId, orgId)
         )).limit(1);
         if (cands.length > 0) candName = cands[0].fullName;
       }
@@ -89,7 +91,7 @@ export async function GET(request: Request) {
 
     const sessions = await dbClient.select().from(interviewSessions).where(and(
       eq(interviewSessions.id, reportId),
-      eq(interviewSessions.organizationId, userRec.organizationId)
+      eq(interviewSessions.organizationId, orgId)
     )).limit(1);
     if (sessions.length === 0) {
       return NextResponse.json({ error: "Interview session not found" }, { status: 404 });

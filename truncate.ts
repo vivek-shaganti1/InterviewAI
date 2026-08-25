@@ -1,6 +1,6 @@
 
 import "dotenv/config";
-import { db } from "./lib/db/adapters/postgres.ts";
+import { db } from "./lib/db/adapters/postgres";
 import { sql } from "drizzle-orm";
 
 async function main() {
