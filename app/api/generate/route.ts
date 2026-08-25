@@ -1,5 +1,6 @@
 import { getGroqClient } from "@/lib/groqClient";
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/api-guard";
 
 
 export async function POST(req: Request) {
@@ -7,23 +8,19 @@ export async function POST(req: Request) {
         const groq = getGroqClient();
 try {
 
+        // AuthN: this endpoint runs an LLM completion. Unauthenticated, it is a
+        // free inference proxy billed to us.
+        const auth = await requireUser();
+        if (auth.response) return auth.response;
+
         const {
             role,
             resumeText,
             jobDescription,
         } = await req.json();
 
-        console.log("ROLE:", role);
-
-        console.log(
-            "RESUME:",
-            resumeText?.slice(0, 500)
-        );
-
-        console.log(
-            "JD:",
-            jobDescription?.slice(0, 500)
-        );
+        // NOTE: resume text and job descriptions are candidate PII and must never
+        // be written to server logs.
 
         const completion =
             await groq.chat.completions.create({
@@ -102,6 +99,9 @@ Generate exactly 12 highly personalized interview questions.
 
     } catch (error) {
         console.error("Failed to generate real AI questions:", error);
-        throw new Error("Failed to generate real AI questions");
+        return NextResponse.json(
+            { error: "Failed to generate questions" },
+            { status: 500 }
+        );
     }
 }

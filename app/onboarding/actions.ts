@@ -1,11 +1,12 @@
 "use server";
 
 import { db } from "@/lib/db/adapters/postgres";
-import { organizations, organizationMembers, interviewRooms, users } from "@/lib/db/schema";
+import { organizations, organizationMembers, interviewRooms, recruiters, users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { generateOrgSlug, generateRoomCode, isUniqueViolation } from "@/lib/enterprise/room-config";
 
 export async function completeOnboardingAction(formData: FormData) {
   const supabase = await createClient();
@@ -24,45 +25,74 @@ export async function completeOnboardingAction(formData: FormData) {
     throw new Error("Missing required fields");
   }
 
-  await db.transaction(async (tx) => {
-    // 1. Create Organization
-    const [org] = await tx.insert(organizations).values({
-      name: orgName,
-      slug: orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      ownerId: user.id,
-    }).returning();
+  // The whole transaction is retried on a unique violation, because two of its
+  // inserts hit UNIQUE columns whose values are generated (organizations.slug
+  // and interview_rooms.room_code). Without this, the second company named
+  // "Acme" got a raw Postgres 23505, the transaction aborted, and the user was
+  // left permanently stuck on /onboarding.
+  const MAX_ATTEMPTS = 5;
+  let lastErr: any = null;
 
-    // 2. Update user name
-    await tx.update(users)
-      .set({ fullName: recruiterName, organizationId: org.id })
-      .where(eq(users.id, user.id));
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    try {
+      await db.transaction(async (tx) => {
+        // 1. Create Organization. The slug carries a random suffix so identically
+        // named organizations do not collide on the UNIQUE slug column.
+        const [org] = await tx.insert(organizations).values({
+          name: orgName,
+          slug: generateOrgSlug(orgName),
+          ownerId: user.id,
+        }).returning();
 
-    // 3. Add to organizationMembers
-    await tx.insert(organizationMembers).values({
-      organizationId: org.id,
-      userId: user.id,
-      role: 'admin',
-      permissions: ["manage_team", "view_reports", "create_rooms"],
-    });
+        // 2. Update user name
+        await tx.update(users)
+          .set({ fullName: recruiterName, organizationId: org.id })
+          .where(eq(users.id, user.id));
 
-    // 4. Create initial Interview Room
-    await tx.insert(interviewRooms).values({
-      organizationId: org.id,
-      createdBy: user.id, // we treat recruiterId as userId in this context
-      name: roleTitle,
-      roomCode: Math.random().toString(36).substring(2, 8).toUpperCase(),
-      roomConfig: {
-        roleTitle,
-        jobDescription: jd,
-        persona: "technical_interviewer"
-      }
-    });
+        // 3. Add to organizationMembers
+        await tx.insert(organizationMembers).values({
+          organizationId: org.id,
+          userId: user.id,
+          role: 'admin',
+          permissions: ["manage_team", "view_reports", "create_rooms"],
+        });
 
-    // 5. Integrity Validation
-    if (!org.ownerId) {
-      throw new Error("CRITICAL ERROR: Organization ownerId is null.");
+        // 4. Ensure a recruiters row exists. interview_rooms.created_by has a
+        // FK to recruiters.id, but the auth callback only creates a recruiters
+        // row for 'manager' signups — so an 'admin' previously hit an FK
+        // violation here and the entire onboarding transaction rolled back.
+        await tx.insert(recruiters).values({ id: user.id }).onConflictDoNothing();
+
+        // 5. Create initial Interview Room with a cryptographically random code.
+        await tx.insert(interviewRooms).values({
+          organizationId: org.id,
+          createdBy: user.id,
+          name: roleTitle,
+          roomCode: generateRoomCode(),
+          roomConfig: {
+            roleTitle,
+            jobDescription: jd,
+            persona: "technical_interviewer"
+          }
+        });
+
+        // 6. Integrity Validation
+        if (!org.ownerId) {
+          throw new Error("CRITICAL ERROR: Organization ownerId is null.");
+        }
+      });
+
+      lastErr = null;
+      break;
+    } catch (err: any) {
+      lastErr = err;
+      if (!isUniqueViolation(err)) throw err;
     }
-  });
+  }
+
+  if (lastErr) {
+    throw new Error("Could not complete setup due to a naming conflict. Please try again.");
+  }
 
   revalidatePath("/", "layout");
   redirect("/enterprise/dashboard");

@@ -206,14 +206,31 @@ class MockGroq {
 
 export function getGroqClient() {
   const apiKey = process.env.GROQ_API_KEY || "";
-  
-  // If the key is the known invalid key or a dummy key or is empty, use the Mock Client
-  if (!apiKey || apiKey === "gsk_dummy_key_for_build" || apiKey === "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") {
-    console.warn("⚠️ Invalid or missing GROQ_API_KEY. Using local MockGroq client.");
+  const mockExplicitlyEnabled = process.env.USE_MOCK_LLM === "true";
+  const isProduction = process.env.NODE_ENV === "production";
+
+  // The mock client returns canned, plausible-looking evaluations. Silently
+  // falling back to it in production means real hiring decisions get fabricated
+  // with no error surfaced anywhere — so it now requires an explicit opt-in and
+  // is refused outright in production.
+  if (mockExplicitlyEnabled && !isProduction) {
+    console.warn("⚠️ USE_MOCK_LLM=true — returning MockGroq client. Responses are canned, not real evaluations.");
     return new MockGroq() as unknown as Groq;
   }
 
-  const realClient = new Groq({ apiKey });
+  if (!apiKey || apiKey === "gsk_dummy_key_for_build") {
+    if (isProduction) {
+      throw new Error(
+        "GROQ_API_KEY is missing or invalid. Refusing to serve fabricated AI evaluations in production."
+      );
+    }
+    console.warn("⚠️ Missing GROQ_API_KEY in a non-production environment. Using MockGroq client — responses are NOT real.");
+    return new MockGroq() as unknown as Groq;
+  }
+
+  // Bound every call: the SDK default is a 10 minute timeout, which hangs a live
+  // interview rather than failing it.
+  const realClient = new Groq({ apiKey, timeout: 30_000, maxRetries: 1 });
 
   return new Proxy(realClient, {
     get(target, prop, receiver) {
@@ -234,6 +251,10 @@ export function getGroqClient() {
                       };
                       if (params.model && modelMap[params.model]) {
                         params.model = modelMap[params.model];
+                      }
+
+                      if (params.max_tokens === undefined) {
+                        params.max_tokens = 4096;
                       }
 
                       const model = params.model || "unknown";

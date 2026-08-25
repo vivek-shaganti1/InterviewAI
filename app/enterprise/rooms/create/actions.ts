@@ -1,7 +1,13 @@
 "use server";
 
 import { roomRepository } from "@/lib/db/repositories";
-import { RoomConfig, DEFAULT_ROOM_CONFIG } from "@/lib/enterprise/room-config";
+import {
+    RoomConfig,
+    DEFAULT_ROOM_CONFIG,
+    sensitivityToAntiCheatLevel,
+    strictnessToTelemetryLevel,
+    withRoomCodeRetry,
+} from "@/lib/enterprise/room-config";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { db } from "@/lib/db";
@@ -30,6 +36,8 @@ export async function createRoomAction(data: {
     skillsRequired: string[];
     interviewType: string;
     difficulty: string;
+    department?: string;
+    employmentType?: string;
 }) {
     if (!db) throw new Error("Database not initialized");
 
@@ -76,20 +84,28 @@ export async function createRoomAction(data: {
         skillsRequired: data.skillsRequired,
         interviewType: data.interviewType,
         difficulty: data.difficulty,
+        // Previously collected by the form and then dropped: the Strictness
+        // slider affected nothing, and department/employmentType were never sent.
+        telemetryStrictness: strictnessToTelemetryLevel(data.strictness),
+        antiCheatingLevel: sensitivityToAntiCheatLevel(data.cheatingSensitivity),
+        department: data.department,
+        employmentType: data.employmentType,
     };
 
-    // 4. Create the room
-    const newRoom = await roomRepository.create({
+    // 4. Create the room. room_code is UNIQUE and is also the join credential,
+    // so it is generated with a CSPRNG and retried on collision instead of
+    // surfacing a raw Postgres 23505 to the recruiter.
+    const newRoom = await withRoomCodeRetry((roomCode) => roomRepository.create({
         organizationId: orgId,
         createdBy: recruiterId,
         name: data.name,
-        roomCode: `INT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+        roomCode,
         status: "active",
         templateId: null,
         roomConfig,
         maxCandidates: 20,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    });
+    }));
 
     await createAuditLog({
         userId: authResult.user?.id,

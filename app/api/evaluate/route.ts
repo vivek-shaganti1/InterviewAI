@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getGroqClient } from "@/lib/groqClient";
+import { requireUser } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
 
     try {
+        // AuthN: LLM-backed endpoint; must not be open to the public internet.
+        const auth = await requireUser();
+        if (auth.response) return auth.response;
 
         const body = await req.json();
 
@@ -253,6 +257,9 @@ Return ONLY the follow-up question.
 
     } catch (error) {
         console.error("Failed to generate real AI evaluation:", error);
-        throw new Error("Failed to generate real AI evaluation");
+        return NextResponse.json(
+            { error: "Failed to evaluate answer" },
+            { status: 500 }
+        );
     }
 }

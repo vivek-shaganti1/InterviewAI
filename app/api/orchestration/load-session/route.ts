@@ -3,6 +3,7 @@ import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, candidates, candidateResumes, evaluationReports, interviewRooms, roomCandidates } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { planInterview } from "@/lib/agents/plannerAgent";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,12 @@ export async function POST(req: Request) {
         if (!sessionId) {
             return NextResponse.json({ error: "Session ID is required" }, { status: 400 });
         }
+
+        // AuthZ: this payload contains the candidate's raw resume text, room
+        // configuration and every evaluation. Only the candidate themselves or a
+        // member of the owning organization may read it.
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
 
         // 1. Fetch Session, Candidate, Resume, Room Config and Evaluation Reports in parallel
         const [sessionRes, roomRes, reports] = await Promise.all([
@@ -132,8 +139,8 @@ export async function POST(req: Request) {
             evaluations
         });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Load session API error:", error);
-        return NextResponse.json({ error: error.message || "Failed to load session" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to load session" }, { status: 500 });
     }
 }

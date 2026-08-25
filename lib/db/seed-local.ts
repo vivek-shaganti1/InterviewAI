@@ -1,6 +1,17 @@
 // ════════════════════════════════════════════════════════════════
 // Local Development Seed — Gamification + Enterprise Mock Data
 // Populates the memory adapter with realistic demo data
+//
+// SAFETY: everything in this file is PURE. `generateSeedData()` builds plain
+// JavaScript objects and never opens a database connection or writes a row, so
+// it cannot contaminate production data. It is therefore deliberately not
+// wrapped in the NODE_ENV/ALLOW_DEMO_SEED guard used by `lib/db/seed.ts`
+// (`assertDemoSeedAllowed`) — several server components call it at module scope
+// and throwing here would break the build.
+//
+// If a database-writing seeder is ever added to this file, it MUST call
+// `assertDemoSeedAllowed()` from `lib/db/seed.ts` first and flag every
+// organization it creates with `isDemo: true`.
 // ════════════════════════════════════════════════════════════════
 
 import { getTierForElo } from '@/lib/gamification/engine';

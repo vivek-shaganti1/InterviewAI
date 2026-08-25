@@ -391,6 +391,6 @@ export async function POST(req: Request) {
 
     } catch (error: any) {
         console.error("LaTeX Compilation Error in POST endpoint:", error);
-        return NextResponse.json({ error: error.message || "Failed to generate TeX PDF" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to generate TeX PDF" }, { status: 500 });
     }
 }

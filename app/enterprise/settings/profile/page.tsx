@@ -21,8 +21,30 @@ const TIMEZONES = [
 const INDUSTRIES = ["Technology", "Healthcare", "Finance", "Education", "Retail", "Manufacturing", "Other"];
 const SIZES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"];
 
+const VALID_TABS = ["company", "profile", "ai", "notifications", "security", "team"] as const;
+
+/** `?tab=branding` is the historical alias other pages link to. */
+const TAB_ALIASES: Record<string, string> = { branding: "company", organization: "company" };
+
+function resolveTab(raw: string | null): string {
+  if (!raw) return "company";
+  const normalized = TAB_ALIASES[raw] ?? raw;
+  return (VALID_TABS as readonly string[]).includes(normalized) ? normalized : "company";
+}
+
 export default function EnterpriseControlCenter() {
   const [activeTab, setActiveTab] = useState("company");
+
+  // Honour the `?tab=` deep link (e.g. the /enterprise/settings/organization
+  // redirect sends `?tab=branding`), which was previously ignored entirely.
+  // Read from location rather than useSearchParams so this page needs no
+  // Suspense boundary.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("tab");
+    if (raw) setActiveTab(resolveTab(raw));
+  }, []);
+
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

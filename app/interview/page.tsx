@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { Camera, Mic, ShieldCheck, ArrowRight } from "lucide-react";
@@ -7,19 +7,56 @@ import { Camera, Mic, ShieldCheck, ArrowRight } from "lucide-react";
 export default function InterviewLobby() {
   const [roomCode, setRoomCode] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
+  const [deviceStatus, setDeviceStatus] = useState<{ camera: string; mic: string }>({
+    camera: "Checking...",
+    mic: "Checking...",
+  });
+  const [deviceError, setDeviceError] = useState<string | null>(null);
   const router = useRouter();
+
+  // Real device probe instead of hardcoded "Ready" labels.
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+
+    const probe = async () => {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        if (cancelled) return;
+        setDeviceStatus({ camera: "Unsupported", mic: "Unsupported" });
+        setDeviceError("This browser does not support camera and microphone access.");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        if (cancelled) return;
+        setDeviceStatus({
+          camera: stream.getVideoTracks().length > 0 ? "Ready" : "Not detected",
+          mic: stream.getAudioTracks().length > 0 ? "Ready" : "Not detected",
+        });
+      } catch (err) {
+        if (cancelled) return;
+        setDeviceStatus({ camera: "Blocked", mic: "Blocked" });
+        setDeviceError("Camera and microphone access is required. Please allow both and reload this page.");
+      } finally {
+        stream?.getTracks().forEach((t) => t.stop());
+      }
+    };
+
+    probe();
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roomCode) return;
-    
+
+    // Sessions are created server-side by the invite flow. Send the candidate to
+    // the real check-in page for this room rather than inventing a session id.
     setIsVerifying(true);
-    // Mock API verification
-    setTimeout(() => {
-      // Create a mock session ID for the demo
-      const sessionId = `sess-${Math.random().toString(36).substr(2, 9)}`;
-      router.push(`/interview/session/${sessionId}`);
-    }, 1500);
+    router.push(`/join/${encodeURIComponent(roomCode)}`);
   };
 
   return (
@@ -54,12 +91,15 @@ export default function InterviewLobby() {
             <h3 className="text-sm font-medium text-brand-fg mb-2">System Checks</h3>
             <div className="flex items-center justify-between text-sm">
               <span className="flex items-center gap-2 text-brand-fg/70"><Camera size={16} /> Webcam Access</span>
-              <span className="text-accent-green font-medium">Ready</span>
+              <span className={`font-medium ${deviceStatus.camera === "Ready" ? "text-accent-green" : "text-brand-fg/50"}`}>{deviceStatus.camera}</span>
             </div>
             <div className="flex items-center justify-between text-sm">
               <span className="flex items-center gap-2 text-brand-fg/70"><Mic size={16} /> Microphone Access</span>
-              <span className="text-accent-green font-medium">Ready</span>
+              <span className={`font-medium ${deviceStatus.mic === "Ready" ? "text-accent-green" : "text-brand-fg/50"}`}>{deviceStatus.mic}</span>
             </div>
+            {deviceError && (
+              <p className="text-xs text-red-400 leading-relaxed">{deviceError}</p>
+            )}
           </div>
 
           <button 
@@ -68,7 +108,7 @@ export default function InterviewLobby() {
             className="w-full bg-accent-green text-black font-bold py-3.5 rounded-xl hover:bg-emerald-400 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 shadow-[0_0_15px_rgba(0,255,135,0.3)]"
           >
             {isVerifying ? (
-              <span className="animate-pulse">Verifying Identity...</span>
+              <span className="animate-pulse">Opening Check-In...</span>
             ) : (
               <>Join Secure Room <ArrowRight size={18} /></>
             )}

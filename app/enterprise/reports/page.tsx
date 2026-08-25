@@ -11,6 +11,7 @@ export default function ReportsPage() {
   const [selectedReport, setSelectedReport] = useState<any>(null);
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadReports() {
@@ -18,9 +19,14 @@ export default function ReportsPage() {
         const res = await getReportsAction();
         if (res.success && res.data) {
           setReports(res.data);
+        } else {
+          // A failed load previously fell through to "No reports generated yet",
+          // which reads as "you have none" rather than "we could not fetch them".
+          setLoadError(res.error || "Failed to load reports.");
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to load reports:", err);
+        setLoadError(err?.message || "Failed to load reports.");
       } finally {
         setLoading(false);
       }
@@ -43,7 +49,7 @@ export default function ReportsPage() {
         <div className="text-sm">
           <p className="font-semibold text-accent-green mb-1">LaTeX Compilation Engine Active</p>
           <p className="text-brand-fg/70">
-            Reports are dynamically compiled into single-page PDF dossiers using XeLaTeX. The output includes responsive TikZ vector charts, telemetry data, and AI consensus recommendations.
+            Reports are compiled into single-page PDF dossiers with pdfLaTeX via an external compilation service. The output includes rendered chart images, telemetry data, and AI consensus recommendations.
           </p>
         </div>
       </div>
@@ -65,14 +71,21 @@ export default function ReportsPage() {
                   <th className="px-6 py-4 font-medium">Candidate</th>
                   <th className="px-6 py-4 font-medium">Role</th>
                   <th className="px-6 py-4 font-medium">AI Score</th>
+                  <th className="px-6 py-4 font-medium">Confidence</th>
                   <th className="px-6 py-4 font-medium">Date</th>
                   <th className="px-6 py-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {reports.length === 0 && (
+                {loadError ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-brand-fg/30 font-bold">
+                    <td colSpan={7} className="p-8 text-center text-red-400 font-bold">
+                      {loadError}
+                    </td>
+                  </tr>
+                ) : reports.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-brand-fg/30 font-bold">
                       No reports generated yet.
                     </td>
                   </tr>
@@ -94,13 +107,18 @@ export default function ReportsPage() {
                     <td className="px-6 py-4 text-brand-fg/60">{report.role}</td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col gap-1">
-                        <span className="font-bold">{report.score}/100</span>
-                        {report.score < 50 && (
+                        {/* The session's real overall score — not the decision's
+                            confidence, which is a separate axis. */}
+                        <span className="font-bold">{report.score === null || report.score === undefined ? "—" : `${report.score}/100`}</span>
+                        {report.score !== null && report.score !== undefined && report.score < 50 && (
                           <span className="flex items-center gap-1 text-[10px] text-red-400 font-semibold uppercase tracking-wider">
                             <ShieldAlert size={10} /> Flagged
                           </span>
                         )}
                       </div>
+                    </td>
+                    <td className="px-6 py-4 text-brand-fg/60">
+                      {report.confidence === null || report.confidence === undefined ? "—" : `${report.confidence}%`}
                     </td>
                     <td className="px-6 py-4 text-brand-fg/50">{report.date}</td>
                     <td className="px-6 py-4 text-right">

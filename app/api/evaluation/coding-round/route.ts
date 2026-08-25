@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getGroqClient } from "@/lib/groqClient";
 import { z } from "zod";
+import { requireSessionAccess, requireUser } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 
@@ -24,10 +25,19 @@ export async function POST(req: Request) {
         const groq = getGroqClient();
 try {
         const body = await req.json();
-        const { reviews, candidateProfile } = body;
+        const { reviews, candidateProfile, sessionId } = body;
 
         if (!reviews || !Array.isArray(reviews)) {
             return NextResponse.json({ error: "Missing or invalid reviews array" }, { status: 400 });
+        }
+
+        // AuthZ/AuthN: LLM-backed aggregation of a candidate's coding round.
+        if (sessionId) {
+            const access = await requireSessionAccess(sessionId);
+            if (access.response) return access.response;
+        } else {
+            const userAuth = await requireUser();
+            if (userAuth.response) return userAuth.response;
         }
 
         const prompt = `
@@ -73,8 +83,8 @@ Return a strictly formatted JSON object matching this schema:
 
         return NextResponse.json({ success: true, evaluation });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Coding Round Evaluation Error:", error);
-        return NextResponse.json({ error: error.message || "Failed to generate evaluation" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to generate evaluation" }, { status: 500 });
     }
 }

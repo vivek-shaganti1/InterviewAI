@@ -6,7 +6,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from '../schema';
-import { eq, desc, and, sql } from 'drizzle-orm';
+import { eq, desc, asc, and, or, sql } from 'drizzle-orm';
 import {
   IDatabaseAdapter,
   IUserRepository,
@@ -22,9 +22,24 @@ import {
   AchievementData,
   LeaderboardEntryData,
 } from '../interfaces/database.interface';
+import { getTierForElo } from '@/lib/gamification/engine';
 
 const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
-console.log("POSTGRES ADAPTER INIT - connectionString:", connectionString ? connectionString.replace(/:[^:@]+@/, ':***@') : 'EMPTY');
+
+// The connection string is never logged: it carries host, user and database,
+// and one slip in a redaction regex leaks the password with it.
+//
+// In production an unusable connection string is fatal — failing at import is
+// far better than every query failing later with an opaque error. In
+// development it is left to fail lazily, because ~58 modules import this file
+// directly and a local build without DATABASE_URL must still be possible.
+if (!connectionString || connectionString.includes('placeholder')) {
+  const message =
+    'Postgres adapter loaded without a usable DATABASE_URL/POSTGRES_URL. ' +
+    'Set a real connection string, or set DB_PROVIDER=memory for local development.';
+  if (process.env.NODE_ENV === 'production') throw new Error(message);
+  console.warn(`[DB] ${message}`);
+}
 
 // Prevent initializing multiple connections in development due to hot reloading
 const globalForDb = globalThis as unknown as {
@@ -110,15 +125,26 @@ class PostgresInterviewRepository implements IInterviewRepository {
   }
 
   async findByCandidate(candidateId: string, limit?: number): Promise<InterviewSessionData[]> {
-    const query = db.select().from(schema.interviewSessions).where(eq(schema.interviewSessions.candidateId, candidateId));
-    const res = limit ? await (query as any).limit(limit) : await query;
+    // started_at is nullable (scheduled sessions). Postgres orders DESC as NULLS
+    // FIRST by default, which would make a never-started session look like the
+    // most recent one, so NULLS LAST is required; created_at is the tiebreak.
+    const query = db.select().from(schema.interviewSessions)
+      .where(eq(schema.interviewSessions.candidateId, candidateId))
+      .orderBy(
+        sql`${schema.interviewSessions.startedAt} DESC NULLS LAST`,
+        desc(schema.interviewSessions.createdAt),
+      );
+    const res = limit ? await query.limit(limit) : await query;
     return res as unknown as InterviewSessionData[];
   }
 
   async getRecentCompleted(limit = 10): Promise<InterviewSessionData[]> {
     const res = await db.select().from(schema.interviewSessions)
       .where(eq(schema.interviewSessions.status, 'completed'))
-      .orderBy(desc(schema.interviewSessions.completedAt))
+      .orderBy(
+        sql`${schema.interviewSessions.completedAt} DESC NULLS LAST`,
+        desc(schema.interviewSessions.createdAt),
+      )
       .limit(limit);
     return res as unknown as InterviewSessionData[];
   }
@@ -134,7 +160,7 @@ class PostgresInterviewRepository implements IInterviewRepository {
   }
 
   async getTelemetry(sessionId: string): Promise<TelemetryData[]> {
-    const records = await db.select().from(schema.behavioralTelemetry).where(eq(schema.behavioralTelemetry.sessionId, sessionId)).orderBy(schema.behavioralTelemetry.timestamp);
+    const records = await db.select().from(schema.behavioralTelemetry).where(eq(schema.behavioralTelemetry.sessionId, sessionId)).orderBy(asc(schema.behavioralTelemetry.timestamp));
     return records as TelemetryData[];
   }
 
@@ -153,27 +179,58 @@ class PostgresInterviewRepository implements IInterviewRepository {
 
 class PostgresLeaderboardRepository implements ILeaderboardRepository {
   async getTopCandidates(limit: number): Promise<LeaderboardEntryData[]> {
-    const res = await db.select().from(schema.profiles)
+    const res = await db.select({
+      id: schema.profiles.id,
+      username: schema.profiles.username,
+      xp: schema.profiles.xp,
+      eloRank: schema.profiles.eloRank,
+      currentStreak: schema.profiles.currentStreak,
+      avatarUrl: schema.users.avatarUrl,
+      tier: schema.leaderboards.tier,
+      totalInterviews: sql<number>`(
+        SELECT count(*)::int FROM ${schema.interviewSessions}
+        WHERE ${schema.interviewSessions.candidateId} = ${schema.profiles.id}
+          AND ${schema.interviewSessions.status} = 'completed'
+      )`,
+    })
+      .from(schema.profiles)
+      .leftJoin(schema.users, eq(schema.users.id, schema.profiles.id))
+      .leftJoin(schema.leaderboards, eq(schema.leaderboards.candidateId, schema.profiles.id))
       .orderBy(desc(schema.profiles.eloRank))
       .limit(limit);
-    return (res as any[]).map((p, idx) => ({
+
+    return res.map((p, idx) => ({
       id: p.id,
       userId: p.id,
       username: p.username,
-      avatarUrl: null,
+      avatarUrl: p.avatarUrl ?? null,
       xp: p.xp,
       eloRank: p.eloRank,
-      tier: 'Bronze',
+      // Prefer the persisted tier; fall back to the ELO->tier mapping rather
+      // than hardcoding 'Bronze' for everyone.
+      tier: p.tier ?? getTierForElo(p.eloRank).name,
       currentStreak: p.currentStreak,
-      totalInterviews: 0,
+      totalInterviews: Number(p.totalInterviews ?? 0),
       rankPosition: idx + 1,
     })) as LeaderboardEntryData[];
   }
 
   async getRank(userId: string): Promise<number> {
-    const all = await db.select({ id: schema.profiles.id }).from(schema.profiles).orderBy(desc(schema.profiles.eloRank));
-    const index = all.findIndex(p => p.id === userId);
-    return index >= 0 ? index + 1 : -1;
+    // Counted in SQL — the previous implementation fetched every profile id and
+    // scanned it in JS.
+    const res = await db.select({
+      rank: sql<number>`(
+        count(*) FILTER (
+          WHERE ${schema.profiles.eloRank} > (
+            SELECT p.elo_rank FROM ${schema.profiles} p WHERE p.id = ${userId}
+          )
+        )::int + 1
+      )`,
+      found: sql<number>`count(*) FILTER (WHERE ${schema.profiles.id} = ${userId})::int`,
+    }).from(schema.profiles);
+
+    if (!res[0] || Number(res[0].found) === 0) return -1;
+    return Number(res[0].rank);
   }
 
   async getLeaderboardByTier(tier: string, limit = 50): Promise<LeaderboardEntryData[]> {
@@ -193,25 +250,23 @@ class PostgresLeaderboardRepository implements ILeaderboardRepository {
   }
 
   async upsertEntry(data: Partial<LeaderboardEntryData>): Promise<LeaderboardEntryData> {
-    // For Postgres, attempt update then insert
-    if (data.userId) {
-      const existing = await db.select().from(schema.leaderboards)
-        .where(eq(schema.leaderboards.candidateId, data.userId))
-        .limit(1);
-      if (existing[0]) {
-        const res = await db.update(schema.leaderboards)
-          .set(data as any)
-          .where(eq(schema.leaderboards.candidateId, data.userId))
-          .returning();
-        return res[0] as unknown as LeaderboardEntryData;
-      }
-    }
+    if (!data.userId) throw new Error('upsertEntry requires userId (leaderboards.candidate_id)');
+    const season = data.season || 'S1';
+    const tier = data.tier || 'Bronze';
+    const rankPosition = data.rankPosition ?? 0;
+
+    // Single atomic statement. The previous select-then-insert raced under
+    // READ COMMITTED and produced duplicate rows per candidate/season.
     const res = await db.insert(schema.leaderboards).values({
       candidateId: data.userId,
-      season: data.season || 'S1',
-      tier: data.tier || 'Bronze',
-      rankPosition: data.rankPosition || 0,
-    } as any).returning();
+      season,
+      tier,
+      rankPosition,
+    } as any).onConflictDoUpdate({
+      target: [schema.leaderboards.candidateId, schema.leaderboards.season],
+      set: { tier, rankPosition, updatedAt: new Date() },
+    }).returning();
+
     return res[0] as unknown as LeaderboardEntryData;
   }
 }
@@ -311,12 +366,23 @@ class PostgresOrganizationRepository implements IOrganizationRepository {
   }
 
   async addMember(data: Partial<RecruiterMemberData>): Promise<RecruiterMemberData> {
+    if (!data.organizationId || !data.userId) {
+      throw new Error('addMember requires organizationId and userId');
+    }
+    const role = data.role || 'recruiter';
+    const permissions = data.permissions || null;
+
+    // Idempotent: re-inviting an existing member updates their role instead of
+    // creating a duplicate membership row.
     const res = await db.insert(schema.organizationMembers).values({
       organizationId: data.organizationId,
       userId: data.userId,
-      role: data.role || 'recruiter',
-      permissions: data.permissions || null,
-    } as any).returning();
+      role,
+      permissions,
+    } as any).onConflictDoUpdate({
+      target: [schema.organizationMembers.organizationId, schema.organizationMembers.userId],
+      set: { role, permissions },
+    }).returning();
     return { ...res[0], joinedAt: res[0].createdAt } as unknown as RecruiterMemberData;
   }
 
@@ -414,15 +480,25 @@ class PostgresRoomRepository implements IRoomRepository {
   }
 
   async update(id: string, data: Partial<RoomData>): Promise<RoomData> {
-    const res = await db.update(schema.interviewRooms).set(data as any).where(eq(schema.interviewRooms.id, id)).returning();
+    const res = await db.update(schema.interviewRooms)
+      .set({ ...(data as any), updatedAt: new Date() })
+      .where(eq(schema.interviewRooms.id, id))
+      .returning();
     return res[0] as unknown as RoomData;
   }
 
   async archive(id: string): Promise<void> {
-    await db.update(schema.interviewRooms).set({ status: 'archived' }).where(eq(schema.interviewRooms.id, id));
+    await db.update(schema.interviewRooms)
+      .set({ status: 'archived', updatedAt: new Date() })
+      .where(eq(schema.interviewRooms.id, id));
   }
 
   async delete(id: string): Promise<void> {
+    // Child rows (room_candidates, candidate_invitations, session_recordings)
+    // are removed by ON DELETE CASCADE / SET NULL, added in the
+    // 0004_indexes_constraints_cascades migration. Before that migration this
+    // statement always failed with a foreign key violation once a room had any
+    // candidate.
     await db.delete(schema.interviewRooms).where(eq(schema.interviewRooms.id, id));
   }
 
@@ -468,8 +544,50 @@ class PostgresRoomRepository implements IRoomRepository {
   }
 
   async addCandidate(data: Partial<RoomCandidateData>): Promise<RoomCandidateData> {
-    const res = await db.insert(schema.roomCandidates).values(data as any).returning();
-    return res[0] as unknown as RoomCandidateData;
+    if (!data.roomId || !data.candidateEmail) {
+      throw new Error('addCandidate requires roomId and candidateEmail');
+    }
+
+    // Upsert against the case-insensitive unique index
+    // room_candidates_room_email_uq. Drizzle's onConflictDoUpdate can
+    // only name plain columns, so the conflict target is written out in SQL.
+    const rows = await db.execute(sql`
+      INSERT INTO ${schema.roomCandidates}
+        (room_id, candidate_email, candidate_name, status, pipeline_status, session_id, overall_score)
+      VALUES (
+        ${data.roomId},
+        ${data.candidateEmail},
+        ${data.candidateName ?? null},
+        ${data.status ?? 'invited'},
+        ${data.pipelineStatus ?? 'applied'},
+        ${data.sessionId ?? null},
+        ${data.overallScore ?? null}
+      )
+      ON CONFLICT (room_id, lower(candidate_email)) DO UPDATE SET
+        candidate_name = COALESCE(EXCLUDED.candidate_name, room_candidates.candidate_name),
+        status         = EXCLUDED.status,
+        pipeline_status = EXCLUDED.pipeline_status,
+        session_id     = COALESCE(EXCLUDED.session_id, room_candidates.session_id),
+        overall_score  = COALESCE(EXCLUDED.overall_score, room_candidates.overall_score)
+      RETURNING *
+    `);
+
+    // Raw SQL comes back with the database's snake_case column names, so the
+    // row is mapped onto the DTO explicitly rather than cast.
+    const row = (rows as unknown as any[])[0];
+    return {
+      id: row.id,
+      roomId: row.room_id,
+      candidateEmail: row.candidate_email,
+      candidateName: row.candidate_name,
+      status: row.status,
+      pipelineStatus: row.pipeline_status,
+      sessionId: row.session_id,
+      overallScore: row.overall_score,
+      joinedAt: row.joined_at,
+      completedAt: row.completed_at,
+      createdAt: row.created_at,
+    };
   }
 
   async updateCandidateStatus(id: string, status: string, data?: Partial<RoomCandidateData>): Promise<RoomCandidateData> {
@@ -487,15 +605,109 @@ class PostgresRoomRepository implements IRoomRepository {
     return res[0] as unknown as RoomTemplateData;
   }
 
-  async getNotesByCandidate(candidateId: string): Promise<RecruiterNoteData[]> {
-    const res = await db.select().from(schema.recruiterNotes).where(eq(schema.recruiterNotes.candidateId, candidateId));
-    return (res as any[]).map(r => ({ ...r, type: 'general' })) as RecruiterNoteData[];
+  /**
+   * Callers hold different kinds of id (a room_candidates.id from the pipeline
+   * views, an interview_sessions.id from the replay view), so a note is matched
+   * on any of the three columns it could have been filed under.
+   */
+  async getNotesByCandidate(subjectId: string): Promise<RecruiterNoteData[]> {
+    const res = await db.select().from(schema.recruiterNotes)
+      .where(or(
+        eq(schema.recruiterNotes.subjectId, subjectId),
+        eq(schema.recruiterNotes.candidateId, subjectId),
+        eq(schema.recruiterNotes.sessionId, subjectId),
+      ))
+      .orderBy(desc(schema.recruiterNotes.createdAt));
+    return (res as any[]).map(rowToNote);
   }
 
   async addNote(data: Partial<RecruiterNoteData>): Promise<RecruiterNoteData> {
-    const res = await db.insert(schema.recruiterNotes).values(data as any).returning();
-    return { ...res[0], type: 'general' } as unknown as RecruiterNoteData;
+    const subjectId = data.candidateId ?? data.sessionId ?? null;
+    if (!subjectId) {
+      throw new Error('addNote requires candidateId (room_candidates.id) or sessionId');
+    }
+    if (!data.content) throw new Error('addNote requires content');
+
+    // Only write the typed foreign keys when the referenced row really exists —
+    // callers historically passed a session id under `candidateId`, which is a
+    // FK to room_candidates and blew up on insert. subject_id has no FK and
+    // always records exactly what the caller passed, so the note is findable
+    // either way.
+    let candidateId = data.candidateId ?? null;
+    let sessionId = data.sessionId ?? null;
+    let organizationId = data.organizationId ?? null;
+
+    if (candidateId) {
+      const rc = await db.select({
+        id: schema.roomCandidates.id,
+        sessionId: schema.roomCandidates.sessionId,
+        organizationId: schema.interviewRooms.organizationId,
+      })
+        .from(schema.roomCandidates)
+        .leftJoin(schema.interviewRooms, eq(schema.roomCandidates.roomId, schema.interviewRooms.id))
+        .where(eq(schema.roomCandidates.id, candidateId))
+        .limit(1);
+
+      if (rc[0]) {
+        sessionId = sessionId ?? rc[0].sessionId;
+        organizationId = organizationId ?? rc[0].organizationId;
+      } else {
+        // Not a room candidate — treat the id as a session id instead.
+        sessionId = sessionId ?? candidateId;
+        candidateId = null;
+      }
+    }
+
+    if (sessionId) {
+      const sess = await db.select({
+        id: schema.interviewSessions.id,
+        organizationId: schema.interviewSessions.organizationId,
+      })
+        .from(schema.interviewSessions)
+        .where(eq(schema.interviewSessions.id, sessionId))
+        .limit(1);
+
+      if (sess[0]) organizationId = organizationId ?? sess[0].organizationId;
+      else sessionId = null;
+    }
+
+    const tags = data.tags ?? (data.type ? [data.type] : null);
+
+    const res = await db.insert(schema.recruiterNotes).values({
+      organizationId,
+      subjectId,
+      candidateId,
+      sessionId,
+      authorId: data.recruiterId ?? null,
+      authorName: data.authorName ?? null,
+      authorInitials: data.authorInitials ?? null,
+      content: data.content,
+      videoTimestamp: data.timestamp ?? null,
+      tags,
+    }).returning();
+
+    return rowToNote(res[0]);
   }
+}
+
+// Maps a recruiter_notes row onto the RecruiterNoteData DTO the UI consumes.
+function rowToNote(row: any): RecruiterNoteData {
+  const tags: string[] | null = Array.isArray(row.tags) ? row.tags : null;
+  return {
+    id: row.id,
+    candidateId: row.candidateId ?? row.subjectId ?? null,
+    sessionId: row.sessionId ?? null,
+    organizationId: row.organizationId ?? null,
+    recruiterId: row.authorId ?? '',
+    content: row.content,
+    timestamp: row.videoTimestamp ?? null,
+    type: tags?.[0] ?? 'general',
+    tags,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    authorName: row.authorName ?? null,
+    authorInitials: row.authorInitials ?? null,
+  };
 }
 
 // ─── Export Adapter ─────────────────────────────────────────────

@@ -1,12 +1,20 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, replayEvents, roomCandidates, behavioralTelemetry } from "@/lib/db/schema";
 import { eq, and, desc } from "drizzle-orm";
+import { requireRoomAccess } from "@/lib/auth/api-guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ roomId: string }> }) {
   try {
     const { roomId } = await params;
+
+    // AuthZ: only a member of the organization that owns this room may open the
+    // live stream. Without this, any roomId leaked live candidate names,
+    // transcripts and behavioural telemetry to the public internet.
+    const auth = await requireRoomAccess(roomId, "view_candidates");
+    if (auth.response) return auth.response;
+
     const encoder = new TextEncoder();
 
     const stream = new ReadableStream({

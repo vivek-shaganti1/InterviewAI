@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getGroqClient } from "@/lib/groqClient";
 import { z } from "zod";
+import { requireSessionAccess, requireUser } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 
@@ -16,10 +17,19 @@ export async function POST(req: Request) {
         const groq = getGroqClient();
 try {
         const body = await req.json();
-        const { telemetryEvents, interviewDuration, questionsAsked } = body;
+        const { telemetryEvents, interviewDuration, questionsAsked, sessionId } = body;
 
         if (!telemetryEvents || !Array.isArray(telemetryEvents)) {
             return NextResponse.json({ error: "Invalid telemetry events" }, { status: 400 });
+        }
+
+        // AuthZ/AuthN: LLM-backed proctoring analysis.
+        if (sessionId) {
+            const access = await requireSessionAccess(sessionId);
+            if (access.response) return access.response;
+        } else {
+            const userAuth = await requireUser();
+            if (userAuth.response) return userAuth.response;
         }
 
         const prompt = `
@@ -60,8 +70,8 @@ Output MUST be valid JSON strictly matching the schema:
 
         return NextResponse.json({ success: true, analysis: suspicionData });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Suspicion Engine Error:", error);
-        return NextResponse.json({ error: error.message || "Failed to analyze telemetry" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to analyze telemetry" }, { status: 500 });
     }
 }

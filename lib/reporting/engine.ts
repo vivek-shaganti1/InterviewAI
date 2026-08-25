@@ -1,5 +1,6 @@
 import { getGroqClient } from "@/lib/groqClient";
 import { RecruiterReportSchema, RecruiterReport } from "./types";
+import { describeAiFailure, DEGRADED_NOTICE } from "@/lib/evaluation/degradation";
 
 
 export async function generateRecruiterReport(
@@ -58,6 +59,7 @@ Generate the final Recruiter Report.`;
             ],
             model: "gpt-oss-120b",
             temperature: 0.1,
+            max_tokens: 1500,
             response_format: { type: "json_object" },
         });
 
@@ -66,33 +68,26 @@ Generate the final Recruiter Report.`;
         const parsedJson = JSON.parse(responseContent);
         return RecruiterReportSchema.parse(parsedJson);
     } catch (error: any) {
-        const errorMsg = error.message || String(error);
-        if (error.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
-            console.error("[AUTHENTICATION ERROR (401)]: Invalid Groq API Key specified.", error);
-        } else if (error.status === 403) {
-            console.error("[PERMISSION ERROR (403)]: Forbidden access to Groq API endpoint.", error);
-        } else if (error.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
-            console.error("[RATE LIMIT ERROR (429)]: Groq API rate limit or quota exceeded.", error);
-        } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
-            console.error("[TIMEOUT ERROR]: Groq API request timed out.", error);
-        } else if (error instanceof SyntaxError) {
-            console.error("[FORMAT ERROR]: Groq API returned invalid JSON syntax format.", error);
-        } else if (error.name === "ZodError" || error.errors !== undefined) {
-            console.error("[SCHEMA ERROR]: Groq API output format did not match Zod validation schema.", error);
-        } else {
-            console.error(`[API FAILURE]: Groq API Call failed: ${errorMsg}`, error);
-        }
+        const reason = describeAiFailure(error, "generateRecruiterReport");
+
+        // DEGRADED REPORT — no recommendation, no confidence, no invented
+        // skills. This branch previously returned a hardcoded "Hire" at 85%
+        // confidence with fabricated strengths, which recruiters received as a
+        // genuine report.
         return {
-            executive_summary: "Candidate demonstrated strong frontend skills but lacked depth in backend systems design.",
-            technical_capability: "Good grasp of React and TypeScript. Needs improvement in PostgreSQL and Docker.",
-            communication_quality: "Clear and concise in explaining concepts.",
-            leadership_indicators: "Showed initiative in previous projects.",
-            risk_assessment: "Low risk. No signs of cheating.",
-            candidate_strengths: ["React", "TypeScript", "Problem Solving"],
-            weakness_areas: ["System Design", "Backend Architecture"],
-            hiring_confidence: 85,
-            role_fit: "Frontend Engineer",
-            recommendation: "Hire"
+            executive_summary: DEGRADED_NOTICE,
+            technical_capability: DEGRADED_NOTICE,
+            communication_quality: DEGRADED_NOTICE,
+            leadership_indicators: DEGRADED_NOTICE,
+            risk_assessment: `${DEGRADED_NOTICE} Integrity and cheating risk were NOT assessed.`,
+            candidate_strengths: [],
+            weakness_areas: [],
+            hiring_confidence: 0,
+            role_fit: "Unavailable",
+            recommendation: "Unavailable",
+            degraded: true,
+            status: "unavailable",
+            degraded_reason: reason,
         };
     }
 }

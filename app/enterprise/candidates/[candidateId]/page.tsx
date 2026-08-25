@@ -22,6 +22,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { and } from "drizzle-orm";
 import { BackButton } from "@/components/ui/BackButton";
+import { isConfirmedDelivered } from "@/lib/email/delivery-status";
 
 export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
     const { candidateId } = await params;
@@ -125,15 +126,23 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         console.error("Failed to write view audit log:", auditErr);
     }
 
-    // Fetch Timeline events
+    // Fetch Timeline events — scoped to this organization. An email address can
+    // exist as a candidate in several tenants, so matching on the address alone
+    // leaked another org's invite and delivery history onto this page.
     const candidateAudit = await dbClient.select()
         .from(auditTrail)
-        .where(eq(auditTrail.candidateEmail, candidate.email))
+        .where(and(
+            eq(auditTrail.candidateEmail, candidate.email),
+            eq(auditTrail.organizationId, userRec.organizationId)
+        ))
         .orderBy(desc(auditTrail.createdAt));
 
     const candidateEmails = await dbClient.select()
         .from(emailLogs)
-        .where(eq(emailLogs.recipient, candidate.email))
+        .where(and(
+            eq(emailLogs.recipient, candidate.email),
+            eq(emailLogs.organizationId, userRec.organizationId)
+        ))
         .orderBy(desc(emailLogs.createdAt));
 
     // Synthesize Timeline Events Chronologically
@@ -172,7 +181,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
             id: email.id,
             type: 'email'
         });
-        if (email.deliveryStatus === 'delivered') {
+        if (isConfirmedDelivered(email.deliveryStatus)) {
             timelineEvents.push({
                 time: email.updatedAt,
                 title: "Delivered",

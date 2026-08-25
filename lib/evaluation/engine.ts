@@ -1,5 +1,10 @@
 import { getGroqClient } from "@/lib/groqClient";
 import { EvaluationResultSchema, EvaluationResult } from "./validation";
+import { describeAiFailure, DEGRADED_NOTICE } from "./degradation";
+
+// Only the recent turns are needed to spot contradictions; sending the whole
+// interview grows the prompt without bound.
+const MAX_HISTORY_TURNS = 10;
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 
 
@@ -62,7 +67,7 @@ INTERVIEW BLUEPRINT (Context):
 ${blueprint ? JSON.stringify(blueprint, null, 2) : "Generic Software Engineer Role"}
 
 PREVIOUS INTERVIEW HISTORY:
-${history.length > 0 ? JSON.stringify(history.map(h => ({ q: h.question, a: h.answer })), null, 2) : "None (First Question)"}
+${history.length > 0 ? JSON.stringify(history.slice(-MAX_HISTORY_TURNS).map(h => ({ q: h.question, a: h.answer })), null, 2) : "None (First Question)"}
 
 CURRENT QUESTION:
 "${question}"
@@ -80,6 +85,7 @@ Evaluate this answer. Be extremely critical.`;
             ],
             model: "gpt-oss-120b",
             temperature: 0.1,
+            max_tokens: 1500,
             response_format: { type: "json_object" },
         });
 
@@ -88,45 +94,39 @@ Evaluate this answer. Be extremely critical.`;
         const parsedJson = JSON.parse(responseContent);
         return EvaluationResultSchema.parse(parsedJson);
     } catch (error: any) {
-        const errorMsg = error.message || String(error);
-        if (error.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
-            console.error("[AUTHENTICATION ERROR (401)]: Invalid Groq API Key specified.", error);
-        } else if (error.status === 403) {
-            console.error("[PERMISSION ERROR (403)]: Forbidden access to Groq API endpoint.", error);
-        } else if (error.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
-            console.error("[RATE LIMIT ERROR (429)]: Groq API rate limit or quota exceeded.", error);
-        } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
-            console.error("[TIMEOUT ERROR]: Groq API request timed out.", error);
-        } else if (error instanceof SyntaxError) {
-            console.error("[FORMAT ERROR]: Groq API returned invalid JSON syntax format.", error);
-        } else if (error.name === "ZodError" || error.errors !== undefined) {
-            console.error("[SCHEMA ERROR]: Groq API output format did not match Zod validation schema.", error);
-        } else {
-            console.error(`[API FAILURE]: Groq API Call failed: ${errorMsg}`, error);
-        }
+        const reason = describeAiFailure(error, "evaluateAnswer");
+
+        // DEGRADED RESULT — deliberately carries no scores, no rating and no
+        // evidence. Previously this branch returned an invented "Strong" 8/10
+        // pass with fabricated praise, which was persisted and emailed to
+        // recruiters as a genuine assessment.
         return {
-            technical_score: 8,
-            communication_score: 7,
-            architecture_score: 8,
-            confidence_score: 8,
-            authenticity_score: 95,
-            leadership_score: 8,
-            reasoning_score: 8,
-            final_rating: "Strong",
+            technical_score: 0,
+            communication_score: 0,
+            architecture_score: 0,
+            confidence_score: 0,
+            authenticity_score: 0,
+            leadership_score: 0,
+            reasoning_score: 0,
+            final_rating: "Unavailable",
             semantic_analysis: {
-                reasoning_quality: "The candidate provides a structured and logical approach.",
-                conceptual_understanding: "Good grasp of core concepts.",
-                structured_thinking: "Clear and linear.",
+                reasoning_quality: DEGRADED_NOTICE,
+                conceptual_understanding: DEGRADED_NOTICE,
+                structured_thinking: DEGRADED_NOTICE,
                 hallucination_detected: false,
                 contradiction_detected: false,
                 buzzword_abuse: false,
                 fake_seniority_detected: false
             },
-            strengths: ["Clear logic", "Good variable naming"],
-            weaknesses: ["Algorithmic efficiency"],
+            strengths: [],
+            weaknesses: [],
             suspicious_claims: [],
-            improvement_suggestions: ["Consider edge cases"],
-            confidence_analysis: "Candidate spoke clearly.",
+            improvement_suggestions: [],
+            confidence_analysis: DEGRADED_NOTICE,
+            verification_question: null,
+            degraded: true,
+            status: "unavailable",
+            degraded_reason: reason,
         };
     }
 }

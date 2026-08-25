@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 const pdfParse = require("pdf-parse/lib/pdf-parse.js");
 
 export async function POST(req: Request) {
     try {
+        // AuthN: PDF parsing of uploaded files must not be publicly reachable.
+        const auth = await requireUser();
+        if (auth.response) return auth.response;
+
         const formData = await req.formData();
         const file = formData.get("resume") as File;
 

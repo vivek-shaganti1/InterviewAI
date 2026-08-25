@@ -40,20 +40,50 @@ export async function middleware(request: NextRequest) {
         return authResponse;
     }
 
-    // 2. Rate limiting for sensitive endpoints
-    const protectedRoutes = ['/api/ai/', '/api/evaluate', '/api/generate', '/api/resume'];
+    // 2. Rate limiting for expensive endpoints.
+    // Every route below either invokes an LLM (often several agents per call),
+    // compiles a PDF, or proxies a code-execution sandbox — i.e. each request
+    // costs real money. The previous list covered '/api/ai/', which does not
+    // exist, and missed the entire /api/evaluation/* agent fan-out.
+    const protectedRoutes = [
+        '/api/evaluate',           // covers /api/evaluate and /api/evaluation/*
+        '/api/generate',           // covers /api/generate and /api/generate/*
+        '/api/resume',             // covers /api/resume and /api/resume-intelligence
+        '/api/orchestration',
+        '/api/execute-code',
+        '/api/pdf',
+        '/api/reports',
+        '/api/reporting',
+        '/api/memory',
+        '/api/job-intelligence',
+        '/api/integrity',
+        '/api/auth/invite',
+    ];
     const isProtected = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route));
 
     if (isProtected) {
         if (!ratelimit) {
-            console.warn("Ratelimiter not active: Missing UPSTASH_REDIS_REST_URL or initialization failed. Bypassing rate limit.");
+            // Fail CLOSED in production: a deploy missing the Upstash env vars
+            // previously had zero rate limiting on every LLM endpoint, silently.
+            if (process.env.NODE_ENV === 'production') {
+                return new NextResponse(
+                    JSON.stringify({ error: "Rate limiting is unavailable. Please try again shortly." }),
+                    { status: 503, headers: { "content-type": "application/json", "retry-after": "30" } }
+                );
+            }
+            console.warn("Ratelimiter not active: missing UPSTASH_REDIS_REST_URL. Bypassing rate limit (non-production only).");
             return authResponse;
         }
 
+        // Key on the authenticated user when we have one, so a single account
+        // cannot bypass the limit by rotating IPs, and users behind a shared
+        // corporate NAT do not starve each other.
         const ip = request.headers.get("x-forwarded-for") ?? "127.0.0.1";
-        
+        const userIdCookie = request.cookies.getAll().find(c => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'));
+        const identifier = userIdCookie ? `u:${userIdCookie.value.slice(0, 64)}` : `ip:${ip}`;
+
         try {
-            const { success, limit, reset, remaining } = await ratelimit.limit(ip);
+            const { success, limit, reset, remaining } = await ratelimit.limit(identifier);
             
             if (!success) {
                 return new NextResponse("Too Many Requests. Rate limit exceeded.", {
@@ -67,6 +97,12 @@ export async function middleware(request: NextRequest) {
             }
         } catch (error) {
             console.error("Rate limit error:", error);
+            if (process.env.NODE_ENV === 'production') {
+                return new NextResponse(
+                    JSON.stringify({ error: "Rate limiting is unavailable. Please try again shortly." }),
+                    { status: 503, headers: { "content-type": "application/json", "retry-after": "30" } }
+                );
+            }
             return authResponse;
         }
     }

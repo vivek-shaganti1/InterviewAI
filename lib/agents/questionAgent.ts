@@ -2,6 +2,64 @@ import { AgentRegistry } from "@/lib/orchestration/agentRegistry";
 import { ModelAbstractionLayer } from "@/lib/orchestration/modelAbstraction";
 import { InterviewState, NextQuestion } from "@/lib/orchestration/types";
 
+const MAX_LIST_ITEMS = 12;
+
+function asStringArray(value: any, limit = MAX_LIST_ITEMS): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(v => typeof v === "string").slice(0, limit);
+}
+
+/**
+ * Strips personally identifying information before anything leaves for the model.
+ *
+ * `JSON.stringify(resumeData)` used to ship the entire candidate_resumes row —
+ * including `rawText`, the complete resume with the candidate's name, email,
+ * phone number and home address — to the LLM provider on EVERY question
+ * generation. Only the structured, job-relevant fields are allowlisted here;
+ * anything not named below (contact block, raw text, identifiers, URLs) is
+ * dropped rather than filtered, so new PII columns cannot leak by default.
+ */
+export function sanitizeResumeForPrompt(resumeData: any): Record<string, unknown> {
+  if (!resumeData || typeof resumeData !== "object") return {};
+
+  // Supports both the flat candidate_resumes row and the nested
+  // CandidateIntelligence shape.
+  const profile = (resumeData.candidate_profile && typeof resumeData.candidate_profile === "object")
+    ? resumeData.candidate_profile
+    : resumeData;
+
+  const projects = Array.isArray(profile.projects) ? profile.projects.slice(0, 8) : [];
+  const experience = Array.isArray(profile.experience) ? profile.experience.slice(0, 8) : [];
+  const education = Array.isArray(profile.education) ? profile.education.slice(0, 5) : [];
+
+  return {
+    skills: asStringArray(profile.skills),
+    technologies: asStringArray(profile.technologies),
+    frameworks: asStringArray(profile.frameworks),
+    languages: asStringArray(profile.languages),
+    tools: asStringArray(profile.tools),
+    certifications: asStringArray(profile.certifications),
+    achievements: asStringArray(profile.achievements),
+    // Per-item allowlists: never spread the raw objects.
+    projects: projects.map((p: any) => ({
+      name: typeof p?.name === "string" ? p.name : (typeof p?.title === "string" ? p.title : ""),
+      description: typeof p?.description === "string" ? p.description.slice(0, 600) : "",
+      technologies: asStringArray(p?.technologies)
+    })),
+    experience: experience.map((e: any) => ({
+      role: typeof e?.role === "string" ? e.role : (typeof e?.title === "string" ? e.title : ""),
+      company: typeof e?.company === "string" ? e.company : "",
+      duration: typeof e?.duration === "string" ? e.duration : "",
+      highlights: asStringArray(e?.highlights, 5).map(h => h.slice(0, 400))
+    })),
+    education: education.map((e: any) => ({
+      degree: typeof e?.degree === "string" ? e.degree : "",
+      field: typeof e?.field === "string" ? e.field : ""
+      // institution and year deliberately omitted: identifying, not job-relevant.
+    }))
+  };
+}
+
 export async function runQuestionGeneratorAgent(
   targetState: InterviewState,
   calculatedDifficulty: string,
@@ -47,12 +105,13 @@ export async function runQuestionGeneratorAgent(
       },
       {
         role: "user",
-        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME DATA:\n${JSON.stringify(resumeData || {})} \n\nPREVIOUS EVALUATIONS:\n${JSON.stringify(evaluations?.slice(-3) || [])} \n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
+        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME DATA (structured, PII removed):\n${JSON.stringify(sanitizeResumeForPrompt(resumeData))} \n\nPREVIOUS EVALUATIONS:\n${JSON.stringify(evaluations?.slice(-3) || [])} \n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
       }
     ];
 
     const responseText = await ModelAbstractionLayer.executeCompletion(messages, {
-      responseFormat: "json_object"
+      responseFormat: "json_object",
+      maxTokens: 800
     });
 
     try {

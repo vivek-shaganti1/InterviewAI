@@ -3,6 +3,7 @@ import { db } from "@/lib/db/adapters/postgres";
 import { emailLogs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { EMAIL_FROM } from './config';
+import type { EmailDeliveryStatus } from './delivery-status';
 
 const apiKey = process.env.RESEND_API_KEY || 're_mock_api_key_placeholder';
 const resend = new Resend(apiKey);
@@ -56,7 +57,7 @@ async function sendBaseEmail({
     }
 
     if (!process.env.RESEND_API_KEY) {
-        console.warn("[Email Warning] RESEND_API_KEY is not set. Email delivery skipped gracefully.");
+        console.error("[Email Error] RESEND_API_KEY is not set. Email was NOT dispatched.");
         if (logId) {
             try {
                 await db.update(emailLogs)
@@ -66,7 +67,10 @@ async function sendBaseEmail({
                  console.error("[Email Error] Failed to update email log:", e);
             }
         }
-        return { success: true, emailId: null };
+        // The log says 'failed' and nothing was sent, so the caller must not be
+        // told the invitation went out — the UI reported "Invitation sent!" for
+        // mail that never left the process.
+        return { success: false, error: 'RESEND_API_KEY not configured', emailId: null };
     }
 
     try {
@@ -100,8 +104,12 @@ async function sendBaseEmail({
         }
 
         if (logId && data.data?.id) {
+            // 'sent' = accepted by the provider. The Resend webhook advances this
+            // to 'delivered'/'opened'/'clicked'/'bounced'. Readers must classify
+            // via lib/email/delivery-status rather than comparing raw strings.
+            const acceptedStatus: EmailDeliveryStatus = 'sent';
             await db.update(emailLogs)
-              .set({ deliveryStatus: 'sent', providerId: data.data.id })
+              .set({ deliveryStatus: acceptedStatus, providerId: data.data.id })
               .where(eq(emailLogs.id, logId));
         }
 

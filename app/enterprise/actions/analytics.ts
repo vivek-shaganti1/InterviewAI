@@ -5,7 +5,10 @@ import { organizations, interviewRooms, interviewSessions, candidates, hiringDec
 import { eq, inArray, count, sql, desc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 
-export async function getDashboardDataAction() {
+/** Date-range options offered by the analytics page's range selector. */
+export const ANALYTICS_RANGE_DAYS = [7, 30, 90] as const;
+
+export async function getDashboardDataAction(rangeDays?: number | null) {
     try {
         const supabase = await createClient();
         const { data: { user } } = await supabase.auth.getUser();
@@ -25,7 +28,7 @@ export async function getDashboardDataAction() {
         if (!org) return { success: false, error: "Organization not found" };
 
         // 1. Fetch all candidates, sessions, decisions, reports, members and telemetry in parallel
-        const [cands, sessions, decisions, reports, membersList, telemetry] = await Promise.all([
+        const [allCands, allSessions, allDecisions, allReports, membersList, allTelemetry] = await Promise.all([
             dbClient.select().from(candidates).where(eq(candidates.organizationId, orgId)),
             dbClient.select().from(interviewSessions).where(eq(interviewSessions.organizationId, orgId)),
             dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.organizationId, orgId)),
@@ -46,6 +49,21 @@ export async function getDashboardDataAction() {
             .innerJoin(interviewSessions, eq(behavioralTelemetry.sessionId, interviewSessions.id))
             .where(eq(interviewSessions.organizationId, orgId))
         ]);
+
+        // Apply the requested date range. `rangeDays` null/undefined means all time.
+        const cutoff = rangeDays && rangeDays > 0
+            ? new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000)
+            : null;
+        const withinRange = (d: Date | string | null | undefined) =>
+            !cutoff || (!!d && new Date(d) >= cutoff);
+
+        const cands = cutoff ? allCands.filter(c => withinRange(c.createdAt)) : allCands;
+        const sessions = cutoff
+            ? allSessions.filter(s => withinRange(s.startedAt ?? s.completedAt))
+            : allSessions;
+        const decisions = cutoff ? allDecisions.filter(d => withinRange(d.createdAt)) : allDecisions;
+        const reports = cutoff ? allReports.filter(r => withinRange(r.generatedAt)) : allReports;
+        const telemetry = cutoff ? allTelemetry.filter(t => withinRange(t.timestamp)) : allTelemetry;
 
         // Stats
         const activeInterviews = sessions.filter(s => s.status === 'in_progress').length;
@@ -145,10 +163,11 @@ export async function getDashboardDataAction() {
         .sort((a, b) => b.delta - a.delta)
         .slice(0, 3);
 
-        const mostImproved = improvedCandidatesList.length > 0 ? improvedCandidatesList : recentCandidates
-            .map(c => ({ id: c.id, name: c.name, role: c.role, delta: Math.max(0, (c.rankScore || 70) - 70) }))
-            .sort((a, b) => b.delta - a.delta)
-            .slice(0, 3);
+        // "Most improved" means a recruiter actually overrode a score upward.
+        // Deriving a delta from `(rankScore || 70) - 70` invented improvement for
+        // candidates nobody had recalibrated, so there is no fallback: an empty
+        // list is the truthful answer and the UI shows an empty state.
+        const mostImproved = improvedCandidatesList;
 
         const highestAuthenticity = rankedCandidates
             .map(rc => ({
@@ -203,7 +222,11 @@ export async function getDashboardDataAction() {
             { stage: "Passed", count: sessions.filter(s => (s.status === 'completed' || s.status === 'reviewed') && (s.overallScore || 0) >= 70).length },
         ];
 
-        // Suspicion Heatmap
+        // Suspicion Heatmap — bucketed by ELAPSED interview time.
+        // This previously bucketed on `getMinutes()`, the minute-of-hour, so an
+        // alert at 10:07 and one at 15:07 landed in the same "05:00 elapsed"
+        // bucket while an alert 7 minutes into an interview that began at 10:55
+        // landed in the last one. Bucket on timestamp - session.startedAt.
         const chartHeatmap = [
             { time: "05:00", alerts: 0 },
             { time: "10:00", alerts: 0 },
@@ -211,40 +234,54 @@ export async function getDashboardDataAction() {
             { time: "20:00", alerts: 0 },
             { time: "30:00", alerts: 0 },
         ];
+        const sessionStartById = new Map(
+            sessions.filter(s => s.startedAt).map(s => [s.id, new Date(s.startedAt!).getTime()])
+        );
         telemetry.forEach(t => {
-            if (t.cheatingRisk === 'High' || t.readingSuspicion) {
-                const minutes = new Date(t.timestamp).getMinutes();
-                if (minutes < 10) chartHeatmap[0].alerts++;
-                else if (minutes < 20) chartHeatmap[1].alerts++;
-                else if (minutes < 30) chartHeatmap[2].alerts++;
-                else if (minutes < 40) chartHeatmap[3].alerts++;
-                else chartHeatmap[4].alerts++;
-            }
+            if (t.cheatingRisk !== 'High' && !t.readingSuspicion) return;
+
+            const startedAt = sessionStartById.get(t.sessionId);
+            // Without a session start there is no elapsed time to bucket on.
+            if (startedAt === undefined) return;
+
+            const elapsedMinutes = (new Date(t.timestamp).getTime() - startedAt) / 60000;
+            if (elapsedMinutes < 0) return;
+
+            if (elapsedMinutes < 5) chartHeatmap[0].alerts++;
+            else if (elapsedMinutes < 10) chartHeatmap[1].alerts++;
+            else if (elapsedMinutes < 15) chartHeatmap[2].alerts++;
+            else if (elapsedMinutes < 20) chartHeatmap[3].alerts++;
+            else chartHeatmap[4].alerts++;
         });
 
-        // Skill Radar (Category score breakdown)
-        let avgTech = 75;
-        let avgComm = 80;
-        let avgArch = 70;
-        let avgAuth = 85;
+        // Skill Radar (Category score breakdown).
+        // No invented defaults: a brand-new org with no evaluation reports used
+        // to show a fully-populated radar of 75/80/70/85, which reads as real
+        // data. With no reports the radar is empty and the UI says so.
+        let avgTech = 0;
+        let avgComm = 0;
+        let avgArch = 0;
+        let avgAuth = 0;
+        let hasSkillData = false;
         if (sessions.length > 0) {
             const sessionIdsList = sessions.map(s => s.id);
             const evalReports = await dbClient.select().from(evaluationReports).where(inArray(evaluationReports.sessionId, sessionIdsList));
             if (evalReports.length > 0) {
+                hasSkillData = true;
                 avgTech = Math.round(evalReports.reduce((sum, r) => sum + (r.technicalScore || 0), 0) / evalReports.length * 10);
                 avgComm = Math.round(evalReports.reduce((sum, r) => sum + (r.communicationScore || 0), 0) / evalReports.length * 10);
                 avgArch = Math.round(evalReports.reduce((sum, r) => sum + (r.architectureScore || 0), 0) / evalReports.length * 10);
                 avgAuth = Math.round(evalReports.reduce((sum, r) => sum + (r.authenticityScore || 0), 0) / evalReports.length);
             }
         }
-        const chartRadar = [
+        const chartRadar = hasSkillData ? [
             { subject: "Algorithms", A: avgTech, fullMark: 100 },
             { subject: "System Design", A: avgArch, fullMark: 100 },
             { subject: "Communication", A: avgComm, fullMark: 100 },
             { subject: "React/Frontend", A: Math.round((avgTech + avgComm) / 2), fullMark: 100 },
             { subject: "Backend/API", A: Math.round((avgTech + avgArch) / 2), fullMark: 100 },
             { subject: "Debugging", A: avgAuth, fullMark: 100 },
-        ];
+        ] : [];
 
         // AI Consensus
         const chartConsensus = [
@@ -273,12 +310,8 @@ export async function getDashboardDataAction() {
                 type: "warning"
             });
         });
-        if (dynamicEvents.length === 0) {
-            dynamicEvents.push(
-                { time: "Live", text: "Analytics engine initialized", type: "positive" },
-                { time: "Standby", text: "Monitoring live telemetry streams", type: "neutral" }
-            );
-        }
+        // No placeholder feed: an empty list is the truthful state and the UI
+        // renders an explicit "no activity" message for it.
 
         return {
             success: true,
@@ -306,7 +339,8 @@ export async function getDashboardDataAction() {
                     radar: chartRadar,
                     consensus: chartConsensus,
                     events: dynamicEvents
-                }
+                },
+                rangeDays: rangeDays ?? null
             }
         };
 
@@ -336,7 +370,12 @@ export async function getReportsAction() {
                 id: hiringDecisions.sessionId,
                 candidateName: candidates.fullName,
                 roleAppliedFor: interviewSessions.roleAppliedFor,
-                score: hiringDecisions.confidenceScore,
+                // The AI score is the session's overall score. Confidence is a
+                // separate axis (how sure the engine is), and using it as "score"
+                // made a confident "No Hire" indistinguishable from a weak
+                // candidate, and flagged low-confidence "Hire" results.
+                score: interviewSessions.overallScore,
+                confidence: hiringDecisions.confidenceScore,
                 decision: hiringDecisions.decision,
                 createdAt: hiringDecisions.createdAt,
             })
@@ -352,7 +391,8 @@ export async function getReportsAction() {
                 id: r.id,
                 candidate: r.candidateName,
                 role: r.roleAppliedFor || "Software Engineer",
-                score: r.score || 0,
+                score: r.score ?? null,
+                confidence: r.confidence ?? null,
                 date: r.createdAt.toLocaleDateString(),
                 status: r.decision
             }))

@@ -87,20 +87,8 @@ const AI_CONSENSUS = [
   { name: "No Hire", value: 170, color: "#ef4444" },
 ];
 
-const LIVE_EVENTS = [
-  { time: "Just now", text: "Candidate confidence dropped", type: "warning" },
-  { time: "2m ago", text: "Strong React reasoning detected", type: "positive" },
-  { time: "5m ago", text: "Possible eye drift", type: "warning" },
-  { time: "12m ago", text: "Report generated for Candidate", type: "neutral" },
-  { time: "15m ago", text: "Recruiter override added", type: "neutral" },
-  { time: "22m ago", text: "Excellent System Design recovery", type: "positive" },
-  { time: "28m ago", text: "New candidate joined room Frontend-A", type: "neutral" },
-];
-
-const TOP_PERFORMERS = [
-  { rank: 1, name: "Sarah Connor", score: 95, role: "AI Developer", org: "Acme AI Corp", tier: "Top 1%" },
-  { rank: 2, name: "vivek", score: 88, role: "Junior Full Stack developer", org: "Acme AI Corp", tier: "Top 5%" },
-];
+// Hardcoded demo feeds (LIVE_EVENTS) and demo leaderboards (TOP_PERFORMERS)
+// were removed: they rendered fabricated activity as a live readout.
 
 // ════════════════════════════════════════════════════════════════
 // Reusable Components
@@ -162,25 +150,70 @@ const EnterpriseChartCard = ({ title, children, delay = 0 }: any) => (
 // Main Page Component
 // ════════════════════════════════════════════════════════════════
 
+const RANGE_OPTIONS: { label: string; days: number | null }[] = [
+  { label: "Last 7 Days", days: 7 },
+  { label: "Last 30 Days", days: 30 },
+  { label: "Last 90 Days", days: 90 },
+  { label: "All Time", days: null },
+];
+
 export default function AnalyticsDashboard() {
   const [mounted, setMounted] = useState(false);
   const [isDemo, setIsDemo] = useState(false);
   const [dbData, setDbData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [rangeLabel, setRangeLabel] = useState<string>("Last 30 Days");
 
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
-      const result = await getDashboardDataAction();
-      if (result.success && result.data) {
+      setLoading(true);
+      setLoadError(null);
+      const days = RANGE_OPTIONS.find(o => o.label === rangeLabel)?.days ?? null;
+      try {
+        const result = await getDashboardDataAction(days);
+        if (cancelled) return;
+        if (result.success && result.data) {
           setDbData({ ...result.data, allCandidates: result.data.recentCandidates || (result.data as any).allCandidates || [] });
-      } else {
-          setDbData({ isDemo: false, org: { name: 'Acme Corp' }, rooms: [], allCandidates: [] });
+        } else {
+          // No substituted "Acme Corp" org: a failed load is an error, not data.
+          setDbData(null);
+          setLoadError(result.error || "Failed to load analytics.");
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        setDbData(null);
+        setLoadError(err?.message || "Failed to load analytics.");
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          setMounted(true);
+        }
       }
-      setMounted(true);
     };
     fetchData();
-  }, []);
+    return () => { cancelled = true; };
+  }, [rangeLabel]);
 
-  if (!mounted || !dbData) return null; // Prevent Recharts hydration mismatch
+  // Recharts must not render before mount, but a blank screen is not a
+  // loading state — show one, and surface failures instead of swallowing them.
+  if (!mounted || loading) {
+    return (
+      <div className="max-w-[1400px] mx-auto py-24 text-center">
+        <div className="text-sm font-medium text-brand-fg/40 animate-pulse">Loading analytics…</div>
+      </div>
+    );
+  }
+
+  if (loadError || !dbData) {
+    return (
+      <div className="max-w-[1400px] mx-auto py-24 text-center space-y-3">
+        <div className="text-sm font-bold text-red-400">Could not load analytics</div>
+        <p className="text-sm text-brand-fg/40 font-medium">{loadError || "No analytics data available."}</p>
+      </div>
+    );
+  }
 
   const handleExportCSV = () => {
     try {
@@ -210,7 +243,10 @@ export default function AnalyticsDashboard() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.setAttribute("href", url);
-      link.setAttribute("download", `interview_ai_candidates_${dbData.org?.name?.toLowerCase().replace(/\\s+/g, "_") || "export"}_${new Date().toISOString().split('T')[0]}.csv`);
+      // `/\\s+/` matched a literal backslash-s, so the org name was never
+      // sanitised into a safe filename.
+      const safeOrgName = dbData.org?.name?.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "export";
+      link.setAttribute("download", `interview_ai_candidates_${safeOrgName}_${new Date().toISOString().split('T')[0]}.csv`);
       link.style.visibility = "hidden";
       document.body.appendChild(link);
       link.click();
@@ -273,11 +309,11 @@ export default function AnalyticsDashboard() {
     org: dbData.org.name,
     tier: (c.overallScore||0) >= 85 ? "Top Tier" : "Pass"
   }));
-  const events = dbData.charts?.events || LIVE_EVENTS;
+  // No hardcoded demo feed fallback — an empty feed renders an empty state.
+  const events = dbData.charts?.events || [];
 
   const suspicionRate = dbData.stats?.suspicionRate || "0%";
-  const activeRecruiters = dbData.stats?.activeRecruiters || 1;
-  const orgGrowth = totalCands > 0 ? `${Math.min(100, totalCands * 12)}%` : "0%";
+  const activeRecruiters = dbData.stats?.activeRecruiters ?? 0;
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-8 pb-12">
@@ -302,11 +338,13 @@ export default function AnalyticsDashboard() {
           animate={{ opacity: 1, x: 0 }}
           className="flex items-center gap-3"
         >
-          <select className="bg-brand-bg border border-brand-fg/10 dark:border-white/10 rounded-xl px-4 py-2 text-sm font-medium focus:outline-none focus:border-accent-green transition-colors appearance-none">
-            <option>Last 7 Days</option>
-            <option>Last 30 Days</option>
-            <option>This Quarter</option>
-            <option>Year to Date</option>
+          <select
+            value={rangeLabel}
+            onChange={(e) => setRangeLabel(e.target.value)}
+            className="bg-brand-bg border border-brand-fg/10 dark:border-white/10 rounded-xl px-4 py-2 text-sm font-medium focus:outline-none focus:border-accent-green transition-colors appearance-none">
+            {RANGE_OPTIONS.map(o => (
+              <option key={o.label} value={o.label}>{o.label}</option>
+            ))}
           </select>
           <button 
             onClick={handleExportCSV}
@@ -337,10 +375,6 @@ export default function AnalyticsDashboard() {
         />
         <AnalyticsCard 
           title="Active Recruiters" value={activeRecruiters.toString()} icon={Briefcase} trend="0%" trendUp={true}
-        />
-        <AnalyticsCard 
-          title="Org Growth" value={orgGrowth} icon={TrendingUp} trend={"8%"} trendUp={true}
-          sparkline={[{value: 10}, {value: 15}, {value: 20}, {value: 24}]} 
         />
       </div>
 
@@ -400,6 +434,13 @@ export default function AnalyticsDashboard() {
             </EnterpriseChartCard>
 
             <EnterpriseChartCard title="Skill Radar" delay={0.4}>
+              {radar.length === 0 ? (
+                <div className="h-full w-full flex items-center justify-center text-center">
+                  <p className="text-xs font-medium text-brand-fg/30 max-w-[220px]">
+                    No AI evaluations recorded yet. Skill averages appear once interviews have been scored.
+                  </p>
+                </div>
+              ) : (
               <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                 <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radar}>
                   <PolarGrid stroke="currentColor" className="opacity-10" />
@@ -408,6 +449,7 @@ export default function AnalyticsDashboard() {
                   <Radar name="Avg Score" dataKey="A" stroke="#10b981" fill="#10b981" fillOpacity={0.3} />
                 </RadarChart>
               </ResponsiveContainer>
+              )}
             </EnterpriseChartCard>
 
             <EnterpriseChartCard title="AI Consensus" delay={0.5}>

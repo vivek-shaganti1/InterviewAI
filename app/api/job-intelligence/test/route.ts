@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { generateJobIntelligence } from "@/lib/job-intelligence/engine";
+import { requireUser } from "@/lib/auth/api-guard";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 const TEST_JD = `
 We are looking for a Senior React Developer to join our fast-paced Startup.
@@ -14,6 +15,14 @@ Responsibilities:
 `;
 
 export async function GET(req: Request) {
+    // Debug/self-test route: runs real LLM/provider chains. Never exposed in
+    // production, and authenticated everywhere else.
+    if (process.env.NODE_ENV === "production") {
+        return new NextResponse(null, { status: 404 });
+    }
+    const debugAuth = await requireUser();
+    if (debugAuth.response) return debugAuth.response;
+
     try {
         console.log("Running Job Intelligence Self-Test...");
         // Mock a simple candidate profile

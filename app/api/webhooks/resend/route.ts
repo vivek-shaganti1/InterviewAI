@@ -241,6 +241,6 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true });
     } catch (err: any) {
         console.error("[Resend Webhook Error]", err);
-        return NextResponse.json({ error: err.message || "Internal Server Error" }, { status: 500 });
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

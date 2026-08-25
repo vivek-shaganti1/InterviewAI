@@ -31,7 +31,10 @@ export default async function RoomsDashboardPage() {
     const orgId = userRec.organizationId;
 
     // Fetch rooms from PostgreSQL via repository
-    const rooms = await roomRepository.findByOrganization(orgId);
+    const [rooms, orgRecs] = await Promise.all([
+        roomRepository.findByOrganization(orgId),
+        db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)).limit(1),
+    ]);
 
-    return <RoomsClient rooms={rooms} />;
+    return <RoomsClient rooms={rooms} orgName={orgRecs[0]?.name ?? null} />;
 }

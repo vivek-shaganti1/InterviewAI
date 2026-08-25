@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Mail, CheckCircle2, AlertTriangle, Clock, Server, ArrowRight } from "lucide-react";
+import { isFailedDelivery, isPendingDelivery, isSuccessfulDelivery } from "@/lib/email/delivery-status";
 
 export default function EmailDiagnosticsDashboard() {
   const [data, setData] = useState<any>(null);
@@ -26,9 +27,9 @@ export default function EmailDiagnosticsDashboard() {
   if (loading) return <div className="p-12 text-brand-fg/50 font-mono animate-pulse">Loading Diagnostics...</div>;
   if (!data) return <div className="p-12 text-red-400 font-mono">Failed to load diagnostics.</div>;
 
-  const delivered = data.logs.filter((l: any) => l.deliveryStatus === 'delivered').length;
-  const pending = data.logs.filter((l: any) => l.deliveryStatus === 'pending').length;
-  const failed = data.logs.filter((l: any) => l.deliveryStatus === 'failed').length;
+  const delivered = data.logs.filter((l: any) => isSuccessfulDelivery(l.deliveryStatus)).length;
+  const pending = data.logs.filter((l: any) => isPendingDelivery(l.deliveryStatus)).length;
+  const failed = data.logs.filter((l: any) => isFailedDelivery(l.deliveryStatus)).length;
 
   return (
     <div className="space-y-8 max-w-5xl">
@@ -88,8 +89,8 @@ export default function EmailDiagnosticsDashboard() {
                         </td>
                         <td className="px-6 py-3">
                             <span className={`font-bold text-xs uppercase tracking-widest ${
-                                log.deliveryStatus === 'delivered' ? 'text-accent-green' : 
-                                log.deliveryStatus === 'failed' ? 'text-red-400' : 'text-yellow-400'
+                                isSuccessfulDelivery(log.deliveryStatus) ? 'text-accent-green' :
+                                isFailedDelivery(log.deliveryStatus) ? 'text-red-400' : 'text-yellow-400'
                             }`}>
                                 {log.deliveryStatus}
                             </span>

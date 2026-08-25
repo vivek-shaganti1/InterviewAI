@@ -1,10 +1,19 @@
 import { NextResponse } from "next/server";
 import { generateNextQuestion } from "@/lib/orchestration/questionGraph";
 import { InterviewState } from "@/lib/orchestration/types";
+import { requireUser } from "@/lib/auth/api-guard";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 export async function GET(req: Request) {
+    // Debug/self-test route: runs real LLM/provider chains. Never exposed in
+    // production, and authenticated everywhere else.
+    if (process.env.NODE_ENV === "production") {
+        return new NextResponse(null, { status: 404 });
+    }
+    const debugAuth = await requireUser();
+    if (debugAuth.response) return debugAuth.response;
+
     try {
         console.log("Running Orchestration Self-Test...");
         

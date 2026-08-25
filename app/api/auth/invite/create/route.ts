@@ -4,13 +4,32 @@ import { candidateInvitations, auditTrail, candidates, roomCandidates, organizat
 import { randomUUID } from "crypto";
 import { sendInterviewLinkEmail } from "@/lib/email/resend";
 import { eq, and } from "drizzle-orm";
+import { requireOrgPermission } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
     try {
-        const { organizationId, roomId, candidateEmail, candidateName, recruiterEmail } = await req.json();
+        const { roomId, candidateEmail, candidateName, recruiterEmail } = await req.json();
 
-        // Fetch Room to verify capacity
-        const roomRes = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
+        // AuthZ: this endpoint injects candidates into a tenant and sends branded
+        // email from a verified domain. It was previously unauthenticated and took
+        // the target organization straight from the request body (spam relay +
+        // cross-tenant write). The org is now derived from the caller's session and
+        // any body-supplied `organizationId` is deliberately ignored.
+        const auth = await requireOrgPermission("invite_candidate");
+        if (auth.response) return auth.response;
+        const organizationId = auth.ctx.orgId;
+
+        if (!roomId || !candidateEmail) {
+            return NextResponse.json({ error: "Missing roomId or candidateEmail" }, { status: 400 });
+        }
+
+        // Fetch Room to verify capacity — scoped to the caller's organization so a
+        // recruiter cannot invite into another tenant's room.
+        const roomRes = await db
+            .select()
+            .from(interviewRooms)
+            .where(and(eq(interviewRooms.id, roomId), eq(interviewRooms.organizationId, organizationId)))
+            .limit(1);
         const room = roomRes[0];
         if (!room) {
             return NextResponse.json({ error: "Room not found" }, { status: 404 });

@@ -1,16 +1,39 @@
 "use server";
 
+import { db } from "@/lib/db/adapters/postgres";
+import { interviewRooms } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
 import { roomRepository } from "@/lib/db/repositories";
 import { revalidatePath } from "next/cache";
 
 import { verifyUserPermission } from "@/lib/auth/rbac";
 import { createAuditLog } from "@/lib/auth/audit";
 
+/**
+ * Confirms the room exists AND belongs to the given organization.
+ * Room ids are opaque UUIDs supplied by the client, so every mutation below
+ * must prove tenancy before it touches the row.
+ */
+async function assertRoomInOrg(roomId: string, orgId: string): Promise<boolean> {
+    const rows = await db.select({ id: interviewRooms.id })
+        .from(interviewRooms)
+        .where(and(
+            eq(interviewRooms.id, roomId),
+            eq(interviewRooms.organizationId, orgId)
+        ))
+        .limit(1);
+    return rows.length > 0;
+}
+
 export async function deleteRoomAction(roomId: string) {
     try {
         const authResult = await verifyUserPermission('delete_room');
         if (!authResult.authorized) {
             return { success: false, error: authResult.error };
+        }
+
+        if (!await assertRoomInOrg(roomId, authResult.orgId!)) {
+            return { success: false, error: "Room not found" };
         }
 
         await roomRepository.delete(roomId);
@@ -37,12 +60,20 @@ export async function deleteRoomAction(roomId: string) {
 export async function pauseRoomAction(roomId: string) {
     try {
         const authResult = await verifyUserPermission('create_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        if (!await assertRoomInOrg(roomId, authResult.orgId!)) {
+            return { success: false, error: "Room not found" };
+        }
+
         await roomRepository.update(roomId, { status: 'paused' });
-        
+
         await createAuditLog({
-            userId: authResult?.user?.id || 'system',
-            userEmail: authResult?.userEmail || 'system',
-            organizationId: authResult?.orgId || 'system',
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
             action: "pause_room",
             targetType: "room",
             targetId: roomId,
@@ -62,12 +93,20 @@ export async function pauseRoomAction(roomId: string) {
 export async function resumeRoomAction(roomId: string) {
     try {
         const authResult = await verifyUserPermission('create_room');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        if (!await assertRoomInOrg(roomId, authResult.orgId!)) {
+            return { success: false, error: "Room not found" };
+        }
+
         await roomRepository.update(roomId, { status: 'active' });
-        
+
         await createAuditLog({
-            userId: authResult?.user?.id || 'system',
-            userEmail: authResult?.userEmail || 'system',
-            organizationId: authResult?.orgId || 'system',
+            userId: authResult.user?.id,
+            userEmail: authResult.userEmail,
+            organizationId: authResult.orgId,
             action: "resume_room",
             targetType: "room",
             targetId: roomId,

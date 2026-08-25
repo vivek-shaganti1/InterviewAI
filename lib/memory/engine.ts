@@ -1,6 +1,17 @@
 import { getGroqClient } from "@/lib/groqClient";
 import { CandidateMemoryStateSchema, CandidateMemoryState } from "./types";
+import { describeAiFailure, DEGRADED_NOTICE } from "@/lib/evaluation/degradation";
 import type { EvaluationResult } from "@/lib/evaluation/validation";
+
+// Hard bounds so the "compression" layer's own input cannot grow without limit.
+const MAX_MEMORY_LIST_ITEMS = 12;
+const MAX_COMPRESSED_CONTEXT_CHARS = 1500;
+const MAX_TURN_CHARS = 2000;
+
+function truncate(text: string, max: number): string {
+    if (!text) return "";
+    return text.length > max ? `${text.slice(0, max)}... [truncated]` : text;
+}
 
 
 export async function compressCandidateMemory(
@@ -44,14 +55,47 @@ Return valid JSON matching the exact schema. Ensure arrays are updated safely.
   "compressed_context": "string"
 }`;
 
+    // Token discipline: this is a compression layer, so its INPUT must not grow
+    // monotonically with the interview. Bound every list and drop the raw
+    // timelines (they are recomputed deterministically below, so the model
+    // never needs to see them).
+    const boundedPreviousState = previousState ? {
+        strong_domains: previousState.strong_domains.slice(-MAX_MEMORY_LIST_ITEMS),
+        weak_domains: previousState.weak_domains.slice(-MAX_MEMORY_LIST_ITEMS),
+        suspicious_domains: previousState.suspicious_domains.slice(-MAX_MEMORY_LIST_ITEMS),
+        verified_expertise: previousState.verified_expertise.slice(-MAX_MEMORY_LIST_ITEMS),
+        contradiction_history: previousState.contradiction_history.slice(-MAX_MEMORY_LIST_ITEMS),
+        interviewer_confidence: previousState.interviewer_confidence,
+        next_best_strategy: previousState.next_best_strategy,
+        compressed_context: previousState.compressed_context.slice(-MAX_COMPRESSED_CONTEXT_CHARS)
+    } : null;
+
+    // Only the evaluation signals memory actually consumes, not the whole
+    // evaluation object (which carries full narrative analysis per turn).
+    const boundedEvaluation = {
+        technical_score: latestEvaluation.technical_score,
+        communication_score: latestEvaluation.communication_score,
+        authenticity_score: latestEvaluation.authenticity_score,
+        confidence_score: latestEvaluation.confidence_score,
+        final_rating: latestEvaluation.final_rating,
+        hallucination_detected: latestEvaluation.semantic_analysis?.hallucination_detected ?? false,
+        contradiction_detected: latestEvaluation.semantic_analysis?.contradiction_detected ?? false,
+        suspicious_claims: (latestEvaluation.suspicious_claims ?? []).slice(0, 5),
+        strengths: (latestEvaluation.strengths ?? []).slice(0, 5),
+        weaknesses: (latestEvaluation.weaknesses ?? []).slice(0, 5)
+    };
+
     const userPrompt = `
-PREVIOUS STATE:
-${previousState ? JSON.stringify(previousState) : "NEW INTERVIEW"}
+PREVIOUS STATE (bounded):
+${boundedPreviousState ? JSON.stringify(boundedPreviousState) : "NEW INTERVIEW"}
 
 LATEST INTERACTION:
-Question: ${latestQuestion}
-Answer: ${latestAnswer}
-Semantic Evaluation: ${JSON.stringify(latestEvaluation)}
+Question: ${truncate(latestQuestion, MAX_TURN_CHARS)}
+Answer: ${truncate(latestAnswer, MAX_TURN_CHARS)}
+Semantic Evaluation: ${JSON.stringify(boundedEvaluation)}
+
+Keep 'compressed_context' under ${MAX_COMPRESSED_CONTEXT_CHARS} characters and each array under ${MAX_MEMORY_LIST_ITEMS} items.
+Do NOT output the timelines; they are computed deterministically by the caller.
 
 Update and output the new Candidate Memory State.`;
 
@@ -63,6 +107,7 @@ Update and output the new Candidate Memory State.`;
             ],
             model: "gpt-oss-120b",
             temperature: 0.1,
+            max_tokens: 1200,
             response_format: { type: "json_object" },
         });
 
@@ -84,37 +129,33 @@ Update and output the new Candidate Memory State.`;
 
         return CandidateMemoryStateSchema.parse(parsedJson);
     } catch (error: any) {
-        const errorMsg = error.message || String(error);
-        if (error.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
-            console.error("[AUTHENTICATION ERROR (401)]: Invalid Groq API Key specified.", error);
-        } else if (error.status === 403) {
-            console.error("[PERMISSION ERROR (403)]: Forbidden access to Groq API endpoint.", error);
-        } else if (error.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
-            console.error("[RATE LIMIT ERROR (429)]: Groq API rate limit or quota exceeded.", error);
-        } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
-            console.error("[TIMEOUT ERROR]: Groq API request timed out.", error);
-        } else if (error instanceof SyntaxError) {
-            console.error("[FORMAT ERROR]: Groq API returned invalid JSON syntax format.", error);
-        } else if (error.name === "ZodError" || error.errors !== undefined) {
-            console.error("[SCHEMA ERROR]: Groq API output format did not match Zod validation schema.", error);
-        } else {
-            console.error(`[API FAILURE]: Groq API Call failed: ${errorMsg}`, error);
-        }
-        
-        const fallback = {
-            strong_domains: previousState?.strong_domains || ["React", "JavaScript"],
-            weak_domains: previousState?.weak_domains || ["System Design"],
-            suspicious_domains: previousState?.suspicious_domains || [],
-            verified_expertise: previousState?.verified_expertise || ["Frontend Dev"],
-            contradiction_history: previousState?.contradiction_history || [],
-            confidence_timeline: previousState ? [...previousState.confidence_timeline, 80] : [80],
-            behavioral_timeline: previousState ? [...previousState.behavioral_timeline, 100] : [100],
-            authenticity_timeline: previousState ? [...previousState.authenticity_timeline, 95] : [95],
-            interviewer_confidence: 85,
-            next_best_strategy: "Continue probing React performance knowledge.",
-            compressed_context: "Candidate gave a decent answer on state management, but has gaps in backend architecture."
+        const reason = describeAiFailure(error, "compressCandidateMemory");
+
+        // DEGRADED STATE — carry the previously verified memory forward
+        // untouched and invent nothing. This branch previously asserted
+        // strong_domains ["React","JavaScript"] and verified_expertise
+        // ["Frontend Dev"] for candidates who had never been assessed on them.
+        // The timelines still append the REAL scores from this turn's
+        // evaluation, since those are inputs rather than fabrications.
+        const degraded: CandidateMemoryState = {
+            strong_domains: previousState?.strong_domains ?? [],
+            weak_domains: previousState?.weak_domains ?? [],
+            suspicious_domains: previousState?.suspicious_domains ?? [],
+            verified_expertise: previousState?.verified_expertise ?? [],
+            contradiction_history: previousState?.contradiction_history ?? [],
+            confidence_timeline: [...(previousState?.confidence_timeline ?? []), latestEvaluation.confidence_score],
+            behavioral_timeline: previousState?.behavioral_timeline ?? [],
+            authenticity_timeline: [...(previousState?.authenticity_timeline ?? []), latestEvaluation.authenticity_score],
+            interviewer_confidence: previousState?.interviewer_confidence ?? 0,
+            next_best_strategy: `${DEGRADED_NOTICE} No strategy was derived for the next question.`,
+            compressed_context: previousState?.compressed_context
+                ? `${previousState.compressed_context}\n[NOT MERGED] The latest answer could not be compressed into memory (${reason}).`
+                : `${DEGRADED_NOTICE} No candidate profile has been built yet.`,
+            degraded: true,
+            status: "unavailable",
+            degraded_reason: reason
         };
-        
-        return fallback;
+
+        return degraded;
     }
 }

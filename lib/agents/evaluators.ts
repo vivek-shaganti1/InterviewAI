@@ -1,31 +1,132 @@
 import { ModelAbstractionLayer } from "@/lib/orchestration/modelAbstraction";
 import { TechnicalAgentSchema, BehavioralAgentSchema, AuthenticityAgentSchema, RecruiterAgentSchema, TelemetryAgentSchema } from "./types";
+import type { TechnicalAgentResponse, BehavioralAgentResponse, AuthenticityAgentResponse, RecruiterAgentResponse, TelemetryAgentResponse } from "./types";
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
+import { z } from "zod";
 
-async function executeWithRetryAndFallback<T>(taskName: string, prompt: any[], schema: any, fallbackObj: T, retries = 2): Promise<T> {
-    let lastError = null;
-    for (let attempt = 1; attempt <= retries; attempt++) {
+/** Only recent turns are needed to spot contradictions. */
+const MAX_HISTORY_TURNS = 10;
+/** Per-turn text sent to the panel agents. */
+const MAX_TURN_CHARS = 4000;
+
+/**
+ * Room config is operator-supplied and reaches us unvalidated. Interpolating it
+ * raw meant a room with `gradingStrictness: 99` put "99/10" into the prompt.
+ */
+export function clampStrictness(value: unknown, fallback = 7): number {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(10, Math.max(1, Math.round(n)));
+}
+
+function truncate(text: string, max = MAX_TURN_CHARS): string {
+    if (!text) return "";
+    return text.length > max ? `${text.slice(0, max)}... [truncated]` : text;
+}
+
+/**
+ * The evaluators only need to know what the role is targeting and which phase
+ * the current question belongs to. Embedding the whole blueprint (every
+ * question, every coding problem, every test case) into every per-answer call
+ * multiplied prompt cost by the size of the interview for no added signal.
+ */
+function summarizeBlueprintForQuestion(blueprint: InterviewBlueprint | null, question: string): string {
+    if (!blueprint) return "Generic Software Engineer role.";
+
+    const buckets: Array<[string, string[]]> = [
+        ["warmup", blueprint.warmup_questions ?? []],
+        ["technical", blueprint.technical_questions ?? []],
+        ["system_design", blueprint.system_design_questions ?? []],
+        ["behavioral", blueprint.behavioral_questions ?? []]
+    ];
+
+    const phase = buckets.find(([, questions]) => questions.some(q => q === question))?.[0] ?? "unspecified";
+
+    return JSON.stringify({
+        target_skills: (blueprint.target_skills ?? []).slice(0, 15),
+        phase,
+        difficulty_progression: (blueprint.difficulty_progression ?? []).slice(0, 10)
+    });
+}
+
+/** Bounded, flattened conversation history for the authenticity agent. */
+function summarizeHistory(history: any[]): string {
+    if (!Array.isArray(history) || history.length === 0) return "None (first question).";
+    return JSON.stringify(
+        history.slice(-MAX_HISTORY_TURNS).map(h => ({
+            q: truncate(h?.question ?? h?.q ?? "", 500),
+            a: truncate(h?.answer ?? h?.a ?? "", 1000)
+        }))
+    );
+}
+
+function describeError(e: unknown): string {
+    if (e instanceof Error) return e.message;
+    try { return JSON.stringify(e); } catch { return String(e); }
+}
+
+/**
+ * Runs one model call and, if the output cannot be parsed/validated, makes ONE
+ * repair attempt that feeds the parse error back to the model.
+ *
+ * The previous implementation re-issued the identical prompt at the identical
+ * temperature with no error feedback, so a schema mismatch failed identically
+ * twice at double the cost.
+ */
+async function executeWithRetryAndFallback<T>(
+    taskName: string,
+    prompt: any[],
+    schema: any,
+    fallbackObj: T,
+    options: { maxTokens?: number } = {}
+): Promise<T> {
+    let messages = prompt;
+    let lastError: unknown = null;
+    let lastRaw = "";
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-            const responseText = await ModelAbstractionLayer.executeCompletion(prompt, { responseFormat: "json_object" });
+            const responseText = await ModelAbstractionLayer.executeCompletion(messages, {
+                responseFormat: "json_object",
+                maxTokens: options.maxTokens
+            });
+            lastRaw = responseText;
             const cleanContent = responseText.replace(/```json\n?|\n?```/g, "").trim();
-            return schema ? schema.parse(JSON.parse(cleanContent)) : JSON.parse(cleanContent);
+            const parsed = JSON.parse(cleanContent);
+            return schema ? schema.parse(parsed) : parsed;
         } catch (e) {
-            console.warn(`[${taskName}] Attempt ${attempt} failed:`, e instanceof Error ? e.message : e);
             lastError = e;
+            console.warn(`[${taskName}] Attempt ${attempt} failed:`, describeError(e));
+
+            if (attempt === 1) {
+                // Repair turn: show the model its own output and the exact error.
+                messages = [
+                    ...prompt,
+                    { role: "assistant", content: truncate(lastRaw, 2000) },
+                    {
+                        role: "user",
+                        content: `That response could not be used. Error: ${truncate(describeError(e), 800)}\n\nReturn ONLY a single valid JSON object matching the schema exactly. No prose, no markdown fences, no missing fields.`
+                    }
+                ];
+            }
         }
     }
-    console.error(`[${taskName}] All attempts failed, using deterministic fallback.`, lastError);
+
+    console.error(`[${taskName}] All attempts failed, returning flagged degraded result.`, describeError(lastError));
     return fallbackObj;
 }
 
-export async function runTechnicalAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness = 7) {
+const AI_UNAVAILABLE = "AI evaluation unavailable — this dimension was not assessed.";
+
+export async function runTechnicalAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness: unknown = 7) {
+    const strictness = clampStrictness(gradingStrictness);
     const SYSTEM_PROMPT = `You are the TECHNICAL EVALUATOR of a hiring panel.
     Your ONLY focus is technical accuracy, architecture, and reasoning depth. Do NOT care about communication or authenticity.
-    AI Grading Strictness: ${gradingStrictness}/10. (1 = very lenient, 10 = extremely harsh and pedantic. Evaluate technical depth, accuracy, and trade-offs strictly according to this level.)
+    AI Grading Strictness: ${strictness}/10. (1 = very lenient, 10 = extremely harsh and pedantic. Evaluate technical depth, accuracy, and trade-offs strictly according to this level.)
     Output valid JSON matching: { "technical_score": number(0-10), "architecture_score": number(0-10), "reasoning_score": number(0-10), "feedback": "string", "technical_strengths": ["string"], "technical_weaknesses": ["string"] }`;
 
-    const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nQ: ${question}\nA: ${answer}`;
-    
+    const userPrompt = `Role Context: ${summarizeBlueprintForQuestion(blueprint, question)}\nQ: ${truncate(question)}\nA: ${truncate(answer)}`;
+
     return executeWithRetryAndFallback(
         "TechnicalAgent",
         [
@@ -34,24 +135,27 @@ export async function runTechnicalAgent(question: string, answer: string, bluepr
         ],
         TechnicalAgentSchema,
         {
-            technical_score: 5,
-            architecture_score: 5,
-            reasoning_score: 5,
-            feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
-            technical_strengths: ["Functional response"],
-            technical_weaknesses: ["AI analysis unavailable"]
-        }
+            technical_score: 0,
+            architecture_score: 0,
+            reasoning_score: 0,
+            feedback: AI_UNAVAILABLE,
+            technical_strengths: [],
+            technical_weaknesses: [],
+            degraded: true
+        } as TechnicalAgentResponse,
+        { maxTokens: 700 }
     );
 }
 
-export async function runBehavioralAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness = 7) {
+export async function runBehavioralAgent(question: string, answer: string, blueprint: InterviewBlueprint | null, gradingStrictness: unknown = 7) {
+    const strictness = clampStrictness(gradingStrictness);
     const SYSTEM_PROMPT = `You are the BEHAVIORAL EVALUATOR of a hiring panel.
     Your ONLY focus is communication clarity, leadership, and ownership mentality. Do NOT care about technical accuracy.
-    AI Grading Strictness: ${gradingStrictness}/10. (1 = very lenient, 10 = extremely harsh and pedantic. Evaluate response structure and alignment with STAR method strictly according to this level.)
+    AI Grading Strictness: ${strictness}/10. (1 = very lenient, 10 = extremely harsh and pedantic. Evaluate response structure and alignment with STAR method strictly according to this level.)
     Output valid JSON matching: { "communication_score": number(0-10), "leadership_score": number(0-10), "ownership_score": number(0-10), "feedback": "string", "behavioral_strengths": ["string"], "behavioral_weaknesses": ["string"] }`;
 
-    const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nQ: ${question}\nA: ${answer}`;
-    
+    const userPrompt = `Role Context: ${summarizeBlueprintForQuestion(blueprint, question)}\nQ: ${truncate(question)}\nA: ${truncate(answer)}`;
+
     return executeWithRetryAndFallback(
         "BehavioralAgent",
         [
@@ -60,25 +164,28 @@ export async function runBehavioralAgent(question: string, answer: string, bluep
         ],
         BehavioralAgentSchema,
         {
-            communication_score: 5,
-            leadership_score: 5,
-            ownership_score: 5,
-            feedback: "Evaluation deferred to standard fallback due to AI timeout or parsing failure. The candidate communicated functionally.",
-            behavioral_strengths: ["Functional communication"],
-            behavioral_weaknesses: ["AI analysis unavailable"]
-        }
+            communication_score: 0,
+            leadership_score: 0,
+            ownership_score: 0,
+            feedback: AI_UNAVAILABLE,
+            behavioral_strengths: [],
+            behavioral_weaknesses: [],
+            degraded: true
+        } as BehavioralAgentResponse,
+        { maxTokens: 700 }
     );
 }
 
-export async function runAuthenticityAgent(question: string, answer: string, history: any[], gradingStrictness = 7) {
+export async function runAuthenticityAgent(question: string, answer: string, history: any[], gradingStrictness: unknown = 7) {
+    const strictness = clampStrictness(gradingStrictness);
     const SYSTEM_PROMPT = `You are the AUTHENTICITY EVALUATOR of a hiring panel.
     Your ONLY focus is detecting lies, buzzword abuse, hallucinated APIs, contradictions, and fake seniority.
-    AI Grading Strictness: ${gradingStrictness}/10. (1 = very lenient, 10 = extremely harsh. Punish score significantly if any fake claims are found.)
+    AI Grading Strictness: ${strictness}/10. (1 = very lenient, 10 = extremely harsh. Punish score significantly if any fake claims are found.)
     If you detect suspicion, punish the authenticity score and generate a verification_question.
     Output valid JSON matching: { "authenticity_score": number(0-100), "confidence_score": number(0-10), "hallucination_detected": boolean, "contradiction_detected": boolean, "buzzword_abuse": boolean, "fake_seniority_detected": boolean, "suspicious_claims": ["string"], "verification_question": "string (optional)" }`;
 
-    const userPrompt = `History: ${JSON.stringify(history)}\nQ: ${question}\nA: ${answer}`;
-    
+    const userPrompt = `Recent History (last ${MAX_HISTORY_TURNS} turns): ${summarizeHistory(history)}\nQ: ${truncate(question)}\nA: ${truncate(answer)}`;
+
     return executeWithRetryAndFallback(
         "AuthenticityAgent",
         [
@@ -87,14 +194,18 @@ export async function runAuthenticityAgent(question: string, answer: string, his
         ],
         AuthenticityAgentSchema,
         {
-            authenticity_score: 50,
-            confidence_score: 5,
+            // No misconduct is asserted on failure, and no clean bill of health
+            // is granted either — the degraded flag says it was not checked.
+            authenticity_score: 0,
+            confidence_score: 0,
             hallucination_detected: false,
             contradiction_detected: false,
             buzzword_abuse: false,
             fake_seniority_detected: false,
-            suspicious_claims: []
-        }
+            suspicious_claims: [],
+            degraded: true
+        } as AuthenticityAgentResponse,
+        { maxTokens: 700 }
     );
 }
 
@@ -103,8 +214,8 @@ export async function runRecruiterAgent(question: string, answer: string, bluepr
     Your ONLY focus is determining role fit, business alignment, and hiring confidence based on the candidate's responses and the technical/communication scores from other agents.
     Output valid JSON matching: { "hiring_confidence": number(0-100), "role_fit_score": number(0-10), "growth_potential": number(0-10), "recruiter_recommendation": "Strong Hire" | "Hire" | "Borderline" | "Weak Hire" | "Reject", "business_alignment": "string" }`;
 
-    const userPrompt = `Role Blueprint: ${blueprint ? JSON.stringify(blueprint) : "Generic"}\nTechnical Score: ${technicalScore}\nCommunication Score: ${communicationScore}\nQ: ${question}\nA: ${answer}`;
-    
+    const userPrompt = `Role Context: ${summarizeBlueprintForQuestion(blueprint, question)}\nTechnical Score: ${technicalScore}\nCommunication Score: ${communicationScore}\nQ: ${truncate(question)}\nA: ${truncate(answer)}`;
+
     return executeWithRetryAndFallback(
         "RecruiterAgent",
         [
@@ -113,23 +224,26 @@ export async function runRecruiterAgent(question: string, answer: string, bluepr
         ],
         RecruiterAgentSchema,
         {
-            hiring_confidence: 50,
-            role_fit_score: 5,
-            growth_potential: 5,
-            recruiter_recommendation: "Borderline" as const,
-            business_alignment: "Evaluation deferred due to parsing failure."
-        }
+            hiring_confidence: 0,
+            role_fit_score: 0,
+            growth_potential: 0,
+            recruiter_recommendation: "Unavailable" as const,
+            business_alignment: AI_UNAVAILABLE,
+            degraded: true
+        } as RecruiterAgentResponse,
+        { maxTokens: 500 }
     );
 }
 
-export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity = 8) {
+export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity: unknown = 8) {
+    const sensitivity = clampStrictness(cheatingSensitivity, 8);
     const SYSTEM_PROMPT = `You are the TELEMETRY & BEHAVIOR ANALYST of a hiring panel.
     Your ONLY focus is analyzing webcam telemetry, focus drift, and stress indicators to detect suspicious behavior or confidence trends.
-    Cheating Sensitivity: ${cheatingSensitivity}/10. (1 = relaxed, 10 = maximum strictness, mark as High risk for any gaze drift, page switching, or window blur.)
+    Cheating Sensitivity: ${sensitivity}/10. (1 = relaxed, 10 = maximum strictness, mark as High risk for any gaze drift, page switching, or window blur.)
     Output valid JSON matching: { "focus_score": number(0-100), "cheating_risk": "Low" | "Medium" | "High", "stress_level": "Low" | "Medium" | "High", "confidence_trend": "Rising" | "Stable" | "Falling", "behavioral_anomalies": ["string"] }`;
 
-    const userPrompt = `Live Telemetry Data: ${JSON.stringify(telemetryData)}`;
-    
+    const userPrompt = `Live Telemetry Data: ${truncate(JSON.stringify(telemetryData ?? {}), 3000)}`;
+
     return executeWithRetryAndFallback(
         "TelemetryAgent",
         [
@@ -138,34 +252,78 @@ export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity 
         ],
         TelemetryAgentSchema,
         {
-            focus_score: 75,
-            cheating_risk: "Low" as const,
-            stress_level: "Low" as const,
-            confidence_trend: "Stable" as const,
-            behavioral_anomalies: ["Telemetry agent failed to parse, falling back to safe defaults"]
-        }
+            focus_score: 0,
+            // Never assert "Low" cheating risk on failure: an unchecked session
+            // is not a clean session.
+            cheating_risk: "Unknown" as const,
+            stress_level: "Unknown" as const,
+            confidence_trend: "Unknown" as const,
+            behavioral_anomalies: [AI_UNAVAILABLE],
+            degraded: true
+        } as TelemetryAgentResponse,
+        { maxTokens: 500 }
     );
 }
 
-export async function runGroundingEvaluator(question: string, answer: string, blueprint: any) {
+/** Validated shape of the grounding evaluator's JSON output (MAJOR 3). */
+export const GroundingEvaluatorSchema = z.object({
+    score: z.number().min(0).max(100),
+    evidence_reasoning: z.string().min(1)
+});
+
+export interface GroundingResult {
+    rubric: string;
+    /**
+     * Undefined when the evaluation did not complete. Deliberately not 0 or
+     * null: callers must be able to tell "not assessed" from "scored zero",
+     * and `Number(undefined)` is NaN, which fails a finite check rather than
+     * silently reading as a real score.
+     */
+    score?: number;
+    reasoning: string;
+    degraded: boolean;
+    degraded_reason: string | null;
+}
+
+export async function runGroundingEvaluator(question: string, answer: string, blueprint: any): Promise<GroundingResult> {
     const rubricPrompt = `You are a Principal Software Engineer.
     Given the target question and target skills from the interview blueprint, generate a detailed 3-point grading rubric that covers:
     1. Technical accuracy of key concepts.
     2. Depth of architectural trade-offs.
     3. Standard industry best practices/pitfalls.
 
-    Question: ${question}
-    Blueprint: ${JSON.stringify(blueprint || {})}
+    Question: ${truncate(question)}
+    Role Context: ${summarizeBlueprintForQuestion(blueprint ?? null, question)}
 
     Return a concise, paragraph-based expected answer rubric.`;
 
-    let rubric = "Provide a technically accurate explanation showing experience with scale and latency tradeoffs.";
+    let rubric = "";
+    let rubricFailed = false;
     try {
-        rubric = await ModelAbstractionLayer.executeCompletion([
-            { role: "user", content: rubricPrompt }
-        ]);
+        rubric = await ModelAbstractionLayer.executeCompletion(
+            [{ role: "user", content: rubricPrompt }],
+            { maxTokens: 600 }
+        );
     } catch (err) {
-        console.error("Failed to generate rubric:", err);
+        console.error("Failed to generate rubric:", describeError(err));
+        rubricFailed = true;
+    }
+
+    if (!rubric?.trim()) {
+        // No generic stand-in rubric: an invented rubric would be persisted as
+        // the "expected answer" the candidate was graded against.
+        rubric = "";
+        rubricFailed = true;
+    }
+
+    if (rubricFailed) {
+        return {
+            rubric: "",
+            score: undefined,
+            reasoning: `${AI_UNAVAILABLE} No grading rubric could be generated, so the answer was not graded against one.`,
+            degraded: true,
+            degraded_reason: "Rubric generation failed."
+        };
     }
 
     const gradingPrompt = `You are a Principal Software Engineer acting as a Grounding Evaluator.
@@ -179,7 +337,7 @@ export async function runGroundingEvaluator(question: string, answer: string, bl
     ${rubric}
 
     Candidate Answer:
-    ${answer}
+    ${truncate(answer)}
 
     Return a valid JSON object matching:
     {
@@ -188,18 +346,36 @@ export async function runGroundingEvaluator(question: string, answer: string, bl
     }
     `;
 
-    const fallbackObj = {
-        rubric,
-        score: 70,
-        reasoning: "Candidate answer provided basic details addressing the core question (Evaluation deferred due to fallback)."
-    };
+    // Sentinel rather than a plausible-looking object, so we can tell a real
+    // result from a failure without inspecting the numbers.
+    const FAILED = { score: null as number | null, evidence_reasoning: null as string | null };
 
-    return executeWithRetryAndFallback(
+    const parsed = await executeWithRetryAndFallback<{ score: number | null; evidence_reasoning: string | null }>(
         "GroundingEvaluator",
-        [
-            { role: "user", content: gradingPrompt }
-        ],
-        null,
-        fallbackObj
+        [{ role: "user", content: gradingPrompt }],
+        GroundingEvaluatorSchema,
+        FAILED,
+        { maxTokens: 700 }
     );
+
+    if (parsed.score === null || parsed.evidence_reasoning === null) {
+        return {
+            rubric,
+            score: undefined,
+            reasoning: `${AI_UNAVAILABLE} The answer was not graded against the rubric.`,
+            degraded: true,
+            degraded_reason: "Grounding evaluation failed schema validation after a repair attempt."
+        };
+    }
+
+    // MAJOR 4: the success path now returns the SAME shape the caller persists.
+    // Previously `rubric` and `reasoning` existed only on the fallback object,
+    // so the stored evidence chain was populated only when the AI FAILED.
+    return {
+        rubric,
+        score: parsed.score,
+        reasoning: parsed.evidence_reasoning,
+        degraded: false,
+        degraded_reason: null
+    };
 }

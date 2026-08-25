@@ -23,6 +23,8 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
         ai: "pending"
     });
 
+    const [checkError, setCheckError] = useState<string | null>(null);
+    const [consentGiven, setConsentGiven] = useState(false);
     const [allPassed, setAllPassed] = useState(false);
     const [joining, setJoining] = useState(false);
 
@@ -44,27 +46,88 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
     };
 
     useEffect(() => {
+        let stream: MediaStream | null = null;
+        let cancelled = false;
+
         const runChecks = async () => {
-            // Lightning fast real-time validations instead of artificial delays
-            await new Promise(r => setTimeout(r, 100));
-            setChecks(prev => ({...prev, camera: "passed"}));
-            playBeep(440, "sine", 0.1, 0.05);
-            
-            await new Promise(r => setTimeout(r, 100));
-            setChecks(prev => ({...prev, mic: "passed"}));
-            playBeep(554, "sine", 0.1, 0.05);
-            
-            await new Promise(r => setTimeout(r, 100));
-            setChecks(prev => ({...prev, network: "passed"}));
+            setCheckError(null);
+
+            // Real device probe. A candidate whose camera or mic is blocked must
+            // not be allowed into an interview where proctoring silently fails.
+            if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+                setChecks(prev => ({ ...prev, camera: "failed", mic: "failed" }));
+                setCheckError("This browser does not support camera and microphone access. Please use a recent version of Chrome or Edge.");
+                return;
+            }
+
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            } catch (err: any) {
+                if (cancelled) return;
+                setChecks(prev => ({ ...prev, camera: "failed", mic: "failed" }));
+                const name = err?.name || "";
+                if (name === "NotAllowedError" || name === "SecurityError") {
+                    setCheckError("Camera and microphone access was blocked. Please allow both in your browser and reload this page — the interview cannot start without them.");
+                } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+                    setCheckError("No camera or microphone was found on this device. Please connect them and reload this page.");
+                } else {
+                    setCheckError("We could not access your camera and microphone. Please check that no other app is using them, then reload this page.");
+                }
+                return;
+            }
+
+            if (cancelled) return;
+
+            const hasVideo = stream.getVideoTracks().length > 0;
+            const hasAudio = stream.getAudioTracks().length > 0;
+
+            setChecks(prev => ({ ...prev, camera: hasVideo ? "passed" : "failed" }));
+            if (hasVideo) playBeep(440, "sine", 0.1, 0.05);
+
+            setChecks(prev => ({ ...prev, mic: hasAudio ? "passed" : "failed" }));
+            if (hasAudio) playBeep(554, "sine", 0.1, 0.05);
+
+            if (!hasVideo || !hasAudio) {
+                setCheckError("We could not detect both a working camera and a working microphone. Both are required for this interview.");
+                return;
+            }
+
+            const online = typeof navigator === "undefined" || navigator.onLine !== false;
+            setChecks(prev => ({ ...prev, network: online ? "passed" : "failed" }));
+            if (!online) {
+                setCheckError("You appear to be offline. Please reconnect and reload this page.");
+                return;
+            }
             playBeep(659, "sine", 0.1, 0.05);
-            
-            await new Promise(r => setTimeout(r, 100));
-            setChecks(prev => ({...prev, ai: "passed"}));
+
+            // Real round-trip to the app server, so an unreachable backend fails
+            // the check instead of being reported as "Ready".
+            try {
+                const res = await fetch(window.location.href, { method: "HEAD", cache: "no-store" });
+                if (cancelled) return;
+                if (!res.ok) throw new Error(`status ${res.status}`);
+                setChecks(prev => ({ ...prev, ai: "passed" }));
+            } catch (probeErr) {
+                if (cancelled) return;
+                console.error("Server reachability probe failed:", probeErr);
+                setChecks(prev => ({ ...prev, ai: "failed" }));
+                setCheckError("We could not reach the interview service. Please check your connection and reload this page.");
+                return;
+            }
             playBeep(880, "sine", 0.3, 0.1);
 
             setAllPassed(true);
         };
-        runChecks();
+
+        runChecks().finally(() => {
+            // Release the devices; the interview page requests them again.
+            stream?.getTracks().forEach(track => track.stop());
+        });
+
+        return () => {
+            cancelled = true;
+            stream?.getTracks().forEach(track => track.stop());
+        };
     }, []);
 
     const handleSwitchAccount = async () => {
@@ -117,6 +180,9 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
             </div>
             <div>
                 {status === 'pending' && <Loader2 size={18} className="animate-spin text-brand-fg/50" />}
+                {status === 'failed' && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-red-400">Blocked</span>
+                )}
                 {status === 'passed' && (
                     <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring" }}>
                         <CheckCircle2 size={20} className="text-accent-green drop-shadow-[0_0_8px_rgba(34,197,94,0.8)]" />
@@ -186,6 +252,26 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
                     <CheckItem label="AI Engine Readiness" icon={<PlayCircle size={18} />} status={checks.ai} delay={0.4} />
                 </div>
 
+                {checkError && (
+                    <div className="p-4 bg-red-950/40 border border-red-500/30 rounded-2xl text-red-200 text-sm text-center">
+                        {checkError}
+                    </div>
+                )}
+
+                <label className="flex items-start gap-3 p-4 rounded-2xl bg-white/5 border border-white/5 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={consentGiven}
+                        onChange={(e) => setConsentGiven(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[color:var(--accent-green,#22c55e)] cursor-pointer"
+                    />
+                    <span className="text-xs text-brand-fg/70 leading-relaxed">
+                        I understand this interview is recorded and AI-proctored: my camera, microphone,
+                        answers and on-screen activity (tab switches, copy/paste, fullscreen exits) are
+                        captured and analysed, and shared with the hiring team. I consent to this processing.
+                    </span>
+                </label>
+
                 <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: allPassed ? 1 : 0, y: allPassed ? 0 : 10 }}
@@ -197,10 +283,10 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
                     )}
                     <button 
                         onClick={handleJoin}
-                        disabled={!allPassed || joining}
+                        disabled={!allPassed || !consentGiven || joining}
                         className={`
                             px-8 py-4 rounded-full font-bold text-lg flex items-center gap-2 transition-all w-full justify-center relative overflow-hidden
-                            ${allPassed 
+                            ${allPassed && consentGiven
                                 ? 'bg-accent-green text-black hover:bg-accent-green/90 shadow-[0_0_30px_rgba(34,197,94,0.4)] hover:scale-105 active:scale-95' 
                                 : 'bg-white/5 text-white/30 cursor-not-allowed'}
                         `}

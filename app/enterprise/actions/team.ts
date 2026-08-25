@@ -2,10 +2,10 @@
 
 import { db } from "@/lib/db/adapters/postgres";
 import { users, organizationMembers, organizations, candidateInvitations, candidates } from "@/lib/db/schema";
-import { eq, and, or, inArray } from "drizzle-orm";
+import { eq, and, or, inArray, sql } from "drizzle-orm";
 import { sendOrganizationInviteEmail } from "@/lib/email/resend";
-import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
+import { teamInvitations } from "@/lib/enterprise/team-invitations";
 
 export async function getTeamData() {
   try {
@@ -53,12 +53,18 @@ export async function getTeamData() {
       };
     });
 
+    // Pending invites live in their own table — they are NOT users/members yet.
+    const pending = await dbClient.select()
+      .from(teamInvitations)
+      .where(and(
+        eq(teamInvitations.organizationId, org.id),
+        eq(teamInvitations.status, 'pending')
+      ));
+
     // Calculate metrics
-    const totalMembers = mappedMembers.filter(m => m.name !== "Pending Invite").length;
-    const admins = mappedMembers.filter(m => 
-      m.role === 'admin' && m.name !== "Pending Invite"
-    ).length;
-    const pendingInvites = mappedMembers.filter(m => m.name === "Pending Invite").length;
+    const totalMembers = mappedMembers.length;
+    const admins = mappedMembers.filter(m => m.role === 'admin').length;
+    const pendingInvites = pending.length;
 
     // Get candidate count
     const candidateRecs = await dbClient.select({ id: candidates.id }).from(candidates).where(eq(candidates.organizationId, org.id));
@@ -67,14 +73,24 @@ export async function getTeamData() {
     return {
       data: {
         organization: org,
-        members: mappedMembers.map(m => ({
-          id: m.id,
-          name: m.name || "Pending Invite",
-          email: m.email,
-          role: m.role,
-          status: m.name === "Pending Invite" ? "pending" : "active",
-          joinedAt: m.joinedAt.toISOString()
-        })),
+        members: [
+          ...mappedMembers.map(m => ({
+            id: m.id,
+            name: m.name || m.email,
+            email: m.email,
+            role: m.role,
+            status: "active",
+            joinedAt: m.joinedAt.toISOString()
+          })),
+          ...pending.map(p => ({
+            id: p.id,
+            name: "Pending Invite",
+            email: p.email,
+            role: p.role,
+            status: "pending",
+            joinedAt: p.createdAt.toISOString()
+          }))
+        ],
         metrics: {
           totalMembers,
           admins,
@@ -108,9 +124,11 @@ export async function inviteTeamMemberAction(email: string, role: string) {
       return { success: false, error: "No organization found" };
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     // Check if user already exists
-    const existingUsers = await dbClient.select().from(users).where(eq(users.email, email)).limit(1);
-    let userIdToLink = "";
+    const existingUsers = await dbClient.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    let auditTargetId: string;
 
     if (existingUsers.length > 0) {
       const existingUser = existingUsers[0];
@@ -127,27 +145,48 @@ export async function inviteTeamMemberAction(email: string, role: string) {
         return { success: false, error: "User is already a member of this organization." };
       }
 
-      userIdToLink = existingUser.id;
-    } else {
-      // Generate a temporary user ID
-      userIdToLink = randomUUID();
-
-      // Create the user placeholder
-      await dbClient.insert(users).values({
-        id: userIdToLink,
-        email,
-        fullName: "Pending Invite",
-        role: "manager",
-        organizationId: org.id
+      // The account already exists, so membership can be granted immediately.
+      await dbClient.insert(organizationMembers).values({
+        organizationId: org.id,
+        userId: existingUser.id,
+        role: role
       });
-    }
+      auditTargetId = existingUser.id;
+    } else {
+      // No account yet. Record a pending invite ONLY — never a placeholder
+      // `users` row: users.email is NOT NULL UNIQUE, and a placeholder row
+      // makes the invitee's eventual signup fail in the auth callback,
+      // locking them out of creating an account entirely.
+      const existingInvites = await dbClient.select()
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.organizationId, org.id),
+          sql`lower(${teamInvitations.email}) = ${normalizedEmail}`
+        ))
+        .limit(1);
 
-    // Create the recruiter member record in organization_members
-    await dbClient.insert(organizationMembers).values({
-      organizationId: org.id,
-      userId: userIdToLink,
-      role: role
-    });
+      if (existingInvites.length > 0 && existingInvites[0].status === 'pending') {
+        // Re-inviting refreshes the role rather than creating a duplicate.
+        await dbClient.update(teamInvitations)
+          .set({ role, invitedBy: authResult.user?.id ?? null, createdAt: new Date() })
+          .where(eq(teamInvitations.id, existingInvites[0].id));
+        auditTargetId = existingInvites[0].id;
+      } else if (existingInvites.length > 0) {
+        await dbClient.update(teamInvitations)
+          .set({ role, status: 'pending', acceptedAt: null, invitedBy: authResult.user?.id ?? null, createdAt: new Date() })
+          .where(eq(teamInvitations.id, existingInvites[0].id));
+        auditTargetId = existingInvites[0].id;
+      } else {
+        const [invite] = await dbClient.insert(teamInvitations).values({
+          organizationId: org.id,
+          email: normalizedEmail,
+          role,
+          status: 'pending',
+          invitedBy: authResult.user?.id ?? null,
+        }).returning({ id: teamInvitations.id });
+        auditTargetId = invite.id;
+      }
+    }
 
     await createAuditLog({
       userId: authResult.user?.id,
@@ -155,9 +194,9 @@ export async function inviteTeamMemberAction(email: string, role: string) {
       organizationId: authResult.orgId,
       action: "invite_team_member",
       targetType: "user",
-      targetId: userIdToLink,
+      targetId: auditTargetId,
       severity: "info",
-      metadata: { email, role }
+      metadata: { email: normalizedEmail, role }
     });
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -201,27 +240,62 @@ export async function removeTeamMemberAction(memberId: string) {
         eq(organizationMembers.organizationId, authResult.orgId!)
       ))
       .limit(1);
+
     if (memberRecs.length === 0) {
-      return { success: false, error: "Member not found in organization" };
+      // The id may instead refer to a pending invite, which has no user row.
+      const inviteRecs = await dbClient.select()
+        .from(teamInvitations)
+        .where(and(
+          eq(teamInvitations.id, memberId),
+          eq(teamInvitations.organizationId, authResult.orgId!)
+        ))
+        .limit(1);
+
+      if (inviteRecs.length === 0) {
+        return { success: false, error: "Member not found in organization" };
+      }
+
+      await dbClient.update(teamInvitations)
+        .set({ status: 'revoked' })
+        .where(eq(teamInvitations.id, memberId));
+
+      await createAuditLog({
+        userId: authResult.user?.id,
+        userEmail: authResult.userEmail,
+        organizationId: authResult.orgId,
+        action: "revoke_team_invite",
+        targetType: "invitation",
+        targetId: memberId,
+        severity: "warning",
+        metadata: { email: inviteRecs[0].email }
+      });
+
+      return { success: true, error: null };
     }
+
     const member = memberRecs[0];
 
+    // Resolve the organization once so the owner check compares a user id
+    // against a user id (it previously compared member.userId to the ORG id,
+    // so the guard could never fire).
+    const ownerOrgs = await dbClient.select({ ownerId: organizations.ownerId })
+      .from(organizations)
+      .where(eq(organizations.id, authResult.orgId!))
+      .limit(1);
+    const isOwner = Boolean(ownerOrgs[0]?.ownerId && ownerOrgs[0].ownerId === member.userId);
+
     // Count how many admins there are to prevent deleting the last admin
-    if (member.role === 'admin' || member.userId === authResult.orgId) { // owner is implicitly admin, but just checking role
+    if (member.role === 'admin' || isOwner) {
       const allMembers = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.organizationId, authResult.orgId!));
       let adminCount = 0;
       for (const m of allMembers) {
         if (m.role === 'admin') adminCount++;
       }
       
-      // Also consider the owner as an admin
-      const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
-      const org = orgs[0];
-      if (org && org.ownerId && org.ownerId === member.userId) {
-         // The owner is implicitly an admin and cannot be removed without transferring ownership first
-         if (adminCount <= 1) {
-            return { success: false, error: "Cannot remove the organization owner or the last administrator." };
-         }
+      // The owner is implicitly an admin and cannot be removed without
+      // transferring ownership first.
+      if (isOwner && adminCount <= 1) {
+        return { success: false, error: "Cannot remove the organization owner or the last administrator." };
       }
 
       if (member.role === 'admin' && adminCount <= 1) {
@@ -242,12 +316,6 @@ export async function removeTeamMemberAction(memberId: string) {
       severity: "warning",
       metadata: { memberId }
     });
-
-    // Clean up placeholder user if it was a pending invite
-    const userRecsForCleanup = await dbClient.select().from(users).where(eq(users.id, member.userId)).limit(1);
-    if (userRecsForCleanup.length > 0 && userRecsForCleanup[0].fullName === "Pending Invite") {
-      await dbClient.delete(users).where(eq(users.id, member.userId));
-    }
 
     return { success: true, error: null };
 

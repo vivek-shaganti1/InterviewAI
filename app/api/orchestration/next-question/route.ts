@@ -3,6 +3,7 @@ import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms, evaluationReports } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { generateNextQuestion } from "@/lib/orchestration/questionGraph";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
     try {
@@ -15,6 +16,10 @@ export async function POST(req: Request) {
                 { status: 400 }
             );
         }
+
+        // AuthZ: generation pulls the candidate's resume and room config from the DB.
+        const access = await requireSessionAccess(session.id);
+        if (access.response) return access.response;
 
         // Securely load context from DB to prevent client-side bypass/tampering
         let roomConfig: any = null;
@@ -84,10 +89,10 @@ export async function POST(req: Request) {
             nextQuestion,
         });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Orchestration API error:", error);
         return NextResponse.json(
-            { error: error.message || "Failed to generate next question" },
+            { error: "Failed to generate next question" },
             { status: 500 }
         );
     }

@@ -6,6 +6,7 @@ import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
 import { db } from "@/lib/db/adapters/postgres";
 import { evaluationReports } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
     try {
@@ -15,6 +16,11 @@ export async function POST(req: Request) {
         if (!question || !answer) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
+
+        // AuthZ: evaluations are written against a session; only the candidate
+        // that owns it or a member of the owning org may submit one.
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
 
         // Securely fetch room configuration from DB
         let roomConfig = null;
@@ -53,9 +59,15 @@ export async function POST(req: Request) {
             runGroundingEvaluator(question, answer, blueprint)
         ]);
 
-        // Enforce grounding on the raw technical score
-        const groundedTechnicalScore = Math.round(groundingResult.score / 10);
-        techResult.technical_score = groundedTechnicalScore;
+        // Enforce grounding on the raw technical score.
+        // The grounding evaluator may omit `score` entirely; dividing undefined by
+        // 10 yields NaN, which then fails zod downstream and 500s the whole route
+        // mid-interview. Only trust the grounded value when it is a finite number.
+        const rawGroundingScore = Number(groundingResult?.score);
+        if (Number.isFinite(rawGroundingScore)) {
+            const groundedTechnicalScore = Math.min(10, Math.max(0, Math.round(rawGroundingScore / 10)));
+            techResult.technical_score = groundedTechnicalScore;
+        }
 
         // Sequential Agent Execution Phase 2 (Recruiter needs previous scores)
         const recruiterResult = await runRecruiterAgent(
@@ -129,10 +141,10 @@ export async function POST(req: Request) {
                 telemetry_agent: telemetryResult
             }
         });
-    } catch (error: any) {
-        const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
+    } catch (error) {
+        console.error("Evaluation API error:", error);
         return NextResponse.json(
-            { success: false, error: errorMsg || "Failed to evaluate answer" },
+            { success: false, error: "Failed to evaluate answer" },
             { status: 500 }
         );
     }
@@ -145,9 +157,16 @@ export async function GET(req: Request) {
         if (!sessionId) {
             return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
         }
+
+        // AuthZ: without this, any session UUID dumped another tenant's full
+        // evaluation reports (questions, answers, scores).
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
+
         const records = await db.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
         return NextResponse.json({ success: true, evaluations: records });
-    } catch (err: any) {
-        return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    } catch (err) {
+        console.error("Evaluation report fetch error:", err);
+        return NextResponse.json({ success: false, error: "Failed to load evaluations" }, { status: 500 });
     }
 }

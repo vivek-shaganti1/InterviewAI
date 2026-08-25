@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
 import {
   LayoutDashboard,
@@ -19,6 +19,7 @@ import {
   Sparkles,
   Settings2,
   ChevronRight,
+  Mail,
 } from "lucide-react";
 import { getEnterpriseUser } from "@/app/enterprise/actions/team";
 import { Logo } from "@/components/ui/Logo";
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { label: "Analytics", href: "/enterprise/analytics", icon: BarChart3 },
   { label: "Reports", href: "/enterprise/reports", icon: FileText },
   { label: "Team Management", href: "/enterprise/team", icon: Shield },
+  { label: "Email Delivery", href: "/enterprise/emails", icon: Mail },
 ];
 
 // Web Audio API Synthesizer for high-tech UI feedback
@@ -83,6 +85,8 @@ export default function EnterpriseLayout({
   const [user, setUser] = useState<{ name: string; role: string; avatarUrl?: string | null } | null>(null);
   const [org, setOrg] = useState<{ name: string; plan: string; logoUrl?: string | null } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const router = useRouter();
 
   // Parallax glow effect tracking mouse movement relative to the sidebar
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -113,15 +117,29 @@ export default function EnterpriseLayout({
               logoUrl: (res.data.organization as any).logoUrl
             });
           }
+        } else {
+          // Rendering the shell with an empty org name and role "Observer" drops
+          // an un-onboarded recruiter onto a broken dashboard. Route them the
+          // same way the rooms/candidates pages already do.
+          if (res.error === "No organization configured") {
+            router.replace("/onboarding");
+            return;
+          }
+          if (res.error === "Unauthorized") {
+            router.replace("/login");
+            return;
+          }
+          setLoadError(res.error || "Could not load your account.");
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to load enterprise user details:", err);
+        setLoadError(err?.message || "Could not load your account.");
       } finally {
         setIsLoading(false);
       }
     }
     loadUser();
-  }, []);
+  }, [router]);
 
   const displayOrg = org || { name: "", plan: "" };
   const displayUser = user || { name: "", role: "" };
@@ -144,6 +162,7 @@ export default function EnterpriseLayout({
     if (item.label === "Analytics" && !permissions.includes("view_analytics")) return false;
     if (item.label === "Reports" && !permissions.includes("view_reports")) return false;
     if (item.label === "Team Management" && !permissions.includes("manage_team")) return false;
+    if (item.label === "Email Delivery" && !permissions.includes("manage_settings")) return false;
     return true;
   });
 
@@ -476,7 +495,16 @@ export default function EnterpriseLayout({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, ease: "easeOut" }}
           >
-            {children}
+            {loadError ? (
+              // Do not mount the page when the account could not be resolved —
+              // every child would query against a missing organization.
+              <div className="py-24 text-center space-y-3">
+                <div className="text-sm font-bold text-red-400">Could not load your workspace</div>
+                <p className="text-sm text-brand-fg/40 font-medium">{loadError}</p>
+              </div>
+            ) : (
+              children
+            )}
           </motion.div>
         </main>
       </div>

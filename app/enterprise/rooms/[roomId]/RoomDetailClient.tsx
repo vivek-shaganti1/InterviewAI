@@ -71,12 +71,20 @@ function getCandidateLifecycle(c: any): string {
   return c.status || 'invited';
 }
 
-export function RoomDetailClient({ room: initialRoom, candidates }: { room: any; candidates: any[] }) {
+type SkillBreakdown = {
+  technical: number | null;
+  communication: number | null;
+  coding: number | null;
+  authenticity: number | null;
+};
+
+export function RoomDetailClient({ room: initialRoom, candidates, skillBreakdowns = {} }: { room: any; candidates: any[]; skillBreakdowns?: Record<string, SkillBreakdown> }) {
   const [room, setRoom] = useState(initialRoom);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [candsList, setCandsList] = useState<any[]>(candidates);
   const [copied, setCopied] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isArchiving, setIsArchiving] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -212,6 +220,10 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
   const compareA = compareIds.length >= 1 ? completed.find(c => c.id === compareIds[0]) : null;
   const compareB = compareIds.length >= 2 ? completed.find(c => c.id === compareIds[1]) : null;
 
+  const EMPTY_SKILLS: SkillBreakdown = { technical: null, communication: null, coding: null, authenticity: null };
+  const skillsA: SkillBreakdown = (compareA?.sessionId && skillBreakdowns[compareA.sessionId]) || EMPTY_SKILLS;
+  const skillsB: SkillBreakdown = (compareB?.sessionId && skillBreakdowns[compareB.sessionId]) || EMPTY_SKILLS;
+
   return (
     <div className="max-w-6xl space-y-6">
       {/* Header */}
@@ -307,13 +319,13 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
                 <div className="text-xs font-bold truncate text-purple-400">{compareB.candidateName?.split(' ')[0]}</div>
               </div>
 
-              {/* Score Bars */}
+              {/* Score Bars — real evaluation data only; "—" where none exists */}
               {[
-                { label: "Overall", a: compareA.overallScore || 0, b: compareB.overallScore || 0 },
-                { label: "Technical", a: Math.round((compareA.overallScore || 0) * 0.9 + Math.random() * 10), b: Math.round((compareB.overallScore || 0) * 0.85 + Math.random() * 15) },
-                { label: "Communication", a: Math.round((compareA.overallScore || 0) * 0.95 + Math.random() * 5), b: Math.round((compareB.overallScore || 0) * 0.8 + Math.random() * 20) },
-                { label: "Coding", a: Math.round((compareA.overallScore || 0) * 0.85 + Math.random() * 15), b: Math.round((compareB.overallScore || 0) * 0.9 + Math.random() * 10) },
-                { label: "Authenticity", a: 85 + Math.floor(Math.random() * 15), b: 80 + Math.floor(Math.random() * 20) },
+                { label: "Overall", a: compareA.overallScore ?? null, b: compareB.overallScore ?? null },
+                { label: "Technical", a: skillsA.technical, b: skillsB.technical },
+                { label: "Communication", a: skillsA.communication, b: skillsB.communication },
+                { label: "Coding", a: skillsA.coding, b: skillsB.coding },
+                { label: "Authenticity", a: skillsA.authenticity, b: skillsB.authenticity },
               ].map(item => (
                 <div key={item.label} className="space-y-1">
                   <div className="text-[9px] font-bold text-brand-fg/25 text-center">{item.label}</div>
@@ -322,21 +334,21 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
                     <div className="flex-1 h-2 rounded-full bg-brand-fg/5 dark:bg-white/5 overflow-hidden flex justify-end">
                       <motion.div
                         initial={{ width: 0 }}
-                        animate={{ width: `${item.a}%` }}
+                        animate={{ width: `${item.a ?? 0}%` }}
                         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
                         className="h-full rounded-full bg-gradient-to-l from-accent-green to-accent-emerald"
                       />
                     </div>
                     <div className="w-14 text-center">
-                      <span className="text-[10px] font-black text-accent-green">{item.a}</span>
+                      <span className="text-[10px] font-black text-accent-green">{item.a ?? "—"}</span>
                       <span className="text-[8px] text-brand-fg/15 mx-0.5">|</span>
-                      <span className="text-[10px] font-black text-purple-400">{item.b}</span>
+                      <span className="text-[10px] font-black text-purple-400">{item.b ?? "—"}</span>
                     </div>
                     {/* B bar (left-to-right) */}
                     <div className="flex-1 h-2 rounded-full bg-brand-fg/5 dark:bg-white/5 overflow-hidden">
                       <motion.div
                         initial={{ width: 0 }}
-                        animate={{ width: `${item.b}%` }}
+                        animate={{ width: `${item.b ?? 0}%` }}
                         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
                         className="h-full rounded-full bg-gradient-to-r from-purple-400 to-violet-500"
                       />
@@ -349,7 +361,10 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
               <div className="mt-3 p-3 rounded-xl bg-accent-green/5 border border-accent-green/10">
                 <div className="text-[9px] font-black uppercase tracking-widest text-accent-green mb-1">AI Recommendation</div>
                 <div className="text-xs font-medium text-brand-fg/60">
-                  {(compareA.overallScore || 0) >= (compareB.overallScore || 0)
+                  {compareA.overallScore === null || compareA.overallScore === undefined ||
+                   compareB.overallScore === null || compareB.overallScore === undefined
+                    ? "Not enough scored data to compare these candidates yet."
+                    : (compareA.overallScore || 0) >= (compareB.overallScore || 0)
                     ? `${compareA.candidateName?.split(' ')[0]} shows stronger overall performance with ${(compareA.overallScore || 0) - (compareB.overallScore || 0)} point advantage.`
                     : `${compareB.candidateName?.split(' ')[0]} demonstrates higher scores with ${(compareB.overallScore || 0) - (compareA.overallScore || 0)} point lead.`
                   }
@@ -496,8 +511,26 @@ export function RoomDetailClient({ room: initialRoom, candidates }: { room: any;
                 <Play size={12} /> Resume Room
               </button>
             )}
-            <button className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-brand-fg/30 hover:bg-brand-fg/5 transition">
-              <Archive size={12} /> Archive Room
+            <button
+              disabled={room.status === 'archived' || isArchiving}
+              onClick={async () => {
+                setIsArchiving(true);
+                try {
+                  const res = await archiveRoomAction(room.id);
+                  if (res.success) {
+                    setRoom({ ...room, status: 'archived' });
+                    toast.success("Room archived");
+                  } else {
+                    toast.error(res.error || "Failed to archive room");
+                  }
+                } catch (e: any) {
+                  toast.error(e?.message || "Failed to archive room");
+                } finally {
+                  setIsArchiving(false);
+                }
+              }}
+              className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-brand-fg/30 hover:bg-brand-fg/5 transition disabled:opacity-40 disabled:cursor-not-allowed">
+              <Archive size={12} /> {room.status === 'archived' ? 'Room Archived' : 'Archive Room'}
             </button>
           </div>
         </motion.div>

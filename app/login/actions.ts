@@ -30,16 +30,26 @@ export async function login(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
     // Upsert user to ensure they exist in our users table
-    const userRole = user.user_metadata?.role || 'candidate';
+    // `user_metadata` is client-writable, so it is only safe as the role for a
+    // brand-new row. Overwriting an existing user's role from it on every login
+    // let anyone re-promote themselves after being demoted.
+    const claimedRole = user.user_metadata?.role || 'candidate';
+    const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
+    const seedRole = allowedSelfAssignedRoles.has(claimedRole) ? claimedRole : 'candidate';
+
     await db.insert(users).values({
       id: user.id,
       email: user.email!,
       fullName: user.user_metadata?.full_name || '',
-      role: userRole,
+      role: seedRole,
     }).onConflictDoUpdate({
       target: users.id,
-      set: { role: userRole }
+      set: { email: user.email! }
     });
+
+    // Authoritative role: whatever is persisted server-side, not the JWT claim.
+    const persisted = await db.select({ role: users.role }).from(users).where(eq(users.id, user.id)).limit(1);
+    const userRole = persisted[0]?.role ?? seedRole;
 
     if (userRole === 'candidate') {
       revalidatePath('/', 'layout')

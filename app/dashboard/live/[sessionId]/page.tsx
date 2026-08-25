@@ -9,6 +9,8 @@ import { BackButton } from "@/components/ui/BackButton";
 export default function LiveCommandCenter({ params }: { params: Promise<{ sessionId: string }> }) {
     const { sessionId } = use(params);
     const [elapsed, setElapsed] = useState(0);
+    const [startedAt, setStartedAt] = useState<string | null>(null);
+    const [sessionStatus, setSessionStatus] = useState<string | null>(null);
     const [events, setEvents] = useState<Array<{ time: string; type: string; msg: string; alert: boolean }>>([]);
     const [isAuditMode, setIsAuditMode] = useState(false);
     
@@ -23,19 +25,43 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
     // Audit Data
     const [auditReports, setAuditReports] = useState<any[]>([]);
 
+    // The clock reflects the real interview elapsed time, not the time since the
+    // recruiter opened this page.
     useEffect(() => {
-        const interval = setInterval(() => {
-            setElapsed(prev => prev + 1);
-        }, 1000);
+        if (!startedAt) return;
+        const startMs = new Date(startedAt).getTime();
+        const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+        tick();
+        if (sessionStatus && sessionStatus !== "in_progress") return;
+        const interval = setInterval(tick, 1000);
         return () => clearInterval(interval);
-    }, []);
+    }, [startedAt, sessionStatus]);
 
     // Poll live state and audit logs
     useEffect(() => {
+        let poll: ReturnType<typeof setInterval> | null = null;
+        let stopped = false;
+
+        const stopPolling = () => {
+            stopped = true;
+            if (poll) {
+                clearInterval(poll);
+                poll = null;
+            }
+        };
+
         const fetchState = async () => {
             try {
                 const res = await getLatestSessionStateAction(sessionId) as any;
                 if (res.success) {
+                    if (res.session) {
+                        setStartedAt(res.session.startedAt ?? null);
+                        setSessionStatus(res.session.status ?? null);
+                        // Stop hammering the server once the interview is over.
+                        if (res.session.status && res.session.status !== "in_progress") {
+                            stopPolling();
+                        }
+                    }
                     if (res.data) {
                         const state = res.data;
                         setConfidence(state.overallConfidence ?? 100);
@@ -64,8 +90,10 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
         };
 
         fetchState();
-        const poll = setInterval(fetchState, 3000);
-        return () => clearInterval(poll);
+        if (!stopped) {
+            poll = setInterval(fetchState, 3000);
+        }
+        return () => stopPolling();
     }, [sessionId]);
 
     const formatTime = (seconds: number) => {

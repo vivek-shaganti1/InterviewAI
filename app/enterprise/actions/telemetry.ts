@@ -3,10 +3,36 @@
 import { interviewRepository } from '@/lib/db/repositories'
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, candidates, roomCandidates, interviewRooms } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { verifyUserPermission } from "@/lib/auth/rbac";
+
+/**
+ * Server actions are publicly callable POST endpoints. Both actions below expose
+ * candidate PII, scores and room configuration, so each one authenticates the
+ * caller and confirms the session belongs to the caller's organization.
+ */
+async function assertSessionInOrg(sessionId: string, orgId: string): Promise<boolean> {
+  const rows = await db.select({ id: interviewSessions.id })
+    .from(interviewSessions)
+    .where(and(
+      eq(interviewSessions.id, sessionId),
+      eq(interviewSessions.organizationId, orgId)
+    ))
+    .limit(1);
+  return rows.length > 0;
+}
 
 export async function getSessionTelemetry(sessionId: string) {
   try {
+    const authResult = await verifyUserPermission('view_candidates');
+    if (!authResult.authorized) {
+      return { data: null, error: authResult.error || 'Unauthorized' };
+    }
+
+    if (!await assertSessionInOrg(sessionId, authResult.orgId!)) {
+      return { data: null, error: 'Session not found' };
+    }
+
     const telemetry = await interviewRepository.getTelemetry(sessionId);
     return { data: telemetry, error: null };
   } catch (err: any) {
@@ -16,6 +42,11 @@ export async function getSessionTelemetry(sessionId: string) {
 
 export async function getSessionDetails(sessionId: string) {
   try {
+    const authResult = await verifyUserPermission('view_candidates');
+    if (!authResult.authorized) {
+      return { data: null, error: authResult.error || 'Unauthorized' };
+    }
+
     const sessionRes = await db.select({
       id: interviewSessions.id,
       status: interviewSessions.status,
@@ -33,7 +64,10 @@ export async function getSessionDetails(sessionId: string) {
     .leftJoin(candidates, eq(interviewSessions.candidateId, candidates.id))
     .leftJoin(roomCandidates, eq(interviewSessions.id, roomCandidates.sessionId))
     .leftJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
-    .where(eq(interviewSessions.id, sessionId))
+    .where(and(
+      eq(interviewSessions.id, sessionId),
+      eq(interviewSessions.organizationId, authResult.orgId!)
+    ))
     .limit(1);
 
     if (sessionRes.length === 0) {

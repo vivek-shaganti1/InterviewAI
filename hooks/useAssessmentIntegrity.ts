@@ -21,6 +21,19 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
 
   const blurStartRef = useRef<number | null>(null);
 
+  // Live counters. The summary endpoint does a full `.set(payload)` upsert, so a
+  // stale snapshot would reset every other counter to 0 on each POST.
+  const countersRef = useRef({
+    score: 100,
+    fullscreenExits: 0,
+    tabSwitches: 0,
+    copyAttempts: 0,
+    pasteAttempts: 0,
+    cutAttempts: 0,
+    rightClickAttempts: 0,
+    focusLossDuration: 0,
+  });
+
   // Send Event helper
   const logIntegrityEvent = async (eventType: string, eventData: Record<string, any> = {}) => {
     try {
@@ -77,46 +90,76 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
     // Record initial load
     logIntegrityEvent("entered_fullscreen", { message: "Candidate started workspace session" });
 
-    // State refs to allow listeners to access fresh states without recreation
-    const stateRef = {
-      score,
-      fullscreenExits,
-      tabSwitches,
-      copyAttempts,
-      pasteAttempts,
-      cutAttempts,
-      rightClickAttempts,
-      focusLossDuration,
-    };
+    const counters = countersRef.current;
 
     const applyPenalty = (
       penalty: number,
       updater: React.Dispatch<React.SetStateAction<number>>,
-      key: keyof typeof stateRef
+      key: Exclude<keyof typeof counters, "score">
     ) => {
-      updater((prevVal) => {
-        const nextVal = prevVal + 1;
-        setScore((prevScore) => {
-          const nextScore = Math.max(0, Math.min(100, prevScore - penalty));
-          const nextRisk = getRiskLevel(nextScore);
-          setRiskLevel(nextRisk);
+      counters[key] = counters[key] + 1;
+      counters.score = Math.max(0, Math.min(100, counters.score - penalty));
+      const nextRisk = getRiskLevel(counters.score);
 
-          // Update summary backend
-          const updatedSummary = {
-            integrityScore: nextScore,
-            riskLevel: nextRisk,
-            tabSwitches: key === "tabSwitches" ? nextVal : stateRef.tabSwitches,
-            fullscreenExits: key === "fullscreenExits" ? nextVal : stateRef.fullscreenExits,
-            copyAttempts: key === "copyAttempts" ? nextVal : stateRef.copyAttempts,
-            pasteAttempts: key === "pasteAttempts" ? nextVal : stateRef.pasteAttempts,
-            focusLossDuration: key === "focusLossDuration" ? stateRef.focusLossDuration + penalty : stateRef.focusLossDuration,
-          };
-          updateSummary(updatedSummary);
+      updater(counters[key]);
+      setScore(counters.score);
+      setRiskLevel(nextRisk);
 
-          return nextScore;
-        });
-        return nextVal;
+      // Every counter is sent from the live refs, so the upsert never wipes the
+      // counters that did not change.
+      updateSummary({
+        integrityScore: counters.score,
+        riskLevel: nextRisk,
+        tabSwitches: counters.tabSwitches,
+        fullscreenExits: counters.fullscreenExits,
+        copyAttempts: counters.copyAttempts,
+        pasteAttempts: counters.pasteAttempts,
+        focusLossDuration: counters.focusLossDuration,
       });
+    };
+
+    const applyFocusLossPenalty = (durationSeconds: number) => {
+      counters.focusLossDuration += durationSeconds;
+      counters.score = Math.max(0, counters.score - 10);
+      const nextRisk = getRiskLevel(counters.score);
+
+      setFocusLossDuration(counters.focusLossDuration);
+      setScore(counters.score);
+      setRiskLevel(nextRisk);
+
+      updateSummary({
+        integrityScore: counters.score,
+        riskLevel: nextRisk,
+        tabSwitches: counters.tabSwitches,
+        fullscreenExits: counters.fullscreenExits,
+        copyAttempts: counters.copyAttempts,
+        pasteAttempts: counters.pasteAttempts,
+        focusLossDuration: counters.focusLossDuration,
+      });
+    };
+
+    // Paste/copy/cut are only blocked inside the assessment surfaces. Fields such
+    // as the candidate name/email inputs stay usable.
+    const isProtectedTarget = () => {
+      const activeEl = document.activeElement;
+      if (!activeEl) return false;
+      const id = activeEl.id || "";
+      const nameAttr = activeEl.getAttribute("name") || "";
+      if (
+        id.includes("candidate-name") ||
+        id.includes("candidate-email") ||
+        id.includes("otp") ||
+        nameAttr.includes("email") ||
+        nameAttr.includes("name")
+      ) {
+        return false;
+      }
+      return (
+        id === "answer-textarea" ||
+        id.includes("coding-area") ||
+        activeEl.classList.contains("answer-textarea") ||
+        !!activeEl.closest?.(".monaco-editor")
+      );
     };
 
     // Fullscreen exit handler
@@ -158,13 +201,7 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
           const duration = Math.floor((Date.now() - blurStartRef.current) / 1000);
           if (duration > 10) {
             logIntegrityEvent("focus_loss_duration", { durationSeconds: duration });
-            setFocusLossDuration((prev) => prev + duration);
-            setScore((prevScore) => {
-              const nextScore = Math.max(0, prevScore - 10);
-              const nextRisk = getRiskLevel(nextScore);
-              setRiskLevel(nextRisk);
-              return nextScore;
-            });
+            applyFocusLossPenalty(duration);
             toast.error(`Focus lost for ${duration}s. Penalty applied.`, { duration: 4000 });
           }
           blurStartRef.current = null;
@@ -182,12 +219,7 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
         const duration = Math.floor((Date.now() - blurStartRef.current) / 1000);
         if (duration > 10) {
           logIntegrityEvent("focus_loss_duration", { durationSeconds: duration });
-          setFocusLossDuration((prev) => prev + duration);
-          setScore((prevScore) => {
-            const nextScore = Math.max(0, prevScore - 10);
-            setRiskLevel(getRiskLevel(nextScore));
-            return nextScore;
-          });
+          applyFocusLossPenalty(duration);
           toast.error(`Focus lost for ${duration}s. Penalty applied.`, { duration: 4000 });
         }
         blurStartRef.current = null;
@@ -197,19 +229,26 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
 
     // Copy / Paste / Cut attempts
     const handleCopy = (e: ClipboardEvent) => {
+      if (!isProtectedTarget()) return;
+      e.preventDefault();
       logIntegrityEvent("copy_attempt", { selection: window.getSelection()?.toString().slice(0, 100) });
       applyPenalty(15, setCopyAttempts, "copyAttempts");
       toast.error("Copy operations are disabled during the assessment.", { duration: 3000 });
     };
 
     const handlePaste = (e: ClipboardEvent) => {
+      if (!isProtectedTarget()) return;
+      e.preventDefault();
       logIntegrityEvent("paste_attempt", { action: "paste_blocked" });
       applyPenalty(15, setPasteAttempts, "pasteAttempts");
       toast.error("Paste operations are disabled during the assessment.", { duration: 3000 });
     };
 
     const handleCut = (e: ClipboardEvent) => {
+      if (!isProtectedTarget()) return;
+      e.preventDefault();
       logIntegrityEvent("cut_attempt", { action: "cut_blocked" });
+      applyPenalty(5, setCutAttempts, "cutAttempts");
       toast.error("Cut operations are disabled during the assessment.", { duration: 3000 });
     };
 

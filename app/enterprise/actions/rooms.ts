@@ -1,7 +1,8 @@
 "use server";
 
 import { db } from "@/lib/db/adapters/postgres";
-import { candidateInvitations, interviewRooms, organizations, users, candidates, roomCandidates } from "@/lib/db/schema";
+import { candidateInvitations, interviewRooms, organizations, recruiters, users, candidates, roomCandidates } from "@/lib/db/schema";
+import { withRoomCodeRetry } from "@/lib/enterprise/room-config";
 import { eq, and, desc } from "drizzle-orm";
 import crypto from "crypto";
 import { sendInterviewLinkEmail } from "@/lib/email/resend";
@@ -171,6 +172,21 @@ export async function getRoomsAction() {
 
 export async function retryInviteAction(roomId: string, candidateEmail: string, candidateName: string) {
     try {
+        const authResult = await verifyUserPermission('invite_candidate');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
+        // Confirm the room belongs to the caller's organization before touching its candidates.
+        const ownedRooms = await db.select({ id: interviewRooms.id })
+            .from(interviewRooms)
+            .where(and(
+                eq(interviewRooms.id, roomId),
+                eq(interviewRooms.organizationId, authResult.orgId!)
+            ))
+            .limit(1);
+        if (ownedRooms.length === 0) return { success: false, error: "Room not found" };
+
         const email = candidateEmail.trim().toLowerCase();
         // Reset roomCandidates status to 'invited' so we can retry cleanly
         await db.update(roomCandidates)
@@ -187,15 +203,26 @@ export async function retryInviteAction(roomId: string, candidateEmail: string, 
 
 export async function getInviteLinkAction(roomId: string, candidateEmail: string) {
     try {
+        // Server actions are publicly callable POST endpoints: this returns a live
+        // join token, so it must be authenticated and org-scoped.
+        const authResult = await verifyUserPermission('invite_candidate');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
+        }
+
         const email = candidateEmail.trim().toLowerCase();
         const invites = await db.select().from(candidateInvitations).where(and(
             eq(candidateInvitations.roomId, roomId),
-            eq(candidateInvitations.candidateEmail, email)
+            eq(candidateInvitations.candidateEmail, email),
+            eq(candidateInvitations.organizationId, authResult.orgId!)
         )).orderBy(desc(candidateInvitations.createdAt)).limit(1);
 
         if (invites.length === 0) return { success: false, error: "Invitation not found" };
 
-        const roomResult = await db.select().from(interviewRooms).where(eq(interviewRooms.id, roomId)).limit(1);
+        const roomResult = await db.select().from(interviewRooms).where(and(
+            eq(interviewRooms.id, roomId),
+            eq(interviewRooms.organizationId, authResult.orgId!)
+        )).limit(1);
         if (roomResult.length === 0) return { success: false, error: "Room not found" };
         const room = roomResult[0];
 
@@ -210,13 +237,27 @@ export async function getInviteLinkAction(roomId: string, candidateEmail: string
 
 export async function markCandidateInvalidAction(candidateId: string) {
     try {
-        const cands = await db.select().from(roomCandidates).where(eq(roomCandidates.id, candidateId)).limit(1);
-        if (cands.length > 0) {
-            const roomId = cands[0].roomId;
-            await db.update(roomCandidates).set({ status: 'expired' }).where(eq(roomCandidates.id, candidateId));
-            revalidatePath("/enterprise/rooms");
-            revalidatePath(`/enterprise/rooms/${roomId}`);
+        const authResult = await verifyUserPermission('invite_candidate');
+        if (!authResult.authorized) {
+            return { success: false, error: authResult.error };
         }
+
+        // Join through the room so the mutation cannot cross organization boundaries.
+        const cands = await db.select({ id: roomCandidates.id, roomId: roomCandidates.roomId })
+            .from(roomCandidates)
+            .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+            .where(and(
+                eq(roomCandidates.id, candidateId),
+                eq(interviewRooms.organizationId, authResult.orgId!)
+            ))
+            .limit(1);
+
+        if (cands.length === 0) return { success: false, error: "Candidate not found" };
+
+        const roomId = cands[0].roomId;
+        await db.update(roomCandidates).set({ status: 'expired' }).where(eq(roomCandidates.id, candidateId));
+        revalidatePath("/enterprise/rooms");
+        revalidatePath(`/enterprise/rooms/${roomId}`);
         return { success: true };
     } catch (e: any) {
         console.error("Failed to mark candidate invalid:", e);
@@ -232,7 +273,10 @@ export async function updateRoomConfigAction(roomId: string, updates: { name?: s
         }
 
         const dbClient = db!;
-        const currentRooms = await dbClient.select().from(interviewRooms).where(eq(interviewRooms.id, roomId));
+        const currentRooms = await dbClient.select().from(interviewRooms).where(and(
+            eq(interviewRooms.id, roomId),
+            eq(interviewRooms.organizationId, authResult.orgId!)
+        ));
         if (currentRooms.length === 0) return { success: false, error: "Room not found" };
         const room = currentRooms[0];
 
@@ -251,7 +295,10 @@ export async function updateRoomConfigAction(roomId: string, updates: { name?: s
 
         const [updatedRoom] = await dbClient.update(interviewRooms)
             .set(valuesToSet)
-            .where(eq(interviewRooms.id, roomId))
+            .where(and(
+                eq(interviewRooms.id, roomId),
+                eq(interviewRooms.organizationId, authResult.orgId!)
+            ))
             .returning();
 
         await createAuditLog({
@@ -282,24 +329,33 @@ export async function duplicateRoomAction(roomId: string) {
         }
 
         const dbClient = db!;
-        const rooms = await dbClient.select().from(interviewRooms).where(eq(interviewRooms.id, roomId));
+        const rooms = await dbClient.select().from(interviewRooms).where(and(
+            eq(interviewRooms.id, roomId),
+            eq(interviewRooms.organizationId, authResult.orgId!)
+        ));
         if (rooms.length === 0) return { success: false, error: "Room not found" };
         const room = rooms[0];
 
-        const newRoomCode = `ROOM-${crypto.randomBytes(4).toString('hex')}`;
         const newName = `${room.name} (Copy)`;
 
-        const [duplicated] = await dbClient.insert(interviewRooms).values({
-            organizationId: room.organizationId,
-            createdBy: authResult.user!.id,
-            name: newName,
-            roomCode: newRoomCode,
-            status: 'active',
-            templateId: room.templateId,
-            roomConfig: room.roomConfig,
-            maxCandidates: room.maxCandidates,
-            expiresAt: room.expiresAt
-        }).returning();
+        // interview_rooms.created_by FKs to recruiters.id, and a recruiters row
+        // only exists for 'manager' signups — ensure one before inserting.
+        await dbClient.insert(recruiters).values({ id: authResult.user!.id }).onConflictDoNothing();
+
+        const duplicated = await withRoomCodeRetry(async (roomCode) => {
+            const [row] = await dbClient.insert(interviewRooms).values({
+                organizationId: room.organizationId,
+                createdBy: authResult.user!.id,
+                name: newName,
+                roomCode,
+                status: 'active',
+                templateId: room.templateId,
+                roomConfig: room.roomConfig,
+                maxCandidates: room.maxCandidates,
+                expiresAt: room.expiresAt
+            }).returning();
+            return row;
+        });
 
         await createAuditLog({
             userId: authResult.user?.id,
@@ -329,8 +385,13 @@ export async function archiveRoomAction(roomId: string) {
         const dbClient = db!;
         const [updatedRoom] = await dbClient.update(interviewRooms)
             .set({ status: 'archived', updatedAt: new Date() })
-            .where(eq(interviewRooms.id, roomId))
+            .where(and(
+                eq(interviewRooms.id, roomId),
+                eq(interviewRooms.organizationId, authResult.orgId!)
+            ))
             .returning();
+
+        if (!updatedRoom) return { success: false, error: "Room not found" };
 
         await createAuditLog({
             userId: authResult.user?.id,
@@ -358,12 +419,25 @@ export async function deleteRoomAction(roomId: string) {
         }
 
         const dbClient = db!;
-        
+
+        // Verify the room belongs to the caller's organization before destroying anything.
+        const ownedRooms = await dbClient.select({ id: interviewRooms.id })
+            .from(interviewRooms)
+            .where(and(
+                eq(interviewRooms.id, roomId),
+                eq(interviewRooms.organizationId, authResult.orgId!)
+            ))
+            .limit(1);
+        if (ownedRooms.length === 0) return { success: false, error: "Room not found" };
+
         // Remove room candidate references first or let foreign keys handle if cascading is enabled
         // To be safe, we delete candidate invitations and room candidates associated with this room.
         await dbClient.delete(candidateInvitations).where(eq(candidateInvitations.roomId, roomId));
         await dbClient.delete(roomCandidates).where(eq(roomCandidates.roomId, roomId));
-        await dbClient.delete(interviewRooms).where(eq(interviewRooms.id, roomId));
+        await dbClient.delete(interviewRooms).where(and(
+            eq(interviewRooms.id, roomId),
+            eq(interviewRooms.organizationId, authResult.orgId!)
+        ));
 
         await createAuditLog({
             userId: authResult.user?.id,

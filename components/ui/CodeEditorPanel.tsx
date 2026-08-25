@@ -4,11 +4,23 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import Editor, { useMonaco } from "@monaco-editor/react";
 import { Play, Terminal, AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
 
+export interface CodingProblem {
+    title?: string;
+    description?: string;
+    difficulty?: string;
+    category?: string;
+    visibleTestCases?: Array<{ input: string; output: string }>;
+}
+
 interface CodeEditorPanelProps {
     onTelemetryUpdate: (data: { pasteCount: number; keystrokes: number }) => void;
     onSubmit: (code: string, language: string, executionResult: ExecutionResult | null) => void;
     initialCode?: string;
     isEvaluating?: boolean;
+    /** Structured coding problem returned by the question generator. */
+    problemStatement?: CodingProblem | null;
+    /** Fallback prompt text when no structured problem is available. */
+    questionText?: string;
 }
 
 export interface ExecutionResult {
@@ -25,7 +37,7 @@ const LANGUAGES = [
     { id: "cpp", name: "C++", defaultCode: "#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write your code here\n    return 0;\n}" }
 ];
 
-const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate, onSubmit, initialCode, isEvaluating }: CodeEditorPanelProps) {
+const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate, onSubmit, initialCode, isEvaluating, problemStatement, questionText }: CodeEditorPanelProps) {
     const [language, setLanguage] = useState(LANGUAGES[0].id);
     const [code, setCode] = useState(initialCode || LANGUAGES[0].defaultCode);
     const [isRunning, setIsRunning] = useState(false);
@@ -178,6 +190,41 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
                     </button>
                 </div>
             </div>
+
+            {/* Problem Statement */}
+            {(problemStatement || questionText) && (
+                <div className="max-h-56 overflow-y-auto border-b border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] px-4 py-3 space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold uppercase tracking-wider text-accent-green">
+                            {problemStatement?.title || "Coding Problem"}
+                        </span>
+                        {problemStatement?.difficulty && (
+                            <span className="px-2 py-0.5 rounded-md bg-accent-green/10 border border-accent-green/20 text-[10px] font-semibold text-accent-green">
+                                {problemStatement.difficulty}
+                            </span>
+                        )}
+                        {problemStatement?.category && (
+                            <span className="px-2 py-0.5 rounded-md bg-brand-fg/5 dark:bg-white/5 border border-brand-fg/10 dark:border-white/10 text-[10px] font-semibold text-brand-fg/60">
+                                {problemStatement.category}
+                            </span>
+                        )}
+                    </div>
+                    <p className="text-sm text-brand-fg/80 leading-relaxed whitespace-pre-wrap">
+                        {problemStatement?.description || questionText}
+                    </p>
+                    {problemStatement?.visibleTestCases && problemStatement.visibleTestCases.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-brand-fg/50">Examples</p>
+                            {problemStatement.visibleTestCases.map((tc, i) => (
+                                <pre key={i} className="rounded-lg bg-black/40 border border-white/5 p-2 text-xs font-mono text-brand-fg/70 whitespace-pre-wrap">
+{`Input:  ${tc.input}
+Output: ${tc.output}`}
+                                </pre>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Editor */}
             <div className="flex-1 min-h-[300px] relative">

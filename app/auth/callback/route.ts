@@ -4,30 +4,63 @@ import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, users, recruiters } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+
+/**
+ * Only same-origin *paths* are acceptable redirect targets. Without this a
+ * crafted `?next=https://evil.com` (or `//evil.com`) turns the post-login
+ * redirect into an open redirect — a convincing phishing pivot, because the
+ * user has just authenticated.
+ */
+function safeNextPath(raw: string | null): string {
+  const fallback = '/dashboard';
+  if (!raw) return fallback;
+  // Must be a relative path, and must not be protocol-relative ("//host").
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback;
+  return raw;
+}
+
+/**
+ * `x-forwarded-host` is client-supplied at the edge of many proxy setups, so
+ * building the final redirect from it unvalidated lets an attacker land a
+ * freshly-authenticated user on their own host. Only honour it when it matches
+ * the host we actually serve from.
+ */
+function resolveRedirectBase(request: Request, origin: string): string {
+  if (process.env.NODE_ENV === 'development') return origin;
+
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  if (!forwardedHost) return origin;
+
+  const allowedHosts = new Set<string>();
+  try {
+    if (process.env.NEXT_PUBLIC_APP_URL) {
+      allowedHosts.add(new URL(process.env.NEXT_PUBLIC_APP_URL).host);
+    }
+  } catch {
+    // Malformed NEXT_PUBLIC_APP_URL — fall through to the request origin.
+  }
+  try {
+    allowedHosts.add(new URL(origin).host);
+  } catch {
+    // ignore
+  }
+
+  return allowedHosts.has(forwardedHost) ? `https://${forwardedHost}` : origin;
+}
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  // if "next" is in param, use it as the redirect URL
-  const next = searchParams.get('next') ?? '/dashboard'
+  const next = safeNextPath(searchParams.get('next'))
 
   let exchangeError: any = null;
   let sessionData: any = null;
 
   if (code) {
-    console.log("[Auth Callback] Received code:", code ? "YES" : "NO");
     const supabase = await createClient()
     const res = await supabase.auth.exchangeCodeForSession(code)
     exchangeError = res.error;
     sessionData = res.data;
-    
-    console.log("[Auth Callback] exchangeCodeForSession error:", exchangeError?.message || "None");
-    console.log("[Auth Callback] session exists?:", !!sessionData?.session);
-    
-    if (sessionData?.session) {
-      console.log("[Auth Callback] Session User ID:", sessionData.session.user.id);
-      console.log("[Auth Callback] Session Email:", sessionData.session.user.email);
-      console.log("[Auth Callback] Session User Metadata:", JSON.stringify(sessionData.session.user.user_metadata));
-    }
 
     if (!exchangeError) {
       // Check if user has an organization
@@ -39,10 +72,17 @@ export async function GET(request: Request) {
         if (userRole === "owner") userRole = "admin";
         if (userRole === "recruiter") userRole = "manager";
         if (userRole === "viewer") userRole = "candidate";
-        
-        console.log("[Auth Callback] Mapped userRole:", userRole);
-        
+
+        const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
+        if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'candidate';
+
         await db.transaction(async (tx) => {
+          // IMPORTANT: `role` is set only on INSERT. `user_metadata` is fully
+          // client-writable (a user can call supabase.auth.updateUser from the
+          // browser console), so updating `users.role` from it on every login
+          // would let anyone re-promote themselves after an admin demoted them.
+          // Authoritative role resolution lives in organization_members and is
+          // done by verifyUserPermission().
           await tx.insert(users).values({
             id: user.id,
             email: user.email!,
@@ -50,9 +90,9 @@ export async function GET(request: Request) {
             role: userRole,
           }).onConflictDoUpdate({
             target: users.id,
-            set: { role: userRole }
+            set: { email: user.email! }
           });
-          
+
           if (userRole === 'manager') {
             await tx.insert(recruiters).values({
               id: user.id
@@ -60,52 +100,33 @@ export async function GET(request: Request) {
           }
         });
 
-        if (userRole === 'manager' || userRole === 'admin') {
+        // Re-read the persisted role rather than trusting the JWT claim.
+        const persisted = await db
+          .select({ role: users.role })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .limit(1);
+        const effectiveRole = persisted[0]?.role ?? userRole;
+
+        if (effectiveRole === 'manager' || effectiveRole === 'admin') {
           const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
           if (memberships.length === 0) {
             redirectUrl = '/onboarding';
           }
-        } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
+        } else if (effectiveRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
           // Candidates should never be sent to recruiter dashboards
           redirectUrl = '/';
-          console.log("[Auth Callback] Candidate role detected — redirecting to / instead of dashboard");
         }
       }
 
-      const forwardedHost = request.headers.get('x-forwarded-host') // original origin before load balancer
-      const isLocalEnv = process.env.NODE_ENV === 'development'
-      
-      let finalRedirect = "";
-      if (isLocalEnv) {
-        finalRedirect = `${origin}${redirectUrl}`;
-      } else if (forwardedHost) {
-        finalRedirect = `https://${forwardedHost}${redirectUrl}`;
-      } else {
-        finalRedirect = `${origin}${redirectUrl}`;
-      }
-      
-      console.log("[Auth Callback] Final Redirect URL:", finalRedirect);
-      return NextResponse.redirect(finalRedirect);
+      const base = resolveRedirectBase(request, origin);
+      return NextResponse.redirect(`${base}${redirectUrl}`);
     }
   }
 
-  // Detailed auth callback failure logging
-  const cookiesPresent = request.headers.get('cookie') 
-    ? request.headers.get('cookie')!.split(';').map(c => c.split('=')[0].trim())
-    : [];
-  
-  console.error("[Auth Callback Failure Debug]", JSON.stringify({
-    code: code || "MISSING",
-    error: exchangeError?.message || null,
-    error_description: exchangeError?.name || null,
-    session_exists: !!sessionData?.session,
-    user_exists: false, // will check if code worked
-    redirect_url: next,
-    current_host: request.headers.get('host'),
-    current_origin: origin,
-    cookies_present: cookiesPresent
-  }, null, 2));
+  // Log the failure reason only — never the auth code, user id, email, or the
+  // full user_metadata blob, all of which previously went to stdout here.
+  console.error("[Auth Callback] Exchange failed:", exchangeError?.message || "missing code");
 
-  // return the user to an error page with instructions
   return NextResponse.redirect(`${origin}/login?error=auth-callback-failed`)
 }

@@ -17,10 +17,12 @@ async function test() {
     );
 
     console.log("Result received despite error:", result);
-    if (result.communication_score === 5 && result.behavioral_weaknesses.includes("AI analysis unavailable")) {
-        console.log("✅ Fallback successful and deterministic!");
+    // The fallback must be an explicitly flagged degraded result, not an
+    // invented mid-range assessment of the candidate.
+    if (result.degraded === true && result.communication_score === 0 && result.behavioral_strengths.length === 0) {
+        console.log("✅ Fallback degraded honestly (flagged, no fabricated scores or evidence).");
     } else {
-        console.log("❌ Fallback failed.");
+        console.log("❌ Fallback failed: it produced an unflagged or fabricated assessment.");
     }
 }
 

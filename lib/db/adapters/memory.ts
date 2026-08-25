@@ -104,7 +104,11 @@ class MemoryInterviewRepository implements IInterviewRepository {
     if (s) Object.assign(s, data); return s as InterviewSessionData;
   }
   async findByCandidate(candidateId: string, limit?: number) {
-    const r = interviewsStore.filter(i => i.candidateId === candidateId);
+    // Same ordering contract as Postgres: most recently started first, with
+    // never-started (startedAt === null) sessions last.
+    const r = interviewsStore
+      .filter(i => i.candidateId === candidateId)
+      .sort((a, b) => (b.startedAt?.getTime() ?? -Infinity) - (a.startedAt?.getTime() ?? -Infinity));
     return limit ? r.slice(0, limit) : r;
   }
   async getRecentCompleted(limit = 10) {
@@ -175,13 +179,15 @@ class MemoryLeaderboardRepository implements ILeaderboardRepository {
       .map((e, i) => ({ ...e, rankPosition: i + 1 }));
   }
   async upsertEntry(data: Partial<LeaderboardEntryData>) {
-    const ex = leaderboardStore.find(e => e.userId === data.userId);
+    // Keyed on (userId, season) to match the leaderboards unique constraint.
+    const season = data.season || 'S1';
+    const ex = leaderboardStore.find(e => e.userId === data.userId && (e.season || 'S1') === season);
     if (ex) { Object.assign(ex, data); return ex; }
     const e: LeaderboardEntryData = {
       id: data.id || crypto.randomUUID(), userId: data.userId || '', username: data.username || '',
       avatarUrl: data.avatarUrl || null, xp: data.xp || 0, eloRank: data.eloRank || 1000,
       tier: data.tier || 'Bronze', currentStreak: data.currentStreak || 0,
-      totalInterviews: data.totalInterviews || 0, rankPosition: data.rankPosition || 0, season: data.season || 'S1',
+      totalInterviews: data.totalInterviews || 0, rankPosition: data.rankPosition || 0, season,
     };
     leaderboardStore.push(e); return e;
   }
@@ -336,20 +342,35 @@ class MemoryRoomRepository implements IRoomRepository {
     };
     roomTemplatesStore.push(t); return t;
   }
-  async getNotesByCandidate(candidateId: string) {
-    return recruiterNotesStore.filter(n => n.candidateId === candidateId).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  // Mirrors the Postgres adapter: a note is matched on either the
+  // room_candidates id or the interview_sessions id it was filed under.
+  async getNotesByCandidate(subjectId: string) {
+    return recruiterNotesStore
+      .filter(n => n.candidateId === subjectId || n.sessionId === subjectId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
   async addNote(data: Partial<RecruiterNoteData>) {
+    const subjectId = data.candidateId ?? data.sessionId ?? null;
+    if (!subjectId) {
+      throw new Error('addNote requires candidateId (room_candidates.id) or sessionId');
+    }
+    if (!data.content) throw new Error('addNote requires content');
+
+    const tags = data.tags ?? (data.type ? [data.type] : null);
     const n: RecruiterNoteData = {
       id: data.id || crypto.randomUUID(),
-      candidateId: data.candidateId || '',
+      candidateId: data.candidateId ?? subjectId,
+      sessionId: data.sessionId ?? null,
+      organizationId: data.organizationId ?? null,
       recruiterId: data.recruiterId || '',
-      content: data.content || '',
-      timestamp: data.timestamp || null,
-      type: data.type || 'general',
+      content: data.content,
+      timestamp: data.timestamp ?? null,
+      type: tags?.[0] ?? 'general',
+      tags,
       createdAt: data.createdAt || new Date(),
-      authorName: data.authorName,
-      authorInitials: data.authorInitials
+      updatedAt: new Date(),
+      authorName: data.authorName ?? null,
+      authorInitials: data.authorInitials ?? null,
     };
     recruiterNotesStore.push(n); return n;
   }

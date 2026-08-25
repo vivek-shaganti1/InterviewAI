@@ -66,22 +66,17 @@ export function hasPermission(role: EnterpriseRole, permission: Permission): boo
  * Server Action/API Helper to verify user has specific permission.
  * Resolves user from Supabase auth, looks up database role, and verifies permissions.
  */
-export let mockUserOverride: { id: string; email: string; user_metadata?: { role?: string } } | null = null;
-
-export function setMockUserOverride(user: typeof mockUserOverride) {
-  mockUserOverride = user;
-}
+// NOTE: a `mockUserOverride` escape hatch previously lived here. It was
+// module-global mutable state in a long-lived server process, so anything that
+// set it silently impersonated that identity for every concurrent request,
+// process-wide. It has been removed — tests must go through real Supabase
+// sessions rather than a production auth bypass.
 
 export async function verifyUserPermission(permission: Permission) {
   try {
-    let user: any = null;
-    if (mockUserOverride) {
-      user = mockUserOverride;
-    } else {
-      const supabase = await createClient();
-      const res = await supabase.auth.getUser();
-      user = res.data.user;
-    }
+    const supabase = await createClient();
+    const res = await supabase.auth.getUser();
+    const user: any = res.data.user;
 
     if (!user) {
       return { authorized: false, error: 'Unauthorized', user: null, orgId: null, role: null };

@@ -2,15 +2,27 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { candidateInvitations, auditTrail } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
+import { requireUser } from "@/lib/auth/api-guard";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 export async function POST(req: Request) {
     try {
-        const { token, candidateEmail } = await req.json();
+        const { token } = await req.json();
 
-        if (!token || !candidateEmail) {
-            return NextResponse.json({ error: "Missing token or email" }, { status: 400 });
+        if (!token) {
+            return NextResponse.json({ error: "Missing token" }, { status: 400 });
+        }
+
+        // AuthN: the invite was previously bound to whatever `candidateEmail` the
+        // caller put in the body — no proof of mailbox ownership at all. The email
+        // must come from a verified Supabase session instead.
+        const auth = await requireUser();
+        if (auth.response) return auth.response;
+        const candidateEmail = auth.user.email;
+
+        if (!candidateEmail) {
+            return NextResponse.json({ error: "Authenticated account has no email address" }, { status: 403 });
         }
 
         // 1. Fetch Invite
@@ -71,10 +83,8 @@ export async function POST(req: Request) {
             }
         });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Invite Verification Error:", error);
-        if (error.detail) console.error("Error Detail:", error.detail);
-        if (error.code) console.error("Error Code:", error.code);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

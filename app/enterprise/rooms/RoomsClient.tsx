@@ -5,7 +5,7 @@ import { Plus, Users, Clock, Copy, CheckCircle2, Video, Code, Shield } from "luc
 import Link from "next/link";
 import { useState } from "react";
 
-export function RoomsClient({ rooms }: { rooms: any[] }) {
+export function RoomsClient({ rooms, orgName }: { rooms: any[]; orgName?: string | null }) {
     const [copiedId, setCopiedId] = useState<string | null>(null);
 
     const handleCopy = (code: string, id: string) => {
@@ -20,7 +20,7 @@ export function RoomsClient({ rooms }: { rooms: any[] }) {
             <div className="flex justify-between items-end border-b border-brand-fg/10 pb-6">
                 <div>
                     <div className="flex items-center gap-3 mb-2">
-                        <span className="px-2 py-1 bg-brand-fg/5 rounded text-xs font-bold uppercase tracking-wider text-brand-fg/50 border border-brand-fg/10">Skynet Corp</span>
+                        <span className="px-2 py-1 bg-brand-fg/5 rounded text-xs font-bold uppercase tracking-wider text-brand-fg/50 border border-brand-fg/10">{orgName || "Organization"}</span>
                         <span className="text-brand-fg/30 text-sm">•</span>
                         <span className="text-brand-fg/50 text-sm font-medium">Recruiting Team</span>
                     </div>

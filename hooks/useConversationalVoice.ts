@@ -7,12 +7,18 @@ const HESITATION_MARKERS = ["uh", "um", "like", "you know", "sort of", "kind of"
 export function useConversationalVoice(onSilenceDetected?: (transcript: string) => void) {
     const [isListening, setIsListening] = useState(false);
     const [transcript, setTranscript] = useState("");
+    // Whether this browser exposes the Web Speech API at all (Firefox and most
+    // non-Chromium browsers do not).
+    const [supported, setSupported] = useState(true);
+    const [error, setError] = useState<string | null>(null);
     const finalTranscriptRef = useRef<string>("");
     const onSilenceDetectedRef = useRef(onSilenceDetected);
     
     // Telemetry
     const [speechPace, setSpeechPace] = useState(0); // words per minute
     const [voiceConfidenceScore, setVoiceConfidenceScore] = useState(100);
+    const [hesitationCount, setHesitationCount] = useState(0);
+    const [speakingSeconds, setSpeakingSeconds] = useState(0);
 
     const recognitionRef = useRef<any>(null);
     const silenceTimerRef = useRef<any>(null);
@@ -34,14 +40,19 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
     useEffect(() => {
         if (typeof window !== "undefined") {
             const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                setSupported(false);
+                setError("Voice input is not supported in this browser. Please type your answer instead.");
+            }
             if (SpeechRecognition) {
+                setSupported(true);
                 const recognition = new SpeechRecognition();
                 recognition.continuous = true;
                 recognition.interimResults = true;
                 recognition.lang = "en-US";
 
                 recognition.onstart = () => {
-                    console.log("Speech recognition started");
+                    setError(null);
                     setIsListening(true);
                     startTimeRef.current = Date.now();
                     wordCountRef.current = 0;
@@ -50,7 +61,6 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
                 };
 
                 recognition.onresult = (event: any) => {
-                    console.log("Speech recognition result received", event);
                     // Instantly silence AI if the user starts talking
                     interruptAI();
 
@@ -89,12 +99,12 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
                         }
 
                         // Calculate confidence penalty
+                        setHesitationCount(hesitationCountRef.current);
                         setVoiceConfidenceScore(Math.max(0, 100 - (hesitationCountRef.current * 5)));
                     }
 
                     // Update live transcript state for UI
                     const fullText = (finalTranscriptRef.current + currentInterim).trim();
-                    console.log("Updated live transcript text:", fullText);
                     setTranscript(fullText);
 
                     // Conversational Silence Detection (Auto-submit after 3 seconds of silence)
@@ -110,15 +120,30 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
 
                 recognition.onerror = (event: any) => {
                     if (event.error === "no-speech") {
-                        console.warn("Speech recognition: no speech detected.");
                         return;
                     }
                     console.error("Speech recognition error event:", event.error);
+                    // Surface the failure instead of only logging it, so the
+                    // candidate knows to type their answer.
+                    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+                        setError("Microphone access was blocked. Please allow the microphone, or type your answer in the box below.");
+                    } else if (event.error === "audio-capture") {
+                        setError("No microphone was detected. Please connect one, or type your answer in the box below.");
+                    } else if (event.error === "network") {
+                        setError("Speech recognition lost its network connection. You can type your answer instead.");
+                    } else {
+                        setError("Voice input stopped unexpectedly. You can type your answer instead.");
+                    }
+                    setIsListening(false);
                 };
 
                 recognition.onend = () => {
-                    console.log("Speech recognition ended");
                     setIsListening(false);
+                    if (startTimeRef.current) {
+                        const elapsed = Math.max(0, Math.round((Date.now() - startTimeRef.current) / 1000));
+                        setSpeakingSeconds(prev => prev + elapsed);
+                        startTimeRef.current = 0;
+                    }
                 };
 
                 recognitionRef.current = recognition;
@@ -141,19 +166,34 @@ export function useConversationalVoice(onSilenceDetected?: (transcript: string) 
         finalTranscriptRef.current = "";
         setSpeechPace(0);
         setVoiceConfidenceScore(100);
-        if (recognitionRef.current) {
-            try { recognitionRef.current.start(); } catch (e) {}
+        if (!recognitionRef.current) {
+            setSupported(false);
+            setError("Voice input is not supported in this browser. Please type your answer instead.");
+            return;
+        }
+        try {
+            recognitionRef.current.start();
+        } catch (e: any) {
+            // InvalidStateError means it is already running - not a real failure.
+            if (e?.name && e.name !== "InvalidStateError") {
+                console.error("Failed to start speech recognition:", e);
+                setError("We could not start the microphone. You can type your answer instead.");
+            }
         }
     }, []);
 
     return {
         isListening,
         transcript,
+        supported,
+        error,
         startListening,
         stopListening,
         telemetry: {
             speechPace,
-            voiceConfidenceScore
+            voiceConfidenceScore,
+            hesitationCount,
+            speakingSeconds
         }
     };
 }

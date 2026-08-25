@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/api-guard";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
+
+// Hard cap on submitted source size (64KB) — keeps a hostile payload from being
+// relayed to the execution service.
+const MAX_CODE_BYTES = 64 * 1024;
 
 const JUDGE0_LANGUAGE_IDS: Record<string, number> = {
     "python": 71, // Python (3.8.1)
@@ -11,11 +16,19 @@ const JUDGE0_LANGUAGE_IDS: Record<string, number> = {
 
 export async function POST(req: Request) {
     try {
+        // AuthN: this endpoint executes arbitrary code via a third-party service.
+        const auth = await requireUser();
+        if (auth.response) return auth.response;
+
         const body = await req.json();
         const { language, code } = body;
 
         if (!language || !code) {
             return NextResponse.json({ success: false, error: "Missing language or code" }, { status: 400 });
+        }
+
+        if (typeof code !== "string" || new TextEncoder().encode(code).length > MAX_CODE_BYTES) {
+            return NextResponse.json({ success: false, error: "Code payload too large (64KB limit)" }, { status: 400 });
         }
 
         const normalizedLanguage = language.toLowerCase();
@@ -74,7 +87,7 @@ export async function POST(req: Request) {
         if (error instanceof Error && error.name === 'AbortError') {
              return NextResponse.json({ success: false, error: "Execution timed out (Judge0 server took too long)" }, { status: 504 });
         }
-        const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
-        return NextResponse.json({ success: false, error: errorMsg }, { status: 500 });
+        console.error("Code execution error:", error);
+        return NextResponse.json({ success: false, error: "Code execution failed" }, { status: 500 });
     }
 }

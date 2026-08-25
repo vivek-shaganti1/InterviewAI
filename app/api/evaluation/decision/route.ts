@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { 
     interviewSessions, 
     candidates, 
@@ -17,30 +18,84 @@ import {
 } from "@/lib/db/schema";
 import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
 import { getGroqClient } from "@/lib/groqClient";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
+
+const SelfEvaluationSchema = z.object({
+    question_quality: z.coerce.number().min(0).max(100).catch(0),
+    difficulty_progression: z.coerce.number().min(0).max(100).catch(0),
+    coverage: z.coerce.number().min(0).max(100).catch(0),
+    bias_risk: z.coerce.number().min(0).max(100).catch(0),
+});
+
+const DecisionSchema = z.object({
+    decision: z.enum(["Strong Hire", "Hire", "Borderline", "No Hire", "Strong No Hire"]),
+    why_passed: z.string().default(""),
+    why_failed: z.string().default(""),
+    major_strengths: z.array(z.string()).default([]),
+    major_weaknesses: z.array(z.string()).default([]),
+    risk_factors: z.array(z.string()).default([]),
+    growth_potential: z.string().default(""),
+    executive_summary: z.string().default(""),
+    self_evaluation: SelfEvaluationSchema.optional(),
+});
+
+type DecisionPayload = z.infer<typeof DecisionSchema>;
+
+/**
+ * Deterministic decision used whenever the LLM cannot be trusted (malformed or
+ * schema-invalid response) or when there is simply no interview evidence.
+ * Writing this instead of throwing keeps the session from being stranded in a
+ * non-completed state while the UI reports "completed successfully".
+ */
+function fallbackDecision(reason: string): DecisionPayload {
+    return {
+        decision: "Borderline",
+        why_passed: "",
+        why_failed: "",
+        major_strengths: [],
+        major_weaknesses: [],
+        risk_factors: [reason],
+        growth_potential: "",
+        executive_summary: reason,
+        self_evaluation: {
+            question_quality: 0,
+            difficulty_progression: 0,
+            coverage: 0,
+            bias_risk: 0,
+        },
+    };
+}
 
 export async function POST(req: Request) {
     const groq = getGroqClient();
     try {
-        const { sessionId, organizationId, candidateId } = await req.json();
+        const { sessionId } = await req.json();
 
-        if (!sessionId || !organizationId || !candidateId) {
+        if (!sessionId) {
             return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
         }
+
+        // AuthZ: this endpoint used to be unauthenticated and stamped the hiring
+        // decision row with an attacker-supplied organizationId. Both the org and
+        // the candidate are now derived from the authorized session, never the body.
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
+        const organizationId = auth.access.organizationId;
+        const candidateId = auth.access.candidateId;
 
         const dbClient = db!;
 
         // 1. Fetch Session & Candidate details
         const sessionRes = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1);
         if (sessionRes.length === 0) return NextResponse.json({ error: "Session not found" }, { status: 404 });
-        const session = sessionRes[0];
 
         const candidateRes = await dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1);
-        const candidate = candidateRes[0] || {};
+        const candidate: any = candidateRes[0] || {};
         
         const resumeRes = await dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1);
-        const resume = resumeRes[0] || {};
+        const resume: any = resumeRes[0] || {};
 
         // 2. Fetch all telemetry & evaluations
         const evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
@@ -56,50 +111,65 @@ export async function POST(req: Request) {
         .limit(1);
         const roomConfig: any = roomRes.length > 0 ? roomRes[0].roomConfig : null;
 
+        // An interview with no answers and no coding submissions carries NO signal.
+        // The old component defaults (70/70/70/85/70) put an empty session squarely
+        // in the "Hire" band, so an abandoned interview looked like a pass.
+        const hasEvidence = evaluations.length > 0 || coding.length > 0;
+
         // 3. Compute mathematical metrics
         const integrityScore = integritySummaryRes.length > 0 ? integritySummaryRes[0].integrityScore : 100;
 
         const techScores = evaluations.map(e => e.technicalScore);
-        const avgTechScore = techScores.length > 0 ? (techScores.reduce((a, b) => a + b, 0) / techScores.length) * 10 : 70;
+        const avgTechScore = techScores.length > 0 ? (techScores.reduce((a, b) => a + b, 0) / techScores.length) * 10 : 0;
 
         const codingScores = coding.map(c => c.overallScore || 0);
-        const avgCodingScore = codingScores.length > 0 ? (codingScores.reduce((a, b) => a + b, 0) / codingScores.length) : 70;
+        const avgCodingScore = codingScores.length > 0 ? (codingScores.reduce((a, b) => a + b, 0) / codingScores.length) : 0;
 
         const commScores = evaluations.map(e => e.communicationScore);
-        const avgCommScore = commScores.length > 0 ? (commScores.reduce((a, b) => a + b, 0) / commScores.length) * 10 : 70;
+        const avgCommScore = commScores.length > 0 ? (commScores.reduce((a, b) => a + b, 0) / commScores.length) * 10 : 0;
 
         const focusScores = telemetry.map(t => t.focusScore);
-        const avgFocusScore = focusScores.length > 0 ? (focusScores.reduce((a, b) => a + b, 0) / focusScores.length) : 85;
+        const avgFocusScore = focusScores.length > 0 ? (focusScores.reduce((a, b) => a + b, 0) / focusScores.length) : 0;
 
+        // authenticityScore is already persisted on a 0-100 scale — multiplying by
+        // 10 again meant anything >= 10 clamped to a perfect 100 on this component.
         const authenticityScores = evaluations.map(e => e.authenticityScore);
-        const avgAuthenticityScore = authenticityScores.length > 0 ? (authenticityScores.reduce((a, b) => a + b, 0) / authenticityScores.length) * 10 : 70;
+        const avgAuthenticityScore = authenticityScores.length > 0 ? (authenticityScores.reduce((a, b) => a + b, 0) / authenticityScores.length) : 0;
 
-        // Weighted formula calculation with strict mathematical bounds [0, 100]
-        const techWeight = 0.40;
-        const codingWeight = 0.30;
-        const commWeight = 0.10;
-        const integrityWeight = 0.10;
-        const focusWeight = 0.05;
-        const authWeight = 0.05;
+        // Ensure each score component is normalized out of 100 before weighting.
+        // Technical/Communication are persisted 0-10, so * 10 normalizes them.
+        // Integrity, Focus and Authenticity are already stored 0-100.
+        const clamp100 = (n: number) => Math.min(100, Math.max(0, n));
 
-        // Ensure each score component is normalized out of 100 before weighting
-        // Drizzle schema maps scores Technical/Comm/Auth from 0-10, so * 10 normalizes to 0-100.
-        // Integrity and Focus are stored directly from 0-100.
-        const normalizedTech = Math.min(100, Math.max(0, avgTechScore));
-        const normalizedCoding = Math.min(100, Math.max(0, avgCodingScore));
-        const normalizedComm = Math.min(100, Math.max(0, avgCommScore));
-        const normalizedIntegrity = Math.min(100, Math.max(0, integrityScore));
-        const normalizedFocus = Math.min(100, Math.max(0, avgFocusScore));
-        const normalizedAuth = Math.min(100, Math.max(0, avgAuthenticityScore));
+        // Only components that actually have evidence may contribute. A missing
+        // component previously substituted a fabricated middle value (coding 70 at
+        // 30% weight, focus 85 at 5%), which handed ~21 free points to any
+        // interview that had no coding round at all. Instead, drop absent
+        // components and redistribute their weight across the ones that are real,
+        // so the score always means "out of what we actually measured".
+        const components = [
+            { value: clamp100(avgTechScore),         weight: 0.40, present: evaluations.length > 0 },
+            { value: clamp100(avgCodingScore),       weight: 0.30, present: coding.length > 0 },
+            { value: clamp100(avgCommScore),         weight: 0.10, present: evaluations.length > 0 },
+            // No integrity summary means no violations were recorded, which is a
+            // genuine clean signal rather than a missing measurement.
+            { value: clamp100(integrityScore),       weight: 0.10, present: true },
+            { value: clamp100(avgFocusScore),        weight: 0.05, present: telemetry.length > 0 },
+            { value: clamp100(avgAuthenticityScore), weight: 0.05, present: evaluations.length > 0 },
+        ];
 
-        const finalOverallScore = Math.min(100, Math.max(0, Math.round(
-            (normalizedTech * techWeight) +
-            (normalizedCoding * codingWeight) +
-            (normalizedComm * commWeight) +
-            (normalizedIntegrity * integrityWeight) +
-            (normalizedFocus * focusWeight) +
-            (normalizedAuth * authWeight)
-        )));
+        const presentComponents = components.filter(c => c.present);
+        const totalWeight = presentComponents.reduce((sum, c) => sum + c.weight, 0);
+
+        const computedOverallScore = totalWeight > 0
+            ? clamp100(Math.round(
+                presentComponents.reduce((sum, c) => sum + c.value * c.weight, 0) / totalWeight
+              ))
+            : 0;
+
+        // No evidence => no score. Never let integrity/focus defaults alone carry
+        // an empty interview into a passing band.
+        const finalOverallScore = hasEvidence ? computedOverallScore : 0;
 
         // Load calibration profile
         let calibrationProfile = "FAANG";
@@ -165,60 +235,92 @@ Return strictly valid JSON matching this structure:
 }
 `;
 
-        const aiResponse = await groq.chat.completions.create({
-            model: "gpt-oss-120b",
-            messages: [{ role: "system", content: prompt }],
-            response_format: { type: "json_object" },
-            temperature: 0.1,
-        });
+        let structuredResult: DecisionPayload;
+        // `decisionLabel` is what actually gets persisted. It diverges from
+        // structuredResult.decision only on the degraded paths below.
+        let decisionLabel: string;
 
-        const rawJson = aiResponse.choices[0]?.message?.content || "{}";
-        const structuredResult = JSON.parse(rawJson);
+        if (!hasEvidence) {
+            const reason = "Insufficient evidence: the candidate submitted no answers and no coding attempts. Manual review required.";
+            structuredResult = fallbackDecision(reason);
+            decisionLabel = "Needs Review";
+        } else {
+            let parsed: DecisionPayload | null = null;
+            try {
+                const aiResponse = await groq.chat.completions.create({
+                    model: "gpt-oss-120b",
+                    messages: [{ role: "system", content: prompt }],
+                    response_format: { type: "json_object" },
+                    temperature: 0.1,
+                });
+                const rawJson = aiResponse.choices[0]?.message?.content || "{}";
+                parsed = DecisionSchema.parse(JSON.parse(rawJson));
+            } catch (aiErr) {
+                // A malformed model response at the end of an interview must never
+                // block the decision row or leave the session un-completed.
+                console.error("Decision Engine: unusable model response, falling back to deterministic score:", aiErr);
+                parsed = null;
+            }
+
+            if (parsed) {
+                structuredResult = parsed;
+                decisionLabel = parsed.decision;
+            } else {
+                structuredResult = fallbackDecision(
+                    "Automated decision unavailable: the evaluation model returned an unusable response. The deterministic weighted score was preserved for manual review."
+                );
+                decisionLabel = "Needs Review";
+            }
+        }
 
         const selfEval = structuredResult.self_evaluation || {
-            question_quality: 90,
-            difficulty_progression: 90,
-            coverage: 90,
-            bias_risk: 5
+            question_quality: 0,
+            difficulty_progression: 0,
+            coverage: 0,
+            bias_risk: 0
         };
 
-        // 5. Save Decision & Update database
-        await dbClient.insert(hiringDecisions).values({
-            sessionId,
-            candidateId,
-            organizationId,
-            decision: structuredResult.decision,
-            confidenceScore: finalOverallScore, // Map overall calculated score as confidence
-            whyPassed: structuredResult.why_passed,
-            whyFailed: structuredResult.why_failed,
-            majorStrengths: structuredResult.major_strengths,
-            majorWeaknesses: structuredResult.major_weaknesses,
-            riskFactors: structuredResult.risk_factors,
-            growthPotential: structuredResult.growth_potential,
-            skillsBreakdown: {
-                technical: avgTechScore,
-                coding: avgCodingScore,
-                communication: avgCommScore,
-                integrity: integrityScore,
-                focus: avgFocusScore,
-                professionalism: avgAuthenticityScore,
-                overall: finalOverallScore
-            },
-            executiveSummary: structuredResult.executive_summary,
-            calibrationProfile,
-            interviewQualityScore: selfEval,
-            evidenceChain: contextData
+        // 5. Save Decision & mark the session completed atomically. These were two
+        // independent statements, so a failure between them left a session that the
+        // UI reported as completed with no decision row (or vice versa).
+        await dbClient.transaction(async (tx) => {
+            await tx.insert(hiringDecisions).values({
+                sessionId,
+                candidateId,
+                organizationId,
+                decision: decisionLabel,
+                confidenceScore: finalOverallScore, // Map overall calculated score as confidence
+                whyPassed: structuredResult.why_passed,
+                whyFailed: structuredResult.why_failed,
+                majorStrengths: structuredResult.major_strengths,
+                majorWeaknesses: structuredResult.major_weaknesses,
+                riskFactors: structuredResult.risk_factors,
+                growthPotential: structuredResult.growth_potential,
+                skillsBreakdown: {
+                    technical: avgTechScore,
+                    coding: avgCodingScore,
+                    communication: avgCommScore,
+                    integrity: integrityScore,
+                    focus: avgFocusScore,
+                    professionalism: avgAuthenticityScore,
+                    overall: finalOverallScore
+                },
+                executiveSummary: structuredResult.executive_summary,
+                calibrationProfile,
+                interviewQualityScore: selfEval,
+                evidenceChain: contextData
+            });
+
+            await tx.update(interviewSessions)
+                .set({ 
+                    status: 'completed',
+                    overallScore: finalOverallScore,
+                    hiringDecision: decisionLabel
+                })
+                .where(eq(interviewSessions.id, sessionId));
         });
 
-        await dbClient.update(interviewSessions)
-            .set({ 
-                status: 'completed',
-                overallScore: finalOverallScore,
-                hiringDecision: structuredResult.decision
-            })
-            .where(eq(interviewSessions.id, sessionId));
-
-        // 6. Send emails
+        // 6. Send emails — only once the decision is durably committed.
         try {
             const org = orgRes[0] || { name: "AI Interview Prep" };
 
@@ -254,10 +356,13 @@ Return strictly valid JSON matching this structure:
             console.error("[Email Error] Failed to send completion emails:", emailErr);
         }
 
-        return NextResponse.json({ success: true, decision: structuredResult });
+        return NextResponse.json({
+            success: true,
+            decision: { ...structuredResult, decision: decisionLabel }
+        });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Unified Decision Engine Error:", error);
-        return NextResponse.json({ error: error.message || "Failed to process decision" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to process decision" }, { status: 500 });
     }
 }

@@ -4,9 +4,11 @@ import * as faceapi from "face-api.js";
 import React, { useEffect, useRef, useState } from "react";
 
 const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
-    onAnalysisUpdate
+    onAnalysisUpdate,
+    onError
 }: {
     onAnalysisUpdate?: (data: any) => void;
+    onError?: (message: string | null) => void;
 }) {
     const intervalRef = useRef<any>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -14,6 +16,9 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
     const isMountedRef = useRef(true);
     const isDetectingRef = useRef(false);
     const onAnalysisUpdateRef = useRef(onAnalysisUpdate);
+
+    const [cameraError, setCameraError] = useState<string | null>(null);
+    const onErrorRef = useRef(onError);
 
     const [emotion, setEmotion] = useState("Detecting...");
     const [confidence, setConfidence] = useState(0);
@@ -27,7 +32,7 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
 
     const [focusScore,
         setFocusScore] =
-        useState(100);
+        useState<number | null>(null);
 
     const [attentionWarnings,
         setAttentionWarnings] =
@@ -52,6 +57,15 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
     }, [onAnalysisUpdate]);
 
     useEffect(() => {
+        onErrorRef.current = onError;
+    }, [onError]);
+
+    const reportError = (message: string | null) => {
+        setCameraError(message);
+        onErrorRef.current?.(message);
+    };
+
+    useEffect(() => {
         isMountedRef.current = true;
 
         const init = async () => {
@@ -63,7 +77,8 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
                 }
             } catch (error) {
                 if (isMountedRef.current) {
-                    console.log("Webcam initialization error:", error);
+                    console.error("Webcam initialization error:", error);
+                    reportError("Proctoring models could not be loaded, so camera analysis is unavailable for this session.");
                 }
             }
         };
@@ -109,15 +124,25 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({
                 videoRef.current.onloadedmetadata = () => {
                     if (!isMountedRef.current) return;
 
-                    videoRef.current?.play();
+                    // Unawaited play() rejects with AbortError on fast unmounts.
+                    void videoRef.current?.play().catch(() => { /* interrupted by unmount */ });
 
+                    reportError(null);
                     detectFace();
                 };
             }
 
-        } catch (error) {
+        } catch (error: any) {
 
-            console.log("Webcam Error:", error);
+            console.error("Webcam Error:", error);
+            const name = error?.name || "";
+            if (name === "NotAllowedError" || name === "SecurityError") {
+                reportError("Camera access was blocked. Proctoring and attention tracking are disabled — please allow camera access and reload.");
+            } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+                reportError("No camera was found on this device. Proctoring and attention tracking are disabled for this session.");
+            } else {
+                reportError("The camera could not be started. Proctoring and attention tracking are disabled for this session.");
+            }
         }
     };
 
@@ -459,6 +484,12 @@ REALISTIC GAZE ESTIMATION
 
         <div className="mb-8 rounded-[32px] glass-panel bg-brand-bg/40 border border-brand-fg/5 dark:border-white/5 p-6 md:p-8 shadow-sm">
             {/* Webcam */}
+            {cameraError && (
+                <div className="mb-6 rounded-2xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-xs font-medium text-red-300">
+                    {cameraError}
+                </div>
+            )}
+
             <div className="overflow-hidden rounded-3xl border border-brand-fg/10 dark:border-white/10 shadow-[0_0_40px_rgba(0,255,135,0.1)]">
                 <video
                     ref={videoRef}
@@ -478,7 +509,7 @@ REALISTIC GAZE ESTIMATION
                     { label: "Head Position", value: headPosition },
                     { label: "Interview Presence", value: presence },
                     { label: "Eye Direction", value: eyeDirection },
-                    { label: "Focus Score", value: `${focusScore}%` },
+                    { label: "Focus Score", value: focusScore === null ? "--" : `${focusScore}%` },
                     { label: "Focus Drift", value: microFocusLoss },
                     { label: "Reading Suspicion", value: readingSuspicion ? "Possible Cheating" : "Natural", color: readingSuspicion ? "text-red-500" : "" },
                     { label: "Blink Rate", value: blinkRate },

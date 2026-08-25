@@ -24,8 +24,11 @@ export default function TeamManagementPage() {
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
-  const [metrics, setMetrics] = useState({ totalMembers: 1, admins: 1, pendingInvites: 0 });
+  // Zeros, not 1/1: a failed load used to render "1 member, 1 admin" beside an
+  // empty table, which looks like real (wrong) data.
+  const [metrics, setMetrics] = useState({ totalMembers: 0, admins: 0, pendingInvites: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   
   const [generatedInviteLink, setGeneratedInviteLink] = useState('');
   const [emailDeliverySent, setEmailDeliverySent] = useState(true);
@@ -55,11 +58,19 @@ export default function TeamManagementPage() {
     try {
       const res = await getTeamData();
       if (res.data) {
+        setLoadError(null);
         setTeamMembers(res.data.members);
         setMetrics(res.data.metrics);
+      } else {
+        setLoadError(res.error || "Failed to load team members.");
+        setTeamMembers([]);
+        setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0 });
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load team members:", err);
+      setLoadError(err?.message || "Failed to load team members.");
+      setTeamMembers([]);
+      setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0 });
     } finally {
       setLoading(false);
     }
@@ -229,7 +240,13 @@ export default function TeamManagementPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-brand-fg/5">
-                  {filteredMembers.length === 0 ? (
+                  {loadError ? (
+                    <tr>
+                      <td colSpan={5} className="p-12 text-center text-red-400 font-bold">
+                        {loadError}
+                      </td>
+                    </tr>
+                  ) : filteredMembers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-12 text-center text-brand-fg/30 font-bold">
                         No team members found.

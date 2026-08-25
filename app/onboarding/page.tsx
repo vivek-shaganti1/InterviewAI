@@ -14,6 +14,7 @@ export default function OnboardingPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<Step>("org");
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Form State
   const [orgName, setOrgName] = useState("");
@@ -126,6 +127,7 @@ export default function OnboardingPage() {
                       <SecondaryButton onClick={() => nextStep("profile")}>Back</SecondaryButton>
                       <PrimaryButton onClick={async () => {
                         setLoading(true);
+                        setSubmitError(null);
                         try {
                           const fd = new FormData();
                           fd.append("orgName", orgName);
@@ -134,13 +136,24 @@ export default function OnboardingPage() {
                           fd.append("jd", jd);
                           await completeOnboardingAction(fd);
                           nextStep("complete");
-                        } catch (e) {
+                        } catch (e: any) {
+                          // The action ends in redirect(), which throws a control-flow
+                          // error that must propagate rather than be shown as a failure.
+                          if (e?.digest?.startsWith?.("NEXT_REDIRECT")) throw e;
                           console.error(e);
+                          // Onboarding failures used to vanish into console.error,
+                          // leaving the user stuck on this screen with no explanation.
+                          setSubmitError(e?.message || "Setup failed. Please try again.");
                         } finally {
                           setLoading(false);
                         }
                       }} disabled={!roleTitle || !jd || loading}>{loading ? "Initializing..." : "Initialize AI Models"}</PrimaryButton>
                     </div>
+                    {submitError && (
+                      <div className="mt-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-400">
+                        {submitError}
+                      </div>
+                    )}
                   </div>
                 </StepWrapper>
               )}

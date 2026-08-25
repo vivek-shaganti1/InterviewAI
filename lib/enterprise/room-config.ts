@@ -49,6 +49,28 @@ export interface RoomConfig {
   skillsRequired?: string[];
   interviewType?: string;
   difficulty?: string;
+  department?: string;
+  employmentType?: string;
+}
+
+/**
+ * Maps the create-room screen's 0–10 strictness slider onto the stored
+ * telemetry strictness level. The slider previously reached the server and was
+ * then dropped on the floor, so moving it changed nothing about the interview.
+ */
+export function strictnessToTelemetryLevel(value: number): RoomConfig['telemetryStrictness'] {
+  if (value <= 3) return 'low';
+  if (value <= 6) return 'medium';
+  if (value <= 8) return 'high';
+  return 'paranoid';
+}
+
+/** Maps the 0–10 cheating-sensitivity slider onto the anti-cheating level. */
+export function sensitivityToAntiCheatLevel(value: number): RoomConfig['antiCheatingLevel'] {
+  if (value <= 3) return 'relaxed';
+  if (value <= 6) return 'standard';
+  if (value <= 8) return 'strict';
+  return 'maximum';
 }
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
@@ -210,13 +232,86 @@ export const ROOM_TEMPLATES: RoomTemplate[] = [
 
 // ─── Utilities ──────────────────────────────────────────────────
 
+// ─── Room Codes ─────────────────────────────────────────────────
+// The room code IS the join credential (candidates enter it at /join/<code>),
+// so it must be unguessable. `Math.random()` is not a CSPRNG and its
+// `.toString(36).substring(2, 8)` form can also yield fewer than 6 characters.
+// Room codes are unique in the database, so callers must retry on conflict —
+// use `withRoomCodeRetry` below rather than inserting a single generated code.
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
+const ROOM_CODE_LENGTH = 6;
+
+/**
+ * Cryptographically secure random bytes via the Web Crypto API, which is
+ * available on both the Node runtime (18+) and the browser — this module is
+ * also imported by client components, so it must not pull in `node:crypto`.
+ */
+function secureRandomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytes;
+}
+
 export function generateRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  // Rejection sampling keeps the distribution uniform over the 32-char alphabet.
+  const alphabetLength = ROOM_CODE_ALPHABET.length;
+  const maxUnbiased = 256 - (256 % alphabetLength);
+
   let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  while (code.length < ROOM_CODE_LENGTH) {
+    const bytes = secureRandomBytes(ROOM_CODE_LENGTH);
+    for (const byte of bytes) {
+      if (byte >= maxUnbiased) continue;
+      code += ROOM_CODE_ALPHABET[byte % alphabetLength];
+      if (code.length === ROOM_CODE_LENGTH) break;
+    }
   }
   return code;
+}
+
+/** Postgres unique-violation SQLSTATE. */
+const UNIQUE_VIOLATION = '23505';
+
+export function isUniqueViolation(err: any): boolean {
+  return err?.code === UNIQUE_VIOLATION || err?.cause?.code === UNIQUE_VIOLATION;
+}
+
+/**
+ * Runs `insert` with a freshly generated room code, retrying on a unique
+ * violation so a collision surfaces as a retry rather than a raw Postgres
+ * 23505 in the recruiter's face.
+ */
+export async function withRoomCodeRetry<T>(
+  insert: (roomCode: string) => Promise<T>,
+  attempts = 5
+): Promise<T> {
+  let lastErr: any;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await insert(generateRoomCode());
+    } catch (err: any) {
+      if (!isUniqueViolation(err)) throw err;
+      lastErr = err;
+    }
+  }
+  throw new Error('Could not allocate a unique room code. Please try again.');
+}
+
+/**
+ * Builds a URL-safe organization slug with a random suffix, so two companies
+ * with the same name do not collide on the UNIQUE `organizations.slug` column.
+ */
+export function generateOrgSlug(name: string): string {
+  const suffix = Array.from(secureRandomBytes(3))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+  const base = (name || 'org')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'org';
+  return `${base}-${suffix}`;
 }
 
 export function mergeConfig(base: RoomConfig, overrides: Partial<RoomConfig>): RoomConfig {

@@ -47,6 +47,7 @@ export async function updateProfileSettings(payload: {
 
 import { verifyUserPermission } from "@/lib/auth/rbac";
 import { createAuditLog } from "@/lib/auth/audit";
+import { generateOrgSlug, isUniqueViolation } from "@/lib/enterprise/room-config";
 
 export async function updateOrganizationSettings(payload: { 
   name: string;
@@ -65,18 +66,52 @@ export async function updateOrganizationSettings(payload: {
     }
 
     const dbClient = db!;
-    await dbClient.update(organizations)
-      .set({ 
-        name: payload.name,
-        logoUrl: payload.logoUrl,
-        website: payload.website,
-        industry: payload.industry,
-        companySize: payload.companySize,
-        description: payload.description,
-        brandColor: payload.brandColor,
-        aiConfiguration: payload.aiConfiguration
-      })
-      .where(eq(organizations.id, authResult.orgId!));
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, authResult.orgId!)).limit(1);
+    const org = orgs[0];
+    if (!org) return { success: false, error: "Organization not found" };
+
+    // Merge, never replace. This payload only carries the four branding-screen
+    // fields (difficulty/strictness/antiCheat/weights); writing it wholesale
+    // destroyed `calibrationProfile` and `customWeights`, which are written by
+    // updateCalibrationProfileAction / saveCustomWeightsAction and consumed by
+    // ranking — so every branding save silently reset the org's AI weights.
+    const existingConfig = (org.aiConfiguration as any) || {};
+    const mergedConfig = payload.aiConfiguration
+      ? { ...existingConfig, ...payload.aiConfiguration }
+      : existingConfig;
+
+    const valuesToSet: any = {
+      name: payload.name,
+      logoUrl: payload.logoUrl,
+      website: payload.website,
+      industry: payload.industry,
+      companySize: payload.companySize,
+      description: payload.description,
+      brandColor: payload.brandColor,
+      aiConfiguration: mergedConfig
+    };
+
+    // Keep the slug in step with a renamed organization instead of letting it
+    // go stale. The suffix keeps it unique against the UNIQUE slug column.
+    if (payload.name && payload.name !== org.name) {
+      valuesToSet.slug = generateOrgSlug(payload.name);
+    }
+
+    try {
+      await dbClient.update(organizations)
+        .set(valuesToSet)
+        .where(eq(organizations.id, authResult.orgId!));
+    } catch (err: any) {
+      if (isUniqueViolation(err) && valuesToSet.slug) {
+        // Astronomically unlikely, but retry once with a fresh suffix.
+        valuesToSet.slug = generateOrgSlug(payload.name);
+        await dbClient.update(organizations)
+          .set(valuesToSet)
+          .where(eq(organizations.id, authResult.orgId!));
+      } else {
+        throw err;
+      }
+    }
 
     await createAuditLog({
       userId: authResult.user?.id,

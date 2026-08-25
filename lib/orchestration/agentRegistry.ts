@@ -66,13 +66,14 @@ export class AgentRegistry {
   static async runControlledTask<T>(
     agentName: string,
     taskFn: () => Promise<T>,
-    fallbackFn?: () => Promise<T>
+    fallbackFn?: () => Promise<T>,
+    options?: { requireEvidence?: boolean }
   ): Promise<T> {
     if (this.registry.size === 0) this.initialize();
 
     // Dynamically import CognitiveGovernorAgent to avoid circular dependency
     const { CognitiveGovernorAgent } = await import("./cognitiveGovernor");
-    return await CognitiveGovernorAgent.executeGovernedTask(agentName, taskFn, fallbackFn);
+    return await CognitiveGovernorAgent.executeGovernedTask(agentName, taskFn, fallbackFn, undefined, options);
   }
 
   static getHealthReport() {

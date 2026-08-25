@@ -77,6 +77,8 @@ export default function CreateRoomPage() {
                 skillsRequired: skillsArray,
                 interviewType,
                 difficulty,
+                department,
+                employmentType,
             });
             
             if (result.success) {

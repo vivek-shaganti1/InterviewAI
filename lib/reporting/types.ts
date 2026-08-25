@@ -10,7 +10,17 @@ export const RecruiterReportSchema = z.object({
   weakness_areas: z.array(z.string()).default([]),
   hiring_confidence: z.number().min(0).max(100).default(50),
   role_fit: z.string().default("Unknown"),
-  recommendation: z.enum(["Strong Hire", "Hire", "Borderline", "Weak Hire", "Reject"]).default("Borderline"),
+  // "Unavailable" is NOT a recommendation: it means the report could not be
+  // produced. It must never be read as a hiring signal in either direction.
+  recommendation: z.enum(["Strong Hire", "Hire", "Borderline", "Weak Hire", "Reject", "Unavailable"]).default("Borderline"),
+
+  // --- Degradation markers -------------------------------------------------
+  // Distinguishes a real recruiter report from a placeholder emitted because
+  // the AI call failed. A degraded report has no confidence score, no
+  // recommendation and no invented skills.
+  degraded: z.boolean().default(false),
+  status: z.enum(["complete", "unavailable"]).default("complete"),
+  degraded_reason: z.string().nullable().default(null),
 });
 
 export type RecruiterReport = z.infer<typeof RecruiterReportSchema>;

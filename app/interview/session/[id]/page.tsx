@@ -1,8 +1,11 @@
 "use client";
-import { useState, useEffect, useCallback, use } from "react";
+import { useState, useEffect, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
-import { syncSessionStateAction } from "@/app/interview/actions/sync";
-import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
+import {
+    syncSessionStateAction,
+    recordQuestionIssuedAction,
+    getIssuedQuestionsAction,
+} from "@/app/interview/actions/sync";
 import AnswerBox from "@/components/ui/AnswerBox";
 import FeedbackCard from "@/components/ui/FeedbackCard";
 import QuestionCard from "@/components/ui/QuestionCard";
@@ -19,8 +22,6 @@ import { type InterviewSession, InterviewState } from "@/lib/orchestration/types
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 import type { RecruiterReport } from "@/lib/reporting/types";
 import { motion } from "framer-motion";
-import { analyzeSpeech } from "@/lib/audioAnalysis";
-import { speakWithPacing } from "@/lib/voiceEngine";
 import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
 import { useAssessmentIntegrity } from "@/hooks/useAssessmentIntegrity";
@@ -30,15 +31,6 @@ import {
     interviewerStyles,
 }
     from "@/lib/interviewerPersonality";
-import {
-    processInterviewState
-} from "@/lib/interviewEngine";
-import {
-    buildMemoryGraph
-} from "@/lib/memoryGraph";
-import {
-    getPressureLevel
-} from "@/lib/pressureEngine";
 export default function InterviewPage({ params }: { params: Promise<{ id: string }> }) {
     const { id: sessionId } = use(params);
     const router = useRouter();
@@ -46,15 +38,69 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [candidateId, setCandidateId] = useState<string | null>(null);
     const [roomPaused, setRoomPaused] = useState(false);
     const [organizationId, setOrganizationId] = useState<string | null>(null);
-    const [modelVersion, setModelVersion] = useState("stable");
+    const [modelVersion] = useState("stable");
     const [roomConfig, setRoomConfig] = useState<any>(null);
 
+    const [sessionLoading, setSessionLoading] = useState(true);
+    const [sessionLoadError, setSessionLoadError] = useState<string | null>(null);
+
     // Track integrity events and calculate score
-    useAssessmentIntegrity({ sessionId, userId: candidateId });
+    const integrity = useAssessmentIntegrity({ sessionId, userId: candidateId });
+
+    // Records the question currently displayed to the candidate so a refresh can
+    // restore it instead of leaving the UI on an out-of-range index.
+    const persistIssuedQuestion = useCallback((index: number, next: any) => {
+        if (!sessionId || !next) return;
+        const questionText = typeof next === "string" ? next : next.question_text;
+        if (!questionText) return;
+        recordQuestionIssuedAction(sessionId, {
+            index,
+            questionText,
+            questionType: typeof next === "string" ? "text" : (next.question_type || "text"),
+            codingMetadata: typeof next === "string" ? null : (next.coding_metadata ?? null),
+        }).catch((err) => console.error("Failed to persist issued question:", err));
+    }, [sessionId]);
 
     useEffect(() => {
         if (!sessionId) return;
+        let cancelled = false;
+
+        const requestQuestion = async (
+            sessionState: InterviewSession,
+            activeBlueprint: any,
+            index: number
+        ) => {
+            const qResponse = await fetch("/api/orchestration/next-question", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session: sessionState, blueprint: activeBlueprint }),
+            });
+            const qData = await qResponse.json();
+            if (!qData.success) {
+                throw new Error(
+                    typeof qData.error === "object" ? JSON.stringify(qData.error) : (qData.error || "Failed to generate a question")
+                );
+            }
+            const next = qData.nextQuestion;
+            if (cancelled) return;
+            setQuestions(prev => {
+                const copy = [...prev];
+                copy[index] = next.question_text;
+                return copy;
+            });
+            setQuestionMeta(prev => {
+                const copy = [...prev];
+                copy[index] = { question_type: next.question_type || "text", coding_metadata: next.coding_metadata ?? null };
+                return copy;
+            });
+            setSession(prev => ({ ...prev, state: next.current_state }));
+            setCurrentQuestion(index);
+            persistIssuedQuestion(index, next);
+        };
+
         const loadSessionInfo = async () => {
+            setSessionLoading(true);
+            setSessionLoadError(null);
             try {
                 const res = await fetch("/api/orchestration/load-session", {
                     method: "POST",
@@ -62,49 +108,127 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     body: JSON.stringify({ sessionId })
                 });
                 const data = await res.json();
+                if (cancelled) return;
+
                 if (data.error === "ROOM_PAUSED") {
                     setRoomPaused(true);
+                    setSessionLoading(false);
                     return;
                 }
-                if (data.success) {
-                    setCandidateId(data.session.candidateId || null);
-                    setCandidateName(data.candidateName);
-                    setRoomConfig(data.roomConfig);
-                    setRole(data.role);
-                    setJobDescription(data.jobDescription);
-                    setResumeText(data.resumeText);
-                    
-                    if (data.session.history && data.session.history.length > 0) {
-                        setSession(data.session);
-                        setQuestions(data.questions);
-                        setBlueprint(data.blueprint);
-                        
-                        if (data.evaluations) {
-                            setAllEvaluations(data.evaluations);
-                            setAllScores(data.evaluations.map((e: any) => e.technical_score || 0));
-                        }
-                        
-                        setCurrentQuestion(data.session.history.length);
-                    }
-                    const duration = data.roomConfig?.interviewDuration || 45;
-                    const maxDurationSeconds = duration * 60;
-                    if (data.session?.startedAt) {
-                        const elapsed = Math.floor((Date.now() - new Date(data.session.startedAt).getTime()) / 1000);
-                        setTimeLeft(Math.max(0, maxDurationSeconds - elapsed));
-                    } else {
-                        setTimeLeft(maxDurationSeconds);
+                if (!data.success) {
+                    setSessionLoadError(
+                        typeof data.error === "string" ? data.error : "We could not load your interview session."
+                    );
+                    setSessionLoading(false);
+                    return;
+                }
+
+                setCandidateId(data.session.candidateId || null);
+                // Required by /api/evaluation/decision, which is the only code that
+                // marks the session completed and sends the completion email.
+                setOrganizationId(data.session.organizationId || null);
+                setCandidateName(data.candidateName);
+                setRoomConfig(data.roomConfig);
+                setRole(data.role);
+                setJobDescription(data.jobDescription);
+                setResumeText(data.resumeText);
+                if (data.roomConfig?.interviewerPersona) {
+                    const persona = String(data.roomConfig.interviewerPersona).toLowerCase();
+                    if (persona in interviewerStyles) setInterviewerMode(persona);
+                }
+
+                // The blueprint is returned for every session, answered or not.
+                // Gating it behind "has history" is what left new candidates on a
+                // permanent spinner.
+                const loadedBlueprint = data.blueprint ?? null;
+                setBlueprint(loadedBlueprint);
+
+                const duration = data.roomConfig?.interviewDuration || 45;
+                const maxDurationSeconds = duration * 60;
+                if (data.session?.startedAt) {
+                    const elapsed = Math.floor((Date.now() - new Date(data.session.startedAt).getTime()) / 1000);
+                    setTimeLeft(Math.max(0, maxDurationSeconds - elapsed));
+                } else {
+                    setTimeLeft(maxDurationSeconds);
+                }
+
+                const history: InterviewSession["history"] = data.session.history || [];
+                const restoredSession: InterviewSession = {
+                    ...data.session,
+                    history,
+                    question_count: history.length,
+                    candidate_performance_score: data.session.candidate_performance_score ?? 50,
+                };
+                setSession(restoredSession);
+
+                if (history.length > 0) {
+                    setQuestions(data.questions || history.map((h: any) => h.question));
+                    if (data.evaluations) {
+                        setAllEvaluations(data.evaluations);
+                        setAllScores(data.evaluations.map((e: any) => e.technical_score || 0));
                     }
                 }
+
+                if (!loadedBlueprint) {
+                    setSessionLoadError(
+                        "We could not build your interview plan. This usually means the job description or resume is missing for this room."
+                    );
+                    setSessionLoading(false);
+                    return;
+                }
+
+                // Restore the in-flight (unanswered) question if one was issued
+                // before the reload; otherwise ask for the next one.
+                let restored = false;
+                try {
+                    const issued = await getIssuedQuestionsAction(sessionId);
+                    if (cancelled) return;
+                    const pending = issued.questions?.filter((q: any) => q.index >= history.length).pop();
+                    if (pending) {
+                        setQuestions(prev => {
+                            const copy = [...prev];
+                            copy[pending.index] = pending.questionText;
+                            return copy;
+                        });
+                        setQuestionMeta(prev => {
+                            const copy = [...prev];
+                            copy[pending.index] = {
+                                question_type: pending.questionType || "text",
+                                coding_metadata: pending.codingMetadata ?? null,
+                            };
+                            return copy;
+                        });
+                        setCurrentQuestion(pending.index);
+                        restored = true;
+                    }
+                } catch (restoreErr) {
+                    console.error("Failed to restore pending question:", restoreErr);
+                }
+
+                if (!restored) {
+                    // No unanswered question was in flight: ask for the next one and
+                    // land on it (index === history.length).
+                    await requestQuestion(restoredSession, loadedBlueprint, history.length);
+                }
+
+                if (!cancelled) setSessionLoading(false);
             } catch (err: any) {
                 console.error("Failed to load and resume session details on mount:", err);
+                if (!cancelled) {
+                    setSessionLoadError(err?.message || "We could not reach the interview service.");
+                    setSessionLoading(false);
+                }
             }
         };
         loadSessionInfo();
-    }, [sessionId]);
+
+        return () => { cancelled = true; };
+    }, [sessionId, persistIssuedQuestion]);
 
     const [candidateName, setCandidateName] = useState("Candidate");
     const [role, setRole] = useState("");
     const [questions, setQuestions] = useState<string[]>([]);
+    const [questionMeta, setQuestionMeta] = useState<Array<{ question_type: string; coding_metadata: any } | undefined>>([]);
     const [jobDescription, setJobDescription] = useState("");
     const [resumeText, setResumeText] = useState("");
     const [candidateIntelligence, setCandidateIntelligence] = useState<CandidateIntelligence | null>(null);
@@ -121,20 +245,20 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [recruiterReport, setRecruiterReport] = useState<RecruiterReport | null>(null);
     const [answer, setAnswer] = useState("");
     const [score, setScore] = useState("");
-    const [conversationHistory, setConversationHistory] =
-        useState<any[]>([]);
     const [evaluating, setEvaluating] = useState(false);
     const [currentQuestion, setCurrentQuestion] = useState(0);
-    const [pendingNextQuestion, setPendingNextQuestion] = useState<string | null>(null);
+    const [pendingNextQuestion, setPendingNextQuestion] = useState<any>(null);
     const [pendingNextState, setPendingNextState] = useState<any>(null);
     const [hasEvaluatedCurrent, setHasEvaluatedCurrent] = useState(false);
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState("");
-    const [timeLeft, setTimeLeft] = useState(120);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [retryAnswer, setRetryAnswer] = useState<string | null>(null);
+    // null until the room duration is known, so the countdown never runs against
+    // a placeholder value.
+    const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [isSpeaking, setIsSpeaking] = useState(false);
-    const [fillerCount, setFillerCount] = useState(0);
-    const [difficulty, setDifficulty] =
-        useState("medium");
+    const [difficulty] = useState("medium");
     const [voiceConfidence, setVoiceConfidence] =
         useState("Moderate");
 
@@ -144,8 +268,6 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [interviewFinished, setInterviewFinished] =
         useState(false);
 
-    const [overallScore, setOverallScore] = useState(0);
-
     const [isMobile, setIsMobile] = useState(false);
     const [isFullScreen, setIsFullScreen] = useState(false);
 
@@ -154,9 +276,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         checkMobile();
         window.addEventListener('resize', checkMobile);
         
-        // Suppress Monaco Editor cancelation unhandled rejections
+        // Suppress Monaco Editor cancelation unhandled rejections (and nothing else)
         const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
-            if (event.reason && (event.reason.type === 'cancelation' || event.reason.name === 'CancelationError' || event.reason.message?.includes('cancel'))) {
+            const reason: any = event.reason;
+            if (!reason) return;
+            if (reason.type === 'cancelation' || reason.name === 'CancelationError' || reason.name === 'Canceled') {
                 event.preventDefault();
             }
         };
@@ -170,56 +294,37 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [speechPace, setSpeechPace] =
         useState("Normal");
 
-    const [energyLevel, setEnergyLevel] =
-        useState("Moderate");
-
-    const [volumeLevel, setVolumeLevel] =
-        useState(0);
-
-    const [speechDuration, setSpeechDuration] =
-        useState(0);
+    const [energyLevel] = useState("Moderate");
 
     const [interviewerMode, setInterviewerMode] =
         useState("friendly");
 
-    const [isAIResponding, setIsAIResponding] =
-        useState(false);
-
-    const [silenceTimer, setSilenceTimer] =
-        useState<any>(null);
-
-    const [followUpQuestion, setFollowUpQuestion] =
-        useState("");
-
-    const [tabSwitchCount, setTabSwitchCount] =
-        useState(0);
-
-    const [copyPasteDetected, setCopyPasteDetected] =
-        useState(false);
-
+    // Eye contact / attention is only real once the webcam analyzer reports a
+    // frame. It stays null (rendered as "--") while the camera is unavailable,
+    // rather than claiming 100%.
     const [eyeContactScore, setEyeContactScore] =
-        useState(100);
+        useState<number | null>(null);
+
+    const [webcamError, setWebcamError] = useState<string | null>(null);
+
+    const [voicePlaybackNotice, setVoicePlaybackNotice] = useState<string | null>(null);
 
     const [cheatingRisk, setCheatingRisk] =
         useState("Low");
 
-    const [transcript, setTranscript] =
-        useState<any[]>([]);
-
     const [aiMood, setAiMood] =
         useState("Neutral");
 
-    const [interviewWarnings, setInterviewWarnings] =
-        useState<string[]>([]);
+    const currentQuestionMeta = questionMeta[currentQuestion];
+    const currentCodingProblem =
+        currentQuestionMeta?.question_type === "coding" ? currentQuestionMeta.coding_metadata : null;
+    const interviewDurationSeconds = (roomConfig?.interviewDuration || 45) * 60;
 
-    const [hiringDecision, setHiringDecision] =
-        useState("");
-
-    const [candidateLevel, setCandidateLevel] =
-        useState("");
-
-    const [focusLossCount, setFocusLossCount] =
-        useState(0);
+    // The orchestrator decides whether a question is a coding question; the
+    // candidate should never have to find the toggle themselves.
+    useEffect(() => {
+        setIsCodingMode(currentQuestionMeta?.question_type === "coding");
+    }, [currentQuestion, currentQuestionMeta?.question_type]);
 
     const postProctoringEvent = useCallback(async (eventType: string, eventData: any = {}) => {
         if (!session?.id) return;
@@ -239,9 +344,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     }, [session?.id]);
 
     const handleWebcamAnalysisUpdate = useCallback((data: any) => {
-        setEyeContactScore(data.attentionScore);
+        setWebcamError(null);
+        setEyeContactScore(typeof data.attentionScore === "number" ? data.attentionScore : null);
         setCheatingRisk(prev => prev === "High" ? "High" : (data.readingSuspicion ? "High" : "Low"));
-        
+
         // Post telemetry to backend in real time
         if (session?.id) {
             fetch("/api/integrity/telemetry", {
@@ -266,12 +372,98 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     }, [postProctoringEvent]);
 
+    // Guards against the double-submission race between the 3s-silence auto
+    // submit and the Submit button (the `evaluating` flag is set asynchronously).
+    const isEvaluatingRef = useRef(false);
+    // Guards against the timer effect closing the session twice (StrictMode/replay).
+    const hasClosedRef = useRef(false);
+    // Per-answer response times, so avgResponseTime is measured and not a literal.
+    const questionShownAtRef = useRef<number>(Date.now());
+    const responseTimesRef = useRef<number[]>([]);
+    const [avgResponseTime, setAvgResponseTime] = useState(0);
+
+    const recordResponseTime = () => {
+        const seconds = Math.max(0, Math.round((Date.now() - questionShownAtRef.current) / 1000));
+        responseTimesRef.current = [...responseTimesRef.current, seconds];
+        const total = responseTimesRef.current.reduce((a, b) => a + b, 0);
+        setAvgResponseTime(Math.round(total / responseTimesRef.current.length));
+    };
+
+    /**
+     * Generates the recruiter report and, critically, calls /api/evaluation/decision
+     * which is the only code path that flips the session to `completed`, writes the
+     * hiringDecisions row and sends the completion email.
+     */
+    const finalizeInterview = async (finalSession: InterviewSession) => {
+        setAiMood("Generating Recruiter Report...");
+        try {
+            // The reporting route reads `history[].evaluation`; without it the model
+            // is handed [null, null, ...] and reports on nothing.
+            const historyWithEvaluations = finalSession.history.map((h, idx) => ({
+                ...h,
+                evaluation: allEvaluations[idx] ?? null,
+            }));
+
+            const rResponse = await fetch("/api/reporting", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    session: { ...finalSession, history: historyWithEvaluations },
+                    scores: allEvaluations,
+                    telemetry: {
+                        focus_score: eyeContactScore ?? 0,
+                        cheating_risk: cheatingRisk === "High" ? 100 : 0,
+                        stress_level: 20,
+                    },
+                }),
+            });
+            const rData = await rResponse.json();
+            if (rData.success) {
+                setRecruiterReport(rData.report);
+            }
+        } catch (reportErr) {
+            console.error("Failed to generate recruiter report:", reportErr);
+        }
+
+        setInterviewFinished(true);
+
+        if (organizationId && candidateId) {
+            try {
+                setAiMood("Finalizing Unified Hiring Decision...");
+                await fetch("/api/evaluation/decision", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        sessionId: finalSession.id,
+                        organizationId,
+                        candidateId,
+                    }),
+                });
+                setAiMood("Interview completed successfully");
+            } catch (decErr) {
+                console.error("Failed to generate unified decision:", decErr);
+            }
+        } else {
+            console.error(
+                "[SESSION_NOT_COMPLETED] organizationId/candidateId missing - /api/evaluation/decision was skipped, so the session stays in_progress.",
+                { organizationId, candidateId }
+            );
+        }
+    };
+
     const evaluateAnswer = async (submittedAnswer?: string) => {
+        if (isEvaluatingRef.current) return;
         const currentAnswer = typeof submittedAnswer === "string" ? submittedAnswer : answer;
-        if (!currentAnswer || !blueprint || !session) {
-            alert("Please provide an answer and ensure the interview session is started (refresh if needed).");
+        if (!questions[currentQuestion]) {
+            setNotice("The next question is still being prepared. Please wait a moment.");
             return;
         }
+        if (!currentAnswer || !blueprint || !session) {
+            setNotice("Please provide an answer before submitting.");
+            return;
+        }
+        setNotice(null);
+        isEvaluatingRef.current = true;
 
         // 1. If we are already in the CLOSING state, wrapping up the interview
         if (session.state === InterviewState.CLOSING) {
@@ -280,40 +472,16 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 setAiMood("Wrapping up interview...");
                 const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: 10 }];
                 const finalSession = { ...session, history: newHistory, state: InterviewState.CLOSING };
-                
-                setAiMood("Generating Recruiter Report...");
-                const rResponse = await fetch("/api/reporting", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: cheatingRisk === "High" ? 100 : 0, stress_level: 20 } }),
-                });
-                const rData = await rResponse.json();
-                if (rData.success) {
-                    setRecruiterReport(rData.report);
-                    setInterviewFinished(true);
-                }
-
-                if (organizationId && candidateId) {
-                    try {
-                        setAiMood("Finalizing Unified Hiring Decision...");
-                        await fetch("/api/evaluation/decision", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                sessionId: session.id,
-                                organizationId,
-                                candidateId
-                            })
-                        });
-                        setAiMood("Interview completed successfully");
-                    } catch (decErr) {
-                        console.error("Failed to generate unified decision:", decErr);
-                    }
+                setSession(finalSession);
+                if (!hasClosedRef.current) {
+                    hasClosedRef.current = true;
+                    await finalizeInterview(finalSession);
                 }
             } catch (err) {
                 console.error("Error wrapping up closing state:", err);
             } finally {
                 setEvaluating(false);
+                isEvaluatingRef.current = false;
             }
             return;
         }
@@ -372,13 +540,19 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 candidate_memory: memData.memory
             };
 
+            recordResponseTime();
+
             if (evaluation.verification_question) {
                 setAiMood("Verifying suspicious claim...");
                 setSession(updatedSession);
-                setPendingNextQuestion(evaluation.verification_question!);
+                setPendingNextQuestion({
+                    question_text: evaluation.verification_question!,
+                    question_type: "text",
+                    coding_metadata: null,
+                    current_state: updatedSession.state,
+                });
                 setPendingNextState(updatedSession.state);
                 setHasEvaluatedCurrent(true);
-                setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
             } else {
                 setAiMood("Routing next question...");
 
@@ -390,34 +564,41 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 });
                 const qData = await qResponse.json();
                 if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
-                
+
                 const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
                 setSession(finalSession);
-                setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: currentAnswer, feedback: evaluation.semantic_analysis.reasoning_quality, timestamp: Date.now() }]);
 
-                setPendingNextQuestion(qData.nextQuestion.question_text);
+                setPendingNextQuestion(qData.nextQuestion);
                 setPendingNextState(qData.nextQuestion.current_state);
                 setHasEvaluatedCurrent(true);
                 setAiMood("Ready for next question");
             }
+            setRetryAnswer(null);
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[EVALUATION_ERROR]", errorMsg);
             if (errorMsg.includes("ROOM_PAUSED")) {
                 setRoomPaused(true);
             } else {
-                setFeedback("We encountered a temporary network issue. Please try your answer again or wait for the next question.");
+                // Keep the answer so the candidate does not lose it, and let them retry.
+                setAnswer(currentAnswer);
+                setRetryAnswer(currentAnswer);
+                setFeedback("We could not score that answer (temporary service issue). Your answer has been kept — press Retry to submit it again.");
             }
         } finally {
             setEvaluating(false);
+            isEvaluatingRef.current = false;
         }
     };
 
     const evaluateCode = async (submittedCode: string, language: string, executionResult: ExecutionResult | null) => {
+        if (isEvaluatingRef.current) return;
         if (!blueprint || !session) {
-            alert("Please start the interview first (session or blueprint is missing). Refresh the page if needed.");
+            setNotice("The interview session is still loading. Please wait a moment and try again.");
             return;
         }
+        setNotice(null);
+        isEvaluatingRef.current = true;
 
         try {
             setEvaluating(true);
@@ -433,7 +614,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     language,
                     executionResult,
                     execution: executionResult,
-                    problemStatement: questions[currentQuestion],
+                    problemStatement: currentCodingProblem?.description || questions[currentQuestion],
                     sessionId: session.id,
                     candidateId: candidateId
                 }),
@@ -442,9 +623,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
             const evaluation = evalData.evaluation;
 
-            const finalScoreVal = evaluation.score ?? evaluation.finalScore ?? 0;
+            // /api/evaluation/code returns snake_case keys from the CodeReviewAgent
+            // schema (overall_score / correctness_score / time_complexity_score / ...).
+            const finalScoreVal = evaluation.overall_score ?? evaluation.score ?? evaluation.finalScore ?? 0;
             const correctnessScoreVal = evaluation.correctness_score ?? evaluation.correctnessScore ?? 0;
-            const complexityScoreVal = evaluation.complexity_score ?? evaluation.complexityScore ?? 0;
+            const complexityScoreVal = evaluation.time_complexity_score ?? evaluation.complexity_score ?? evaluation.complexityScore ?? 0;
             const estimatedTimeComplexityVal = evaluation.estimated_time_complexity ?? evaluation.estimatedTimeComplexity ?? "";
             const estimatedSpaceComplexityVal = evaluation.estimated_space_complexity ?? evaluation.estimatedSpaceComplexity ?? "";
 
@@ -489,9 +672,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             
             const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
             setSession(finalSession);
-            setTranscript(prev => [...prev, { question: questions[currentQuestion], answer: `[Code Submission]`, feedback: `Final Score: ${finalScoreVal}/100. ${evaluation.weaknesses?.join(", ")}`, timestamp: Date.now() }]);
+            recordResponseTime();
 
-            setPendingNextQuestion(qData.nextQuestion.question_text);
+            setPendingNextQuestion(qData.nextQuestion);
             setPendingNextState(qData.nextQuestion.current_state);
             setHasEvaluatedCurrent(true);
             setAiMood("Ready for next question");
@@ -504,10 +687,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             if (errorMsg.includes("ROOM_PAUSED")) {
                 setRoomPaused(true);
             } else {
-                setFeedback("Failed to evaluate code. Please try submitting again.");
+                setFeedback("Failed to evaluate code. Your code is still in the editor — please try submitting again.");
             }
         } finally {
             setEvaluating(false);
+            isEvaluatingRef.current = false;
         }
     };
 
@@ -520,37 +704,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 state: InterviewState.CLOSING,
             };
             setSession(finalSession);
-            setAiMood("Generating Recruiter Report...");
-            const rResponse = await fetch("/api/reporting", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session: finalSession, telemetry: { focus_score: 90, cheating_risk: cheatingRisk === "High" ? 100 : 0, stress_level: 20 } }),
-            });
-            const rData = await rResponse.json();
-            if (rData.success) {
-                setRecruiterReport(rData.report);
-                setInterviewFinished(true);
-            }
-
-            if (organizationId && candidateId) {
-                try {
-                    setAiMood("Finalizing Unified Hiring Decision...");
-                    await fetch("/api/evaluation/decision", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            sessionId: session.id,
-                            organizationId,
-                            candidateId
-                        })
-                    });
-                    setAiMood("Interview completed successfully");
-                } catch (decErr) {
-                    console.error("Failed to generate unified decision:", decErr);
-                }
-            }
+            await finalizeInterview(finalSession);
         } catch (err) {
             console.error("Error in forceCloseSession:", err);
+            setInterviewFinished(true);
         }
     };
 
@@ -559,7 +716,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         evaluateAnswer(finalPayload);
     };
 
-    const { isListening, transcript: liveTranscript, startListening, stopListening, telemetry } = useConversationalVoice(handleSilenceDetected);
+    const {
+        isListening,
+        transcript: liveTranscript,
+        startListening,
+        stopListening,
+        telemetry,
+        supported: voiceSupported,
+        error: voiceError,
+    } = useConversationalVoice(handleSilenceDetected);
 
     useEffect(() => {
         if (isListening && liveTranscript) {
@@ -572,65 +737,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         setVoiceConfidence(telemetry.voiceConfidenceScore > 80 ? "Strong" : telemetry.voiceConfidenceScore > 50 ? "Moderate" : "Nervous");
     }, [telemetry.speechPace, telemetry.voiceConfidenceScore]);
 
-    const uploadResume = async (
-        e: React.ChangeEvent<HTMLInputElement>
-    ) => {
-
-        const file = e.target.files?.[0];
-
-        if (!file) return;
-
-        const formData = new FormData();
-
-        formData.append("resume", file);
-
-        try {
-
-            const response = await fetch(
-                "/api/resume",
-                {
-                    method: "POST",
-                    body: formData,
-                }
-            );
-
-            const data = await response.json();
-
-            if (response.ok && data.text) {
-                setResumeText(data.text);
-                alert("Resume analyzed successfully!");
-            } else {
-                setResumeText("");
-                alert(data.error || "Resume parsing failed. Please try a different PDF.");
-            }
-
-            if (data.feedback) {
-
-                const scoreMatch =
-                    data.feedback.match(/(\d+)\/10/);
-
-                if (scoreMatch) {
-
-                    const score =
-                        Number(scoreMatch[1]);
-
-                    setAllScores(prev => [
-                        ...prev,
-                        score,
-                    ]);
-                }
-            }
-
-        } catch (error) {
-
-            console.log(error);
-        }
-    };
     const generateQuestions = async () => {
         if (!jobDescription) {
-            alert("Please paste a Job Description");
+            setNotice("Please paste a job description before generating questions.");
             return;
         }
+        setNotice(null);
 
         try {
             setLoading(true);
@@ -672,7 +784,13 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
 
             setQuestions([qData.nextQuestion.question_text]);
-            setSession(initialSession); // Sync state
+            setQuestionMeta([{
+                question_type: qData.nextQuestion.question_type || "text",
+                coding_metadata: qData.nextQuestion.coding_metadata ?? null,
+            }]);
+            setCurrentQuestion(0);
+            setSession({ ...initialSession, state: qData.nextQuestion.current_state }); // Sync state
+            persistIssuedQuestion(0, qData.nextQuestion);
 
         } catch (error: any) {
             console.error("Orchestration Error:", error);
@@ -694,15 +812,27 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             setScore((allScores[nextIdx] ? allScores[nextIdx] * 10 : 0) + "/100");
         } else if (hasEvaluatedCurrent && pendingNextQuestion) {
             // Move to newly generated question
-            setQuestions(prev => [...prev, pendingNextQuestion]);
-            setCurrentQuestion(prev => prev + 1);
+            const nextIndex = questions.length;
+            setQuestions(prev => [...prev, pendingNextQuestion.question_text]);
+            setQuestionMeta(prev => {
+                const copy = [...prev];
+                copy[nextIndex] = {
+                    question_type: pendingNextQuestion.question_type || "text",
+                    coding_metadata: pendingNextQuestion.coding_metadata ?? null,
+                };
+                return copy;
+            });
+            setCurrentQuestion(nextIndex);
+            persistIssuedQuestion(nextIndex, pendingNextQuestion);
             setPendingNextQuestion(null);
             setPendingNextState(null);
             setHasEvaluatedCurrent(false);
             setAnswer("");
             setFeedback("");
             setScore("");
-            setTimeLeft(120);
+            setRetryAnswer(null);
+            // NOTE: the countdown is interview-level (room duration). It must never
+            // be reset per question, or a long interview ends after one question.
         }
     };
 
@@ -716,147 +846,121 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             setScore((allScores[prevIdx] ? allScores[prevIdx] * 10 : 0) + "/100");
         }
     };
-    const aiReaction = (
-        confidence: string,
-        emotion: string
-    ) => {
-
-        if (
-            confidence === "Nervous"
-        ) {
-
-            speakWithPacing(
-                "You seem slightly nervous. Relax and continue."
-            );
-
-            return;
-        }
-
-        if (
-            emotion === "sad"
-        ) {
-
-            speakWithPacing(
-                "Try to sound more confident."
-            );
-
-            return;
-        }
-
-        if (
-            confidence === "Strong"
-        ) {
-
-            speakWithPacing(
-                "Excellent confidence."
-            );
-        }
-    };
+    // Single interview-level countdown. It is only ever ticked down here; the
+    // side effect of running out of time lives in its own effect below so React
+    // cannot execute it twice from inside a state updater.
+    const timerReady = timeLeft !== null;
     useEffect(() => {
-        if (questions.length === 0 || interviewFinished || timeLeft <= 0) return;
+        if (!timerReady || questions.length === 0 || interviewFinished) return;
 
         const timer = setInterval(() => {
-            setTimeLeft((prev) => {
-                if (prev <= 1) {
-                    clearInterval(timer);
-                    forceCloseSession();
-                    return 0;
-                }
-                return prev - 1;
-            });
+            setTimeLeft((prev) => (prev === null ? null : Math.max(0, prev - 1)));
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [timeLeft, questions.length, interviewFinished]);
-
-
+    }, [timerReady, questions.length, interviewFinished]);
 
     useEffect(() => {
+        if (timeLeft !== 0) return;
+        if (interviewFinished || hasClosedRef.current) return;
+        if (questions.length === 0) return;
+        hasClosedRef.current = true;
+        forceCloseSession();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [timeLeft, interviewFinished, questions.length]);
+
+    // Reads the question aloud and then opens the mic. Every step is guarded:
+    // browsers without speechSynthesis, autoplay-blocked synthesis and utterance
+    // errors all still hand control to the microphone via the fallback timer.
+    useEffect(() => {
+        const questionText = questions[currentQuestion];
+        if (!questionText || sessionLoading || interviewFinished || roomPaused) return;
+
+        questionShownAtRef.current = Date.now();
+
+        let disposed = false;
+        let handedOff = false;
         let startListeningTimer: ReturnType<typeof setTimeout> | null = null;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-        if (
-            questions[currentQuestion]
-        ) {
+        const handOffToMic = () => {
+            if (disposed || handedOff) return;
+            handedOff = true;
+            setIsSpeaking(false);
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            if (!isListening) startListening();
+        };
 
-            const style =
-                interviewerStyles[
-                interviewerMode as keyof typeof interviewerStyles
-                ];
+        const style =
+            interviewerStyles[interviewerMode as keyof typeof interviewerStyles] ??
+            interviewerStyles.friendly;
 
-            window.speechSynthesis.cancel();
+        const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+        const canSpeak = !!synth && typeof window !== "undefined" && typeof window.SpeechSynthesisUtterance === "function";
 
-            const speech =
-                new SpeechSynthesisUtterance(
-                    questions[currentQuestion]
-                );
+        if (!canSpeak) {
+            setVoicePlaybackNotice("Spoken questions aren't supported in this browser. The question is shown above — read it and answer by voice or by typing.");
+            startListeningTimer = setTimeout(handOffToMic, 800);
+            return () => {
+                disposed = true;
+                if (startListeningTimer) clearTimeout(startListeningTimer);
+            };
+        }
 
+        // Safety net: if onend/onerror never fires (autoplay policy blocks synthesis
+        // silently in several browsers) the interview must still continue.
+        fallbackTimer = setTimeout(handOffToMic, 25000);
+
+        try {
+            synth.cancel();
+
+            const speech = new window.SpeechSynthesisUtterance(questionText);
             speech.lang = "en-US";
-
             speech.rate = 1;
-
             speech.pitch = 1;
 
-            speech.onend = () => {
-
-                const encouragement =
-                    new SpeechSynthesisUtterance(
-                        style.encouragement
-                    );
-
-                encouragement.lang = "en-US";
-
-                encouragement.onend = () => {
-
-                    if (!isListening) {
-                        startListeningTimer = setTimeout(() => {
-
-                            startListening();
-
-                        }, 1200);
-                    }
-                };
-
-                window.speechSynthesis.speak(
-                    encouragement
-                );
+            speech.onstart = () => {
+                if (!disposed) setIsSpeaking(true);
             };
 
-            window.speechSynthesis.speak(
-                speech
-            );
+            speech.onerror = () => {
+                setVoicePlaybackNotice("We couldn't play the question audio. The question is shown above — you can answer by voice or by typing.");
+                handOffToMic();
+            };
+
+            speech.onend = () => {
+                if (disposed) return;
+                setIsSpeaking(false);
+                try {
+                    const encouragement = new window.SpeechSynthesisUtterance(style.encouragement);
+                    encouragement.lang = "en-US";
+                    encouragement.onerror = () => handOffToMic();
+                    encouragement.onend = () => {
+                        if (disposed || handedOff) return;
+                        startListeningTimer = setTimeout(handOffToMic, 1200);
+                    };
+                    synth.speak(encouragement);
+                } catch {
+                    handOffToMic();
+                }
+            };
+
+            synth.speak(speech);
+        } catch (speechErr) {
+            console.error("Speech synthesis failed:", speechErr);
+            setVoicePlaybackNotice("We couldn't play the question audio. The question is shown above — you can answer by voice or by typing.");
+            handOffToMic();
         }
 
         return () => {
-            if (startListeningTimer) {
-                clearTimeout(startListeningTimer);
-            }
-            window.speechSynthesis.cancel();
+            disposed = true;
+            setIsSpeaking(false);
+            if (startListeningTimer) clearTimeout(startListeningTimer);
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            try { synth?.cancel(); } catch { /* ignore */ }
         };
-
-    }, [currentQuestion, questions[currentQuestion]]);
-
-    useEffect(() => {
-
-        if (
-            interviewFinished &&
-            allScores.length > 0
-        ) {
-
-            const total =
-                allScores.reduce(
-                    (a, b) => a + b,
-                    0
-                );
-
-            const avg =
-                total / allScores.length;
-
-            setOverallScore(
-                Math.round(avg * 10)
-            );
-        }
-
-    }, [interviewFinished]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentQuestion, questions[currentQuestion], sessionLoading, interviewFinished, roomPaused]);
 
     // Periodically sync session state & telemetry to the database (every 5 seconds)
     useEffect(() => {
@@ -866,30 +970,35 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             try {
                 const confidenceVal = voiceConfidence === "Strong" ? 90 : voiceConfidence === "Moderate" ? 70 : 40;
                 
+                const speakingSeconds = telemetry.speakingSeconds;
+                const elapsedSeconds = interviewDurationSeconds > 0 && timeLeft !== null
+                    ? Math.max(1, interviewDurationSeconds - timeLeft)
+                    : Math.max(1, speakingSeconds);
+
                 const telemetryPayload = {
                     overallConfidence: confidenceVal,
-                    visualFocus: eyeContactScore,
+                    visualFocus: eyeContactScore ?? 0,
                     suspicionIndex: cheatingRisk === "High" ? 80 : 10,
                     phase: session.state,
                     question: questions[currentQuestion] || "Generate interview questions",
                     questionNumber: currentQuestion + 1,
                     difficulty: difficulty,
-                    timeLeft: timeLeft,
+                    timeLeft: timeLeft ?? 0,
                     isSpeaking: isSpeaking,
                     speechPace: speechPace,
                     energyLevel: energyLevel,
-                    speechDuration: speechDuration,
-                    tabSwitchCount: tabSwitchCount,
-                    copyPasteDetected: copyPasteDetected,
+                    speechDuration: speakingSeconds,
+                    tabSwitchCount: integrity.violations.tabSwitches,
+                    copyPasteDetected: integrity.violations.copyAttempts + integrity.violations.pasteAttempts > 0,
                     isFullScreen: isFullScreen,
-                    webcamStatus: eyeContactScore > 0 ? "active" : "inactive",
-                    micStatus: isSpeaking || volumeLevel > 10 ? "active" : "inactive",
-                    networkQuality: "Excellent",
-                    faceDetection: eyeContactScore > 0 ? "Success" : "Failed",
+                    webcamStatus: eyeContactScore !== null ? "active" : "inactive",
+                    micStatus: isListening ? "active" : "inactive",
+                    networkQuality: typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : "Online",
+                    faceDetection: eyeContactScore !== null && eyeContactScore > 0 ? "Success" : "Failed",
                     multipleFaces: false,
-                    speakingTime: speechDuration,
-                    silencePercent: Math.max(0, 100 - Math.round((speechDuration / Math.max(1, speechDuration + 60)) * 100)),
-                    avgResponseTime: 12,
+                    speakingTime: speakingSeconds,
+                    silencePercent: Math.max(0, Math.min(100, 100 - Math.round((speakingSeconds / elapsedSeconds) * 100))),
+                    avgResponseTime: avgResponseTime,
                     transcript: session.history.map(h => [
                         { role: "ai", text: h.question },
                         { role: "candidate", text: h.answer }
@@ -903,135 +1012,19 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }, 5000);
 
         return () => clearInterval(syncInterval);
-    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, isSpeaking, speechPace, energyLevel, speechDuration, tabSwitchCount, copyPasteDetected, isFullScreen, volumeLevel]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, isSpeaking, isListening, speechPace, energyLevel, isFullScreen, avgResponseTime, integrity.violations, telemetry.speakingSeconds]);
 
-    useEffect(() => {
-
-        return () => {
-
-            if (silenceTimer) {
-                clearTimeout(silenceTimer);
-            }
-        };
-
-    }, [silenceTimer]);
-
-    const [violationCount, setViolationCount] = useState(0);
-
-    useEffect(() => {
-        const incrementViolation = (type: string, message: string) => {
-            setViolationCount(prev => {
-                const nextCount = prev + 1;
-                if (nextCount >= 3) {
-                    fetch("/api/integrity/flag", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ sessionId: session.id, status: "FLAGGED" })
-                    }).catch(err => console.error("Failed to auto-flag session:", err));
-                }
-                return nextCount;
-            });
-            setInterviewWarnings(prev => [...prev, message]);
-            speakWithPacing("Security Alert: " + message);
-            postProctoringEvent(type);
-        };
-
-        const handleVisibility = () => {
-            if (document.hidden) {
-                setTabSwitchCount(prev => prev + 1);
-                incrementViolation("tab_switch", "Tab switching detected");
-            }
-        };
-
-        const handleContextMenu = (e: MouseEvent) => {
-            e.preventDefault();
-            incrementViolation("right_click", "Right-click context menu blocked");
-        };
-
-        const handleBlock = (e: Event) => {
-            if (!session || session.state === InterviewState.INTRODUCTION) {
-                // Clipboard block is disabled before the interview starts
-                return;
-            }
-
-            const activeEl = document.activeElement;
-            if (activeEl) {
-                const tagName = activeEl.tagName.toLowerCase();
-                const id = activeEl.id || "";
-                const nameAttr = activeEl.getAttribute("name") || "";
-                
-                // Allow paste on whitelisted inputs
-                if (
-                    id.includes("candidate-name") ||
-                    id.includes("candidate-email") ||
-                    id.includes("otp") ||
-                    nameAttr.includes("email") ||
-                    nameAttr.includes("name")
-                ) {
-                    return;
-                }
-
-                // Block paste ONLY in protected answer/assessment fields
-                const isProtectedArea = 
-                    id === "answer-textarea" || 
-                    activeEl.classList.contains("answer-textarea") ||
-                    activeEl.classList.contains("monaco-editor") || 
-                    activeEl.classList.contains("monaco-editor-background") ||
-                    id.includes("coding-area");
-
-                if (isProtectedArea) {
-                    e.preventDefault();
-                    incrementViolation(e.type + "_attempt", `Blocked ${e.type} operation in assessment area`);
-                }
-            }
-        };
-
-        const handleBlur = () => {
-            if (!session || session.state === InterviewState.INTRODUCTION) return;
-            incrementViolation("window_blur", "Focus lost on active window");
-        };
-
-        const handleFocus = () => {
-            postProctoringEvent("window_focus");
-        };
-
-        const handleFullscreen = () => {
-            if (!session || session.state === InterviewState.INTRODUCTION) return;
-            if (!document.fullscreenElement) {
-                incrementViolation("fullscreen_exit", "Fullscreen mode exited");
-            }
-        };
-
-        document.addEventListener("visibilitychange", handleVisibility);
-        document.addEventListener("contextmenu", handleContextMenu);
-        
-        window.addEventListener("copy", handleBlock);
-        window.addEventListener("cut", handleBlock);
-        window.addEventListener("paste", handleBlock);
-        window.addEventListener("blur", handleBlur);
-        window.addEventListener("focus", handleFocus);
-        document.addEventListener("fullscreenchange", handleFullscreen);
-
-        return () => {
-            document.removeEventListener("visibilitychange", handleVisibility);
-            document.removeEventListener("contextmenu", handleContextMenu);
-            window.removeEventListener("copy", handleBlock);
-            window.removeEventListener("cut", handleBlock);
-            window.removeEventListener("paste", handleBlock);
-            window.removeEventListener("blur", handleBlur);
-            window.removeEventListener("focus", handleFocus);
-            document.removeEventListener("fullscreenchange", handleFullscreen);
-        };
-    }, [session?.id, session?.state, postProctoringEvent]);
-
-    if (!blueprint) {
-        return (
-            <div className="min-h-screen bg-brand-bg flex items-center justify-center p-6 text-brand-fg flex-col space-y-4">
-                <Loader2 size={32} className="animate-spin text-accent-green" />
-                <p className="text-sm font-medium opacity-50">Initializing AI Interview...</p>
-            </div>
-        );
-    }
+    // Proctoring is driven entirely by useAssessmentIntegrity above. A second,
+    // duplicate listener set used to live here, which double-counted every
+    // violation (one right-click = two violations).
+    const violationCount =
+        integrity.violations.fullscreenExits +
+        integrity.violations.tabSwitches +
+        integrity.violations.copyAttempts +
+        integrity.violations.pasteAttempts +
+        integrity.violations.cutAttempts +
+        integrity.violations.rightClickAttempts;
 
     if (roomPaused) {
         return (
@@ -1049,6 +1042,34 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     className="mt-4 px-6 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition">
                     Check Status
                 </button>
+            </div>
+        );
+    }
+
+    if (sessionLoadError) {
+        return (
+            <div className="min-h-screen bg-brand-bg flex items-center justify-center p-6 text-brand-fg flex-col space-y-4">
+                <div className="p-4 bg-red-500/20 rounded-full">
+                    <ShieldCheck size={48} className="text-red-400" />
+                </div>
+                <h1 className="text-2xl font-bold">We couldn&apos;t start your interview</h1>
+                <p className="text-sm font-medium opacity-50 text-center max-w-md">
+                    {sessionLoadError}
+                </p>
+                <button
+                    onClick={() => window.location.reload()}
+                    className="mt-4 px-6 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition">
+                    Try Again
+                </button>
+            </div>
+        );
+    }
+
+    if (sessionLoading) {
+        return (
+            <div className="min-h-screen bg-brand-bg flex items-center justify-center p-6 text-brand-fg flex-col space-y-4">
+                <Loader2 size={32} className="animate-spin text-accent-green" />
+                <p className="text-sm font-medium opacity-50">Initializing AI Interview...</p>
             </div>
         );
     }
@@ -1075,9 +1096,24 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             Thank you for completing the interview. Your answers and performance telemetry have been securely evaluated.
                         </p>
 
+                        {recruiterReport && (
+                            <div className="mt-8 text-left rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-6 space-y-3">
+                                <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70">Executive Summary</p>
+                                <p className="text-sm text-brand-fg/80 leading-relaxed whitespace-pre-wrap">
+                                    {recruiterReport.executive_summary || "No summary was generated for this interview."}
+                                </p>
+                                {recruiterReport.risk_assessment && (
+                                    <p className="text-xs text-brand-fg/60 leading-relaxed">
+                                        <span className="font-bold uppercase tracking-wider text-brand-fg/70">Risk: </span>
+                                        {recruiterReport.risk_assessment}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
                         <div className="mt-8 text-left">
-                            <RecruiterReportComponent 
-                                evaluations={allEvaluations} 
+                            <RecruiterReportComponent
+                                evaluations={allEvaluations}
                                 candidateName={candidateName}
                                 sessionId={sessionId}
                             />
@@ -1166,7 +1202,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-fg/50">
                                 Upload Resume
                             </p>
-                            <ResumeUploader 
+                            <ResumeUploader
+                                candidateId={candidateId}
+                                organizationId={organizationId}
+                                sessionId={sessionId}
                                 onIntelligenceReady={(data, text) => {
                                     setCandidateIntelligence(data);
                                     setResumeText(text);
@@ -1286,7 +1325,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent-green"></span>
                                 </span>
                                 <span className="text-sm font-bold tracking-widest text-brand-fg font-mono">
-                                    {Math.floor(timeLeft / 60)}:{String(timeLeft % 60).padStart(2, "0")}
+                                    {timeLeft === null
+                                        ? "--:--"
+                                        : `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, "0")}`}
                                 </span>
                             </div>
 
@@ -1331,6 +1372,38 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 resumeText={resumeText}
                             />
 
+                            {/* Inline status / permission messages (no blocking alerts in a
+                                proctored fullscreen assessment) */}
+                            {(notice || voicePlaybackNotice || voiceError || !voiceSupported || webcamError) && (
+                                <div className="space-y-2">
+                                    {notice && (
+                                        <div className="rounded-2xl border border-accent-green/20 bg-accent-green/5 px-4 py-3 text-xs font-medium text-brand-fg/80">
+                                            {notice}
+                                        </div>
+                                    )}
+                                    {!voiceSupported && (
+                                        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs font-medium text-amber-300">
+                                            Voice answering isn&apos;t supported in this browser. Please type your answer in the box below.
+                                        </div>
+                                    )}
+                                    {voiceSupported && voiceError && (
+                                        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs font-medium text-amber-300">
+                                            {voiceError}
+                                        </div>
+                                    )}
+                                    {voicePlaybackNotice && (
+                                        <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs font-medium text-brand-fg/70">
+                                            {voicePlaybackNotice}
+                                        </div>
+                                    )}
+                                    {webcamError && (
+                                        <div className="rounded-2xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-xs font-medium text-red-300">
+                                            {webcamError}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Answer Box */}
                             <AnswerBox
                                 answer={answer}
@@ -1347,6 +1420,14 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 />
 
                                 <div className="flex flex-wrap items-center gap-3">
+                                    {retryAnswer && !evaluating && (
+                                        <button
+                                            onClick={() => evaluateAnswer(retryAnswer)}
+                                            className="rounded-full border border-amber-500/30 bg-amber-500/10 px-5 py-2 text-sm font-semibold text-amber-300 hover:bg-amber-500/20 transition-all"
+                                        >
+                                            Retry Submission
+                                        </button>
+                                    )}
                                     <button
                                         onClick={previousQuestion}
                                         disabled={currentQuestion === 0}
@@ -1365,7 +1446,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                         whileHover={{ scale: 1.03 }}
                                         whileTap={{ scale: 0.98 }}
                                         onClick={() => evaluateAnswer()}
-                                        disabled={hasEvaluatedCurrent || currentQuestion < questions.length - 1 || evaluating}
+                                        disabled={!questions[currentQuestion] || hasEvaluatedCurrent || currentQuestion < questions.length - 1 || evaluating}
                                         className="group relative flex items-center justify-center rounded-full bg-brand-fg text-brand-bg px-5 py-2 text-sm font-semibold shadow-md transition-all duration-300 hover:shadow-[0_0_20px_rgba(0,255,135,0.3)] disabled:opacity-50 disabled:pointer-events-none"
                                     >
                                         <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-full pointer-events-none" />
@@ -1393,16 +1474,16 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 </motion.div>
                                 <motion.div whileHover={{ y: -4, boxShadow: "0 0 20px rgba(0,255,135,0.15)" }} className="col-span-2 rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-5 shadow-[0_0_10px_rgba(0,255,135,0.03)] transition-all duration-300">
                                     <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70 drop-shadow-[0_0_5px_rgba(0,255,135,0.3)]">Filler Words Detected</p>
-                                    <h3 className="mt-2 text-2xl font-bold tracking-tight text-red-400 drop-shadow-[0_0_8px_rgba(248,113,113,0.5)]">{fillerCount}</h3>
+                                    <h3 className="mt-2 text-2xl font-bold tracking-tight text-red-400 drop-shadow-[0_0_8px_rgba(248,113,113,0.5)]">{telemetry.hesitationCount}</h3>
                                 </motion.div>
                             </div>
 
                             {/* AI Monitoring Stats */}
                             <div className="grid grid-cols-2 gap-4">
                                 <StatCard title="Cheating Risk" value={cheatingRisk} />
-                                <StatCard title="Tab Switches" value={tabSwitchCount} />
-                                <StatCard title="Eye Contact" value={`${eyeContactScore}%`} />
-                                <StatCard title="Warnings" value={interviewWarnings.length} />
+                                <StatCard title="Tab Switches" value={integrity.violations.tabSwitches} />
+                                <StatCard title="Eye Contact" value={eyeContactScore === null ? "--" : `${eyeContactScore}%`} />
+                                <StatCard title="Warnings" value={violationCount} />
                             </div>
                         </Panel>
 
@@ -1415,18 +1496,21 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             
                             {/* Webcam AI Panel */}
                             <div className={`rounded-3xl overflow-hidden glass-panel border border-brand-fg/5 dark:border-white/5 shadow-md transition-all duration-500 ${isCodingMode ? 'h-48 shrink-0' : 'flex-1'}`}>
-                                <WebcamAnalyzer 
+                                <WebcamAnalyzer
                                     onAnalysisUpdate={handleWebcamAnalysisUpdate}
+                                    onError={setWebcamError}
                                 />
                             </div>
 
                             {isCodingMode && (
                                 <div className="flex-1 mt-4 min-h-[400px]">
                                     <RuntimeErrorBoundary fallbackMessage="The code editor experienced a fatal crash. Click Try Again.">
-                                        <CodeEditorPanel 
+                                        <CodeEditorPanel
                                             onTelemetryUpdate={handleTelemetryUpdate}
                                             onSubmit={evaluateCode}
                                             isEvaluating={evaluating}
+                                            problemStatement={currentCodingProblem}
+                                            questionText={questions[currentQuestion]}
                                         />
                                     </RuntimeErrorBoundary>
                                 </div>

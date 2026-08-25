@@ -15,7 +15,15 @@ export const CandidateMemoryStateSchema = z.object({
   next_best_strategy: z.string().default("Probe fundamentals"),
   
   // A compressed summary of what the candidate claims to know vs what they actually know
-  compressed_context: z.string().default("New interview started.")
+  compressed_context: z.string().default("New interview started."),
+
+  // --- Degradation markers -------------------------------------------------
+  // Set when the compression LLM call failed. A degraded state carries forward
+  // the previously verified data unchanged and invents nothing about the
+  // candidate's domains or expertise.
+  degraded: z.boolean().default(false),
+  status: z.enum(["complete", "unavailable"]).default("complete"),
+  degraded_reason: z.string().nullable().default(null)
 });
 
 export type CandidateMemoryState = z.infer<typeof CandidateMemoryStateSchema>;

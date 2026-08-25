@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { roomCandidates, emailLogs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { requireRoomAccess } from "@/lib/auth/api-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,12 @@ export async function GET(req: Request) {
     if (!roomId) {
         return NextResponse.json({ error: "Missing roomId parameter" }, { status: 400 });
     }
+
+    // AuthZ: this stream carries candidate emails, names and scores. Only a
+    // member of the organization owning the room may subscribe.
+    const auth = await requireRoomAccess(roomId, "view_candidates");
+    if (auth.response) return auth.response;
+    const organizationId = auth.ctx.orgId;
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -41,7 +48,7 @@ export async function GET(req: Request) {
                     .where(eq(roomCandidates.roomId, roomId));
 
                     // For each candidate, grab their latest email log metadata to show bounce reasons
-                    const emailLogsList = await db.select().from(emailLogs).where(eq(emailLogs.organizationId, cands[0]?.roomId || ""));
+                    const emailLogsList = await db.select().from(emailLogs).where(eq(emailLogs.organizationId, organizationId));
                     
                     const candidatesWithEmails = cands.map(c => {
                         // Find matching email logs for this recipient

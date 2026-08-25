@@ -44,6 +44,14 @@ export interface InterviewSessionData {
   completedAt: Date | null;
   overallScore: number | null;
   hiringDecision?: string | null;
+  /** Orchestration state machine position, e.g. 'INTRODUCTION'. */
+  state?: string | null;
+  /** 'GOOD' | 'FLAGGED' — set by the proctoring/integrity pipeline. */
+  integrityStatus?: string | null;
+  /** Model build used to run the session, for reproducibility. */
+  modelVersion?: string | null;
+  /** Always populated; stable tiebreak when startedAt is NULL. */
+  createdAt?: Date;
 }
 
 export interface EvaluationReportData {
@@ -183,15 +191,31 @@ export interface RoomCandidateData {
 
 export interface RecruiterNoteData {
   id: string;
-  candidateId: string;
+  /**
+   * The subject of the note. Callers may pass either a `room_candidates.id` or
+   * an `interview_sessions.id`; the adapter resolves which real column to write
+   * (`recruiter_notes.candidate_id` vs `recruiter_notes.session_id`) and reads
+   * match on either. Optional so callers can pass `sessionId` instead.
+   */
+  candidateId?: string | null;
+  /** `interview_sessions.id` — preferred over candidateId for session-scoped notes. */
+  sessionId?: string | null;
+  /** `users.id` of the author. Persisted as `recruiter_notes.author_id`. */
   recruiterId: string;
+  /**
+   * Owning organization. Optional: when omitted the adapter derives it from the
+   * resolved session/room-candidate. Pass it explicitly when you have it.
+   */
+  organizationId?: string | null;
   content: string;
   timestamp: number | null; // For video timestamp linking
   type: string; // 'general' | 'technical' | 'behavioral' | 'flag'
+  /** Raw `recruiter_notes.tags` jsonb array. `type` is stored as tags[0]. */
+  tags?: string[] | null;
   createdAt: Date;
-  // Joined fields
-  authorName?: string;
-  authorInitials?: string;
+  updatedAt?: Date;
+  authorName?: string | null;
+  authorInitials?: string | null;
 }
 
 // ─── Repository Interfaces ──────────────────────────────────────

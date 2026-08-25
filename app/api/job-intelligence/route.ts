@@ -3,6 +3,7 @@ import { planInterview } from "@/lib/agents/plannerAgent";
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, interviewRooms, organizations, roomCandidates } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { requireSessionAccess, requireUser } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 
@@ -16,6 +17,16 @@ export async function POST(req: Request) {
                 { error: "No Job Description provided" },
                 { status: 400 }
             );
+        }
+
+        // AuthZ/AuthN: session-scoped when a sessionId is supplied, otherwise any
+        // authenticated user (this endpoint runs an LLM planning chain).
+        if (sessionId) {
+            const access = await requireSessionAccess(sessionId);
+            if (access.response) return access.response;
+        } else {
+            const userAuth = await requireUser();
+            if (userAuth.response) return userAuth.response;
         }
 
         let difficulty = "Medium";
@@ -92,10 +103,10 @@ export async function POST(req: Request) {
             blueprint,
         });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Job Intelligence API error:", error);
         return NextResponse.json(
-            { error: error.message || "Job intelligence generation failed" },
+            { error: "Job intelligence generation failed" },
             { status: 500 }
         );
     }

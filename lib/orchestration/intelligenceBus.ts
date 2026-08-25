@@ -8,7 +8,7 @@ import {
   assessmentIntegritySummary,
   interviewSessions
 } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 export interface TelemetryPayload {
   sessionId: string;
@@ -85,64 +85,51 @@ export class InterviewIntelligenceBus {
       }
 
       if (penalty > 0) {
-        // Fetch or create integrity summary
-        const existing = await db.select().from(assessmentIntegritySummary)
-          .where(eq(assessmentIntegritySummary.sessionId, payload.sessionId)).limit(1);
-        
-        let newScore = 100;
-        let tabSwitches = 0;
-        let fullscreenExits = 0;
-        let copyAttempts = 0;
-        let pasteAttempts = 0;
-        let focusLossDuration = 0;
+        const incTabSwitches = payload.eventType === "tab_switch" ? 1 : 0;
+        const incFullscreenExits = payload.eventType === "fullscreen_exit" ? 1 : 0;
+        const incCopyAttempts = payload.eventType === "copy_attempt" ? 1 : 0;
+        const incPasteAttempts = payload.eventType === "paste_attempt" ? 1 : 0;
+        const incFocusLoss = payload.eventType === "focus_loss" ? 10 : 0;
 
-        if (existing.length > 0) {
-          const s = existing[0];
-          tabSwitches = s.tabSwitches + (payload.eventType === "tab_switch" ? 1 : 0);
-          fullscreenExits = s.fullscreenExits + (payload.eventType === "fullscreen_exit" ? 1 : 0);
-          copyAttempts = s.copyAttempts + (payload.eventType === "copy_attempt" ? 1 : 0);
-          pasteAttempts = s.pasteAttempts + (payload.eventType === "paste_attempt" ? 1 : 0);
-          focusLossDuration = s.focusLossDuration + (payload.eventType === "focus_loss" ? 10 : 0);
-          newScore = Math.max(0, s.integrityScore - penalty);
-        } else {
-          tabSwitches = payload.eventType === "tab_switch" ? 1 : 0;
-          fullscreenExits = payload.eventType === "fullscreen_exit" ? 1 : 0;
-          copyAttempts = payload.eventType === "copy_attempt" ? 1 : 0;
-          pasteAttempts = payload.eventType === "paste_attempt" ? 1 : 0;
-          focusLossDuration = payload.eventType === "focus_loss" ? 10 : 0;
-          newScore = Math.max(0, 100 - penalty);
-        }
+        // Atomic upsert. This was previously SELECT -> compute -> UPDATE with no
+        // transaction or row lock, so two proctoring events arriving together
+        // both read the same integrity score and the second overwrote the
+        // first: penalties were silently lost. All arithmetic now happens
+        // inside a single statement, against the current row.
+        const nextScore = sql`GREATEST(0, ${assessmentIntegritySummary.integrityScore} - ${penalty})`;
+        const nextRisk = sql`CASE WHEN ${nextScore} >= 90 THEN 'Low' WHEN ${nextScore} >= 70 THEN 'Medium' ELSE 'High' END`;
 
-        const riskLevel = newScore >= 90 ? "Low" : newScore >= 70 ? "Medium" : "High";
+        const initialScore = Math.max(0, 100 - penalty);
+        const initialRisk = initialScore >= 90 ? "Low" : initialScore >= 70 ? "Medium" : "High";
 
-        if (existing.length > 0) {
-          await db.update(assessmentIntegritySummary)
-            .set({
-              integrityScore: newScore,
-              riskLevel,
-              tabSwitches,
-              fullscreenExits,
-              copyAttempts,
-              pasteAttempts,
-              focusLossDuration,
-              updatedAt: new Date()
-            })
-            .where(eq(assessmentIntegritySummary.sessionId, payload.sessionId));
-        } else {
-          await db.insert(assessmentIntegritySummary).values({
+        const [summary] = await db.insert(assessmentIntegritySummary)
+          .values({
             sessionId: payload.sessionId,
-            integrityScore: newScore,
-            riskLevel,
-            tabSwitches,
-            fullscreenExits,
-            copyAttempts,
-            pasteAttempts,
-            focusLossDuration
-          });
-        }
+            integrityScore: initialScore,
+            riskLevel: initialRisk,
+            tabSwitches: incTabSwitches,
+            fullscreenExits: incFullscreenExits,
+            copyAttempts: incCopyAttempts,
+            pasteAttempts: incPasteAttempts,
+            focusLossDuration: incFocusLoss
+          })
+          .onConflictDoUpdate({
+            target: assessmentIntegritySummary.sessionId,
+            set: {
+              integrityScore: nextScore,
+              riskLevel: nextRisk,
+              tabSwitches: sql`${assessmentIntegritySummary.tabSwitches} + ${incTabSwitches}`,
+              fullscreenExits: sql`${assessmentIntegritySummary.fullscreenExits} + ${incFullscreenExits}`,
+              copyAttempts: sql`${assessmentIntegritySummary.copyAttempts} + ${incCopyAttempts}`,
+              pasteAttempts: sql`${assessmentIntegritySummary.pasteAttempts} + ${incPasteAttempts}`,
+              focusLossDuration: sql`${assessmentIntegritySummary.focusLossDuration} + ${incFocusLoss}`,
+              updatedAt: new Date()
+            }
+          })
+          .returning();
 
         // Propagate flagged status to main interview session if risk is high
-        if (riskLevel === "High") {
+        if (summary?.riskLevel === "High") {
           await db.update(interviewSessions)
             .set({ integrityStatus: "FLAGGED" })
             .where(eq(interviewSessions.id, payload.sessionId));

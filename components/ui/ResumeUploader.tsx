@@ -7,9 +7,21 @@ import type { CandidateIntelligence } from "@/lib/resume/types";
 
 interface ResumeUploaderProps {
   onIntelligenceReady: (data: CandidateIntelligence, rawText: string) => void;
+  /**
+   * Without these, /api/resume-intelligence parses the resume but never persists
+   * it, so every generated question is built against an empty resume.
+   */
+  candidateId?: string | null;
+  organizationId?: string | null;
+  sessionId?: string | null;
 }
 
-export default function ResumeUploader({ onIntelligenceReady }: ResumeUploaderProps) {
+export default function ResumeUploader({
+  onIntelligenceReady,
+  candidateId,
+  organizationId,
+  sessionId,
+}: ResumeUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [status, setStatus] = useState<"idle" | "uploading" | "success" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
@@ -57,7 +69,12 @@ export default function ResumeUploader({ onIntelligenceReady }: ResumeUploaderPr
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ text: rawText }),
+        body: JSON.stringify({
+          text: rawText,
+          candidateId: candidateId || undefined,
+          organizationId: organizationId || undefined,
+          sessionId: sessionId || undefined,
+        }),
       });
 
       let data;
@@ -72,6 +89,11 @@ export default function ResumeUploader({ onIntelligenceReady }: ResumeUploaderPr
       }
 
       setStatus("success");
+      if (!candidateId || !organizationId) {
+        console.warn(
+          "[RESUME_NOT_PERSISTED] candidateId/organizationId missing - the resume was parsed but will not be stored, so question generation will not see it."
+        );
+      }
       onIntelligenceReady(data.intelligence, data.rawText);
     } catch (err: any) {
       console.error(err);

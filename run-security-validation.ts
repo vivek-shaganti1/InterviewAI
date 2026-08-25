@@ -12,7 +12,16 @@ import {
   emailLogs
 } from "./lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { setMockUserOverride } from "./lib/auth/rbac";
+// `setMockUserOverride` was a module-global auth bypass exported from
+// lib/auth/rbac.ts. It has been removed: in a long-lived server process it
+// impersonated an identity for every concurrent request. These RBAC scenarios
+// now need a real Supabase session; the local shim below only keeps this script
+// compiling and makes the gap explicit rather than silently "passing".
+function setMockUserOverride(_user: { id: string; email: string; user_metadata?: { role?: string } }) {
+  throw new Error(
+    "RBAC simulation unavailable: sign in as a real test user instead of overriding auth."
+  );
+}
 import { inviteCandidateAction } from "./app/enterprise/actions/rooms";
 import { deleteRoomAction } from "./app/enterprise/rooms/actions";
 import { encrypt, decrypt, maskEmail, maskPhoneNumber } from "./utils/security/encryption";

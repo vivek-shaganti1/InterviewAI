@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { InterviewIntelligenceBus } from "@/lib/orchestration/intelligenceBus";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
   try {
@@ -9,16 +10,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
+    // AuthZ: integrity events were previously writable against any sessionId.
+    const auth = await requireSessionAccess(sessionId);
+    if (auth.response) return auth.response;
+
     // Publish to the central Intelligence Bus
     await InterviewIntelligenceBus.publishEvent({
-      sessionId,
+      sessionId: auth.access.sessionId,
       eventType,
       metadata: { ...eventData, userId }
     });
 
     return NextResponse.json({ success: true });
-  } catch (err: any) {
+  } catch (err) {
     console.error("Failed to route integrity event through Bus:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to record integrity event" }, { status: 500 });
   }
 }

@@ -6,9 +6,25 @@ export async function updateSession(request: NextRequest) {
     request,
   })
 
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder')) {
-    // Graceful fallback for missing env vars in middleware - skip auth checks to prevent 500s, 
-    // but the login page will show an error if they try to log in.
+  const supabaseConfigured =
+    !!process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder') &&
+    !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!supabaseConfigured) {
+    // Fail CLOSED in production. Previously a missing/typo'd env var silently
+    // skipped every route guard, making /enterprise and /dashboard fully public
+    // rather than producing a visible failure.
+    if (process.env.NODE_ENV === 'production') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/login';
+      url.searchParams.set('error', 'auth-unavailable');
+      const isGuardedRoute =
+        request.nextUrl.pathname.startsWith('/enterprise') ||
+        request.nextUrl.pathname.startsWith('/dashboard') ||
+        request.nextUrl.pathname.startsWith('/onboarding');
+      if (isGuardedRoute) return NextResponse.redirect(url);
+    }
     return supabaseResponse;
   }
 
@@ -47,13 +63,17 @@ export async function updateSession(request: NextRequest) {
   const isRecruiterRoute = pathname.startsWith('/enterprise') || pathname.startsWith('/dashboard') || pathname.startsWith('/onboarding');
   if (isRecruiterRoute) {
     if (!user) {
-      console.log(`[Middleware] Redirecting from ${pathname} - Reason: No user session`);
-      const url = request.nextUrl.clone()
+        const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized')
       return NextResponse.redirect(url)
     }
     
+    // NOTE: this is a COARSE gate only. `user_metadata` is client-writable, so it
+    // cannot be trusted for authorization — it just keeps obvious non-recruiters
+    // off these routes cheaply at the edge. The authoritative check is
+    // verifyUserPermission(), which resolves the role from organization_members
+    // in the database, and every enterprise page/action must call it.
     let role = user.user_metadata?.role || 'candidate';
     
     // Legacy role mapping
@@ -61,11 +81,8 @@ export async function updateSession(request: NextRequest) {
     if (role === "recruiter") role = "manager";
     if (role === "viewer") role = "candidate";
 
-    console.log(`[Middleware] Path: ${pathname} | User Role: ${role} | Original Role: ${user.user_metadata?.role}`);
-
     const allowedRoles = ['admin', 'manager', 'recruiter', 'hiring_manager', 'observer'];
     if (!allowedRoles.includes(role)) {
-      console.log(`[Middleware] Redirecting from ${pathname} - Reason: Role "${role}" is not in allowed list [${allowedRoles.join(', ')}]`);
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.searchParams.set('error', 'unauthorized-role')

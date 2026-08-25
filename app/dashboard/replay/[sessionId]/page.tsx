@@ -13,7 +13,6 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
     const { sessionId } = use(params);
     const [playing, setPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0); // in seconds
-    const maxTime = 600; // 10 minutes
     const [notes, setNotes] = useState<RecruiterNoteData[]>([]);
     const [isAddingNote, setIsAddingNote] = useState(false);
     const [noteContent, setNoteContent] = useState("");
@@ -70,7 +69,9 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
     const handleAddNote = async (e: React.FormEvent) => {
         e.preventDefault();
         const fd = new FormData();
-        fd.append('candidateId', sessionId); // using sessionId as candidateId for now
+        // NOTE: getReplaySessionAction does not return the candidate id, so this
+        // still sends the session id. See report item for app/actions/replay.ts.
+        fd.append('candidateId', candidateData?.id || sessionId);
         fd.append('content', noteContent);
         fd.append('timestamp', currentTime.toString());
         fd.append('type', 'general');
@@ -83,9 +84,21 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
         }
     };
 
-    // Reconstruct proctoring timeline events dynamically from dbEvents (No placeholder timeline fallback as per requirements)
+    // Replay events are written as SECONDS ELAPSED SINCE session.startedAt.
+    // Historic rows (and any writer that still emits an absolute epoch) are
+    // normalised here so the scrubber never renders markers off-screen.
+    const sessionStartMs = sessionData?.startedAt ? new Date(sessionData.startedAt).getTime() : null;
+
+    const toRelativeSeconds = (raw: any): number => {
+        const value = Number(raw) || 0;
+        if (value < 10_000_000) return Math.max(0, Math.floor(value)); // already relative
+        const epochMs = value > 100_000_000_000 ? value : value * 1000; // sec vs ms epoch
+        if (!sessionStartMs) return 0;
+        return Math.max(0, Math.floor((epochMs - sessionStartMs) / 1000));
+    };
+
     const replayEvents = dbEvents.map(e => {
-        const timeSec = Math.floor(e.eventTimestamp / 1000);
+        const timeSec = toRelativeSeconds(e.eventTimestamp);
         
         let type = "system";
         if (e.eventType.includes("switch") || e.eventType.includes("exit") || e.eventType.includes("copy") || e.eventType.includes("paste")) {
@@ -105,6 +118,14 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
             highlight: e.eventType.includes("completed") || e.eventType.includes("started")
         };
     }).sort((a, b) => a.time - b.time);
+
+    // The timeline runs for the real session duration, not a hardcoded 10 minutes.
+    const measuredDuration =
+        sessionStartMs && sessionData?.completedAt
+            ? Math.floor((new Date(sessionData.completedAt).getTime() - sessionStartMs) / 1000)
+            : 0;
+    const lastEventTime = replayEvents.length > 0 ? replayEvents[replayEvents.length - 1].time : 0;
+    const maxTime = Math.max(60, measuredDuration, lastEventTime + 30);
 
     // Calculate visible events based on scrub time
     const visibleEvents = replayEvents.filter(e => e.time <= currentTime);
@@ -187,7 +208,7 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                         {/* Video Frame */}
                         <div className="flex-1 bg-black/60 rounded-3xl border border-white/10 relative overflow-hidden flex flex-col min-h-[350px]">
                             <div className="absolute top-4 right-4 bg-black/80 px-3 py-1.5 rounded text-xs font-mono text-white border border-white/10 z-10">
-                                {Math.floor(currentTime/60).toString().padStart(2, '0')}:{(currentTime%60).toString().padStart(2, '0')} / 10:00
+                                {Math.floor(currentTime/60).toString().padStart(2, '0')}:{(currentTime%60).toString().padStart(2, '0')} / {Math.floor(maxTime/60).toString().padStart(2, '0')}:{(maxTime%60).toString().padStart(2, '0')}
                             </div>
                             
                             {/* Main Display Area (Split into Webcam/Audio and Code Editor) */}
@@ -217,11 +238,11 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                                     </div>
                                     
                                     <div className="flex-1 overflow-y-auto max-h-[220px] font-mono leading-relaxed text-gray-200">
-                                        {currentTime > 300 ? (
+                                        {codingAttempts.length > 0 ? (
                                             <pre className="whitespace-pre-wrap">{activeCode}</pre>
                                         ) : (
                                             <div className="flex items-center justify-center h-full text-brand-fg/20 italic">
-                                                Coding Sandbox Inactive (Phase starts at 05:00)
+                                                No code was submitted in this session.
                                             </div>
                                         )}
                                     </div>

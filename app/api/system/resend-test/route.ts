@@ -2,19 +2,27 @@ import { NextResponse } from 'next/server';
 import { Resend } from 'resend';
 
 import { verifyUserPermission } from '@/lib/auth/rbac';
+import { requireUser } from "@/lib/auth/api-guard";
 
 export async function GET(req: Request) {
+    // Debug/self-test route: runs real LLM/provider chains. Never exposed in
+    // production, and authenticated everywhere else.
+    if (process.env.NODE_ENV === "production") {
+        return new NextResponse(null, { status: 404 });
+    }
+    const debugAuth = await requireUser();
+    if (debugAuth.response) return debugAuth.response;
+
     const authResult = await verifyUserPermission('manage_settings');
     if (!authResult.authorized) {
         return NextResponse.json({ error: authResult.error }, { status: 403 });
     }
 
+    // A hardcoded shared secret used to live here, passed as a ?secret= query
+    // parameter. It was committed to the repo, and query strings land in access
+    // logs and referrers — so it protected nothing while leaking itself. The
+    // manage_settings permission check above is the real gate.
     const { searchParams } = new URL(req.url);
-    const secret = searchParams.get('secret');
-    if (secret !== 'vivek-secret-12345') {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
     const action = searchParams.get('action') || 'list';
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
@@ -51,6 +59,7 @@ export async function GET(req: Request) {
         }
         return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
     } catch (err: any) {
-        return NextResponse.json({ error: err.message || err }, { status: 500 });
+        console.error("Resend debug route error:", err);
+        return NextResponse.json({ error: "Resend debug request failed" }, { status: 500 });
     }
 }

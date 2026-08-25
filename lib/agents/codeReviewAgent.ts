@@ -39,22 +39,62 @@ export const CodeReviewResultSchema = z.object({
   weaknesses: z.array(z.string()),
   recommendations: z.array(z.string()),
   
-  overall_score: z.number().min(0).max(100)
+  overall_score: z.number().min(0).max(100),
+
+  // --- Degradation markers -------------------------------------------------
+  // `degraded: true` means the AI review never completed. Only
+  // `correctness_score` (computed deterministically from the test harness)
+  // carries meaning; every AI-derived score is zeroed and must not be read as
+  // a judgement of the submission.
+  degraded: z.boolean().default(false),
+  status: z.enum(["complete", "unavailable"]).default("complete"),
+  degraded_reason: z.string().nullable().default(null)
 });
 
 export type CodeReviewResult = z.infer<typeof CodeReviewResultSchema>;
 
-export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeReviewResult> {
-  return await AgentRegistry.runControlledTask("CodeReview", async () => {
-    // Determine correctness automatically if test cases are provided
-    let correctnessScore = 100;
-    if (input.testCasesTotal && input.testCasesTotal > 0) {
-      const passed = input.testCasesPassed ?? 0;
-      correctnessScore = Math.round((passed / input.testCasesTotal) * 100);
-    } else if (input.executionResult?.exitCode !== 0 || input.executionResult?.compileError) {
-      correctnessScore = 0;
-    }
+/**
+ * Degraded review: emitted when the AI review cannot be produced. It reports the
+ * deterministic test-harness result and nothing else. Previously this shape was
+ * unreachable — it lived inside the task function while the governor threw
+ * outside it, so every coding submission 500'd.
+ */
+function buildDegradedReview(correctnessScore: number, reason: string): CodeReviewResult {
+  const notice = "AI CODE REVIEW UNAVAILABLE - this submission was not assessed for complexity, quality or explanation.";
+  return {
+    correctness_score: correctnessScore,
+    time_complexity_score: 0,
+    space_complexity_score: 0,
+    code_quality_score: 0,
+    explanation_score: 0,
+    estimated_time_complexity: "Not analysed",
+    estimated_space_complexity: "Not analysed",
+    correctness_details: `Automated test harness result only: ${correctnessScore}% of test cases passed. ${notice}`,
+    complexity_details: notice,
+    code_quality_details: notice,
+    explanation_details: notice,
+    strengths: [],
+    weaknesses: [],
+    recommendations: [],
+    overall_score: 0,
+    degraded: true,
+    status: "unavailable",
+    degraded_reason: reason
+  };
+}
 
+export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeReviewResult> {
+  // Determine correctness automatically if test cases are provided.
+  // Computed outside the governed task so the fallback can report it too.
+  let correctnessScore = 100;
+  if (input.testCasesTotal && input.testCasesTotal > 0) {
+    const passed = input.testCasesPassed ?? 0;
+    correctnessScore = Math.round((passed / input.testCasesTotal) * 100);
+  } else if (input.executionResult?.exitCode !== 0 || input.executionResult?.compileError) {
+    correctnessScore = 0;
+  }
+
+  return await AgentRegistry.runControlledTask("CodeReview", async () => {
     const SYSTEM_PROMPT = `You are the enterprise CodeReviewAgent.
     Your job is to analyze a candidate's code submission, its execution metrics, test case pass rates, and the candidate's explanation.
 
@@ -96,7 +136,7 @@ export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeRe
       const responseText = await ModelAbstractionLayer.executeCompletion([
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt }
-      ], { responseFormat: "json_object" });
+      ], { responseFormat: "json_object", maxTokens: 1200 });
 
       const data = JSON.parse(responseText);
       
@@ -117,24 +157,13 @@ export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeRe
 
       return CodeReviewResultSchema.parse(data);
     } catch (error) {
-      console.error("CodeReviewAgent failed, returning fallback evaluation:", error);
-      return {
-        correctness_score: correctnessScore,
-        time_complexity_score: 70,
-        space_complexity_score: 70,
-        code_quality_score: 75,
-        explanation_score: 50,
-        estimated_time_complexity: "O(N)",
-        estimated_space_complexity: "O(N)",
-        correctness_details: "Code compiled successfully but may miss edge cases.",
-        complexity_details: "Standard algorithm complexity bounds applied.",
-        code_quality_details: "Acceptable coding style and variable naming.",
-        explanation_details: "No detailed approach description was provided by the candidate.",
-        strengths: ["Code compiles and executes"],
-        weaknesses: ["Missing edge cases validation", "Lacks step-by-step description"],
-        recommendations: ["Optimize space constraints", "Explain complexity trade-offs explicitly"],
-        overall_score: Math.round((correctnessScore * 0.40) + 70 * 0.20 + 70 * 0.10 + 75 * 0.15 + 50 * 0.15)
-      };
+      // Re-thrown so the governor routes to the degraded fallback below rather
+      // than this layer inventing 70/70/75/50 placeholder scores.
+      console.error("CodeReviewAgent attempt failed:", error);
+      throw error;
     }
+  }, async () => {
+    console.error("[CodeReviewAgent]: AI review unavailable after all governed attempts; returning flagged degraded review.");
+    return buildDegradedReview(correctnessScore, "The AI code review did not complete after repeated attempts (timeout, rate limit, or malformed output).");
   });
 }

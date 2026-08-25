@@ -541,7 +541,7 @@ export default function EnterpriseDashboard() {
                   <Clock size={16} className="text-accent-green" />
                 </div>
                 <div className="text-2xl font-black text-brand-fg">100ms SLA Target</div>
-                <p className="text-xs text-brand-fg/60 leading-relaxed">Average orchestrator loops and evaluation triggers execute in 86ms.</p>
+                <p className="text-xs text-brand-fg/60 leading-relaxed">Configured latency budget for orchestrator loops and evaluation triggers.</p>
               </div>
             </div>
 
@@ -550,7 +550,13 @@ export default function EnterpriseDashboard() {
               <h2 className="text-lg font-bold flex items-center gap-2">
                 <Cpu size={18} className="text-accent-green" /> Registered Deterministic Agents
               </h2>
-              
+              {/* This panel is a static registry of the configured agents and
+                  their SLA budgets. It is NOT live health telemetry — say so
+                  rather than presenting fixed numbers as a live readout. */}
+              <p className="text-xs text-brand-fg/40 font-medium">
+                Static registry of configured agents and their SLA budgets. Not a live health readout.
+              </p>
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {CORE_AGENTS.map(agent => (
                   <div key={agent.name} className="glass-panel p-5 rounded-2xl border border-white/5 bg-black/10 flex flex-col justify-between space-y-4 hover:border-accent-green/20 transition-all duration-300">
@@ -562,9 +568,9 @@ export default function EnterpriseDashboard() {
                             {agent.version}
                           </span>
                         </h3>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-accent-green font-mono uppercase bg-accent-green/10 border border-accent-green/20 px-2 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 bg-accent-green rounded-full"></span>
-                          Online
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-brand-fg/50 font-mono uppercase bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">
+                          <span className="w-1.5 h-1.5 bg-brand-fg/30 rounded-full"></span>
+                          Registered
                         </span>
                       </div>
                       <p className="text-xs text-brand-fg/60 font-semibold leading-relaxed">{agent.role}</p>
@@ -572,15 +578,15 @@ export default function EnterpriseDashboard() {
 
                     <div className="pt-3 border-t border-white/5 grid grid-cols-2 gap-2 text-left font-mono">
                       <div>
-                        <div className="text-[8px] font-bold text-brand-fg/40 uppercase tracking-wider">Avg Latency</div>
+                        <div className="text-[8px] font-bold text-brand-fg/40 uppercase tracking-wider">SLA Budget</div>
                         <div className="text-xs font-bold text-brand-fg/80 mt-0.5 flex items-baseline gap-1">
-                          {agent.current}ms 
-                          <span className="text-[9px] text-brand-fg/30 font-normal">SLA {agent.sla}ms</span>
+                          {agent.sla}ms
+                          <span className="text-[9px] text-brand-fg/30 font-normal">target</span>
                         </div>
                       </div>
                       <div>
                         <div className="text-[8px] font-bold text-brand-fg/40 uppercase tracking-wider">Evaluation</div>
-                        <div className="text-xs font-bold text-accent-green mt-0.5">Verified Grounded</div>
+                        <div className="text-xs font-bold text-brand-fg/60 mt-0.5">Deterministic</div>
                       </div>
                     </div>
                   </div>

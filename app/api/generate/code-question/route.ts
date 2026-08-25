@@ -3,6 +3,7 @@ import { getGroqClient } from "@/lib/groqClient";
 import { db } from "@/lib/db/adapters/postgres";
 import { codingQuestions, interviewSessions, interviewRooms } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 
@@ -16,6 +17,11 @@ try {
         if (!sessionId) {
             return NextResponse.json({ success: false, error: "Missing sessionId" }, { status: 400 });
         }
+
+        // AuthZ: unauthenticated LLM run + DB write keyed on a caller-supplied
+        // sessionId.
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
 
         // Adaptive Difficulty Logic
         let currentDifficulty = baseDifficulty || "Medium";
@@ -90,7 +96,7 @@ JSON Schema:
         let savedQuestionId = null;
         try {
             const [newQ] = await db.insert(codingQuestions).values({
-                sessionId,
+                sessionId: auth.access.sessionId,
                 questionText: JSON.stringify(parsedQuestion),
                 category: parsedQuestion.category,
                 difficulty: parsedQuestion.difficulty,
@@ -108,7 +114,7 @@ JSON Schema:
                 id: savedQuestionId
             }
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error("Question Gen Error", error);
         return NextResponse.json({ success: false, error: "Question generation failed" }, { status: 500 });
     }

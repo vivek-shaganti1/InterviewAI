@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { generateRecruiterReport } from "@/lib/reporting/engine";
+import { requireSessionAccess, requireUser } from "@/lib/auth/api-guard";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 export async function POST(req: Request) {
     try {
@@ -10,6 +11,15 @@ export async function POST(req: Request) {
 
         if (!session) {
             return NextResponse.json({ error: "Session required" }, { status: 400 });
+        }
+
+        // AuthZ/AuthN: recruiter reports are LLM-generated from transcript content.
+        if (session.id) {
+            const access = await requireSessionAccess(session.id);
+            if (access.response) return access.response;
+        } else {
+            const userAuth = await requireUser();
+            if (userAuth.response) return userAuth.response;
         }
 
         const transcript = session.history.map((h: any) => ({
@@ -25,10 +35,10 @@ export async function POST(req: Request) {
             success: true,
             report: result
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error("Reporting error:", error);
         return NextResponse.json(
-            { error: error.message || "Failed to generate report" },
+            { error: "Failed to generate report" },
             { status: 500 }
         );
     }

@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
+
+// Free-text status was previously written straight into the session row.
+const IntegrityStatusSchema = z.enum(["GOOD", "FLAGGED"]);
 
 export async function POST(req: Request) {
   try {
@@ -11,15 +16,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
+    const parsedStatus = IntegrityStatusSchema.safeParse(status);
+    if (!parsedStatus.success) {
+      return NextResponse.json({ error: "Invalid integrity status" }, { status: 400 });
+    }
+
+    // AuthZ: anyone could previously flag any session in any tenant.
+    const auth = await requireSessionAccess(sessionId);
+    if (auth.response) return auth.response;
+
     const [updatedSession] = await db
       .update(interviewSessions)
-      .set({ integrityStatus: status })
-      .where(eq(interviewSessions.id, sessionId))
+      .set({ integrityStatus: parsedStatus.data })
+      .where(eq(interviewSessions.id, auth.access.sessionId))
       .returning();
 
     return NextResponse.json({ success: true, session: updatedSession });
-  } catch (err: any) {
+  } catch (err) {
     console.error("Failed to flag session integrity status:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to update integrity status" }, { status: 500 });
   }
 }

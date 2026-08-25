@@ -9,10 +9,35 @@ import {
 } from "./schema";
 
 /**
+ * Throws unless demo seeding is safe in the current environment.
+ *
+ * Demo rows are real rows: a real organization, real candidates, real telemetry,
+ * evaluations and hiring decisions, indistinguishable from customer data once
+ * written and visible in cross-org aggregates. Running a seeder against
+ * production must therefore be a deliberate, explicit act.
+ *
+ * Import and call this from any routine that writes demo data.
+ */
+export function assertDemoSeedAllowed(seederName = 'demo seeder') {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error(
+      `[SEED] Refusing to run ${seederName}: NODE_ENV=production. ` +
+      `Demo data is written as real rows and is visible in cross-organization ` +
+      `aggregates. Set ALLOW_DEMO_SEED=true to override deliberately.`
+    );
+  }
+}
+
+/**
  * Enterprise Demo Data Seeder
  * Use this to generate sample candidates for the Recruiter Demo.
+ *
+ * Everything it writes hangs off an organization flagged `isDemo: true`, so the
+ * whole dataset can be found (and deleted) with a single predicate.
  */
 export async function seedDemoData() {
+  assertDemoSeedAllowed('seedDemoData');
+
   if (!db) {
     console.warn("⚠️ seedDemoData requires a live database connection. Skipping in memory/offline mode.");
     return;
@@ -22,7 +47,9 @@ export async function seedDemoData() {
   // 1. Create Organization
   const [org] = await db.insert(organizations).values({
     name: "Acme AI Corp",
+    slug: `acme-ai-corp-demo-${Date.now()}`,
     plan: "enterprise",
+    isDemo: true,
   }).returning();
 
   // 2. Create Candidate 1 (Strong Candidate)
@@ -63,9 +90,11 @@ export async function seedDemoData() {
     communicationScore: 90,
     architectureScore: 94,
     authenticityScore: 98,
-    strengths: JSON.stringify(["Clear concise explanation", "Deep architectural knowledge", "No hesitation"]),
-    weaknesses: JSON.stringify([]),
-    suspiciousClaims: JSON.stringify([]),
+    // jsonb columns: pass the array itself. JSON.stringify() here stored a JSON
+    // *string*, so consumers calling .map() on it crashed.
+    strengths: ["Clear concise explanation", "Deep architectural knowledge", "No hesitation"],
+    weaknesses: [],
+    suspiciousClaims: [],
   }).returning();
 
   // 6. Consensus Log 1
@@ -117,9 +146,9 @@ export async function seedDemoData() {
     communicationScore: 60,
     architectureScore: 30,
     authenticityScore: 20,
-    strengths: JSON.stringify(["Basic understanding of useEffect"]),
-    weaknesses: JSON.stringify(["Lack of depth", "Missed closure leaks", "Missed event listeners"]),
-    suspiciousClaims: JSON.stringify(["Typing noise detected during 10s pause before answering."]),
+    strengths: ["Basic understanding of useEffect"],
+    weaknesses: ["Lack of depth", "Missed closure leaks", "Missed event listeners"],
+    suspiciousClaims: ["Typing noise detected during 10s pause before answering."],
   }).returning();
 
   // Bad Consensus Log

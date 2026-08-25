@@ -12,20 +12,35 @@ type Props = {
 };
 
 export default function RecruiterReport({ evaluations, candidateName = "Candidate", sessionId }: Props) {
-    if (!evaluations || evaluations.length === 0) return null;
+    if (!evaluations || evaluations.length === 0) {
+        return (
+            <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="w-full max-w-5xl mx-auto space-y-4 mt-12 p-8 glass-panel bg-brand-bg/60 border-accent-green/20 rounded-[32px] text-center"
+            >
+                <h2 className="text-2xl font-bold tracking-tight text-brand-fg">No Scored Answers</h2>
+                <p className="text-sm text-brand-fg/60 max-w-md mx-auto">
+                    This interview ended before any answer could be evaluated, so there is no
+                    performance report to show. Your recruiter has been notified that the session
+                    is complete.
+                </p>
+            </motion.div>
+        );
+    }
 
     // Aggregate scores across the interview, handling mixed evaluation types (Voice vs Code)
     const validTech = evaluations.filter(e => typeof e.technical_score === 'number');
     const validComm = evaluations.filter(e => typeof e.communication_score === 'number');
     const validArch = evaluations.filter(e => typeof e.architecture_score === 'number');
     const validAuth = evaluations.filter(e => typeof e.authenticity_score === 'number');
-    const validCoding = evaluations.filter(e => typeof (e as any).finalScore === 'number');
+    const validCoding = evaluations.filter(e => typeof (e as any).overall_score === 'number');
 
     const avgTech = validTech.length > 0 ? Math.round(validTech.reduce((acc, curr) => acc + curr.technical_score!, 0) / validTech.length) : 0;
     const avgComm = validComm.length > 0 ? Math.round(validComm.reduce((acc, curr) => acc + curr.communication_score!, 0) / validComm.length) : 0;
     const avgArch = validArch.length > 0 ? Math.round(validArch.reduce((acc, curr) => acc + curr.architecture_score!, 0) / validArch.length) : 0;
     const avgAuth = validAuth.length > 0 ? Math.round(validAuth.reduce((acc, curr) => acc + curr.authenticity_score!, 0) / validAuth.length) : 100;
-    const avgCoding = validCoding.length > 0 ? Math.round(validCoding.reduce((acc, curr) => acc + (curr as any).finalScore!, 0) / validCoding.length) : 0;
+    const avgCoding = validCoding.length > 0 ? Math.round(validCoding.reduce((acc, curr) => acc + (curr as any).overall_score!, 0) / validCoding.length) : 0;
     
     // Extract suspicious claims
     const allSuspiciousClaims = evaluations.flatMap(e => e.suspicious_claims || []);
