@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cookies } from 'next/headers'
 // The client you created from the Server-Side Auth instructions
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
@@ -53,6 +54,21 @@ export async function GET(request: Request) {
   const code = searchParams.get('code')
   const next = safeNextPath(searchParams.get('next'))
 
+  // Google can bounce the user back with an error and no code at all (consent
+  // denied, redirect_uri mismatch, provider misconfiguration). That previously
+  // fell through to "missing code" and told the user nothing useful.
+  const providerError = searchParams.get('error')
+  if (providerError) {
+    console.error(
+      "[Auth Callback] Provider returned an error:",
+      providerError,
+      searchParams.get('error_description') || ''
+    );
+    return NextResponse.redirect(
+      `${origin}/login?error=oauth-provider&detail=${encodeURIComponent(providerError)}`
+    );
+  }
+
   let exchangeError: any = null;
   let sessionData: any = null;
 
@@ -67,8 +83,14 @@ export async function GET(request: Request) {
       const { data: { user } } = await supabase.auth.getUser();
       let redirectUrl = next;
       if (user) {
+        // OAuth cannot carry user_metadata, so the signup page stashes the
+        // chosen role in a short-lived cookie. Fall back to user_metadata for
+        // the email/password flow, which can set it directly.
+        const cookieStore = await cookies();
+        const pendingRole = cookieStore.get('iv_pending_role')?.value;
+
         // Legacy role compatibility mapping
-        let userRole = user.user_metadata?.role || 'candidate';
+        let userRole = user.user_metadata?.role || pendingRole || 'candidate';
         if (userRole === "owner") userRole = "admin";
         if (userRole === "recruiter") userRole = "manager";
         if (userRole === "viewer") userRole = "candidate";
@@ -120,7 +142,10 @@ export async function GET(request: Request) {
       }
 
       const base = resolveRedirectBase(request, origin);
-      return NextResponse.redirect(`${base}${redirectUrl}`);
+      const response = NextResponse.redirect(`${base}${redirectUrl}`);
+      // One-shot: it has been consumed (or was irrelevant for an existing user).
+      response.cookies.set('iv_pending_role', '', { path: '/', maxAge: 0 });
+      return response;
     }
   }
 

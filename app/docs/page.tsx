@@ -1,45 +1,62 @@
-"use client";
-import { motion } from 'framer-motion';
-
 export default function IntroductionPage() {
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <h1 className="text-4xl font-bold tracking-tight text-[#00ff87]">Introduction</h1>
-      <p className="text-lg text-gray-400">
-        Detailed documentation for Introduction.
-      </p>
-      
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
-        className="aspect-video bg-white/5 border border-white/10 rounded-xl flex flex-col items-center justify-center overflow-hidden relative"
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#00ff87]/10 to-transparent pointer-events-none" />
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 20, ease: "linear" }}
-          className="w-32 h-32 border border-[#34d399]/30 border-t-[#34d399] rounded-full flex items-center justify-center"
-        >
-          <div className="w-16 h-16 bg-[#00ff87]/20 rounded-full blur-xl" />
-        </motion.div>
-        <p className="mt-4 text-sm text-gray-500 font-mono">[Introduction Diagram Placeholder]</p>
-      </motion.div>
-
-      <div className="space-y-6 text-gray-300">
-        <h2 className="text-2xl font-semibold text-white">Overview</h2>
-        <p>
-          This section covers the core concepts and implementation details of the Introduction module.
-          Our platform is built to deliver high performance, security, and scalability for AI-driven interviews.
+    <div className="max-w-4xl mx-auto space-y-10">
+      <header>
+        <h1 className="text-4xl font-bold tracking-tight text-[#00ff87]">Introduction</h1>
+        <p className="mt-4 text-lg text-gray-400">
+          InterviewAI runs structured, AI-led technical interviews end to end — from resume
+          ingestion through adaptive questioning, live code execution, and a scored hiring report.
         </p>
-        
-        <h3 className="text-xl font-medium text-white">Key Features</h3>
-        <ul className="list-disc pl-5 space-y-2 text-gray-400">
-          <li>Advanced AI integration and evaluation.</li>
-          <li>Real-time processing and low-latency feedback.</li>
-          <li>Comprehensive telemetry and analytics.</li>
+      </header>
+
+      <section className="space-y-4">
+        <h2 className="text-2xl font-semibold text-white">What the platform does</h2>
+        <p className="text-gray-400 leading-relaxed">
+          A recruiter creates a room and invites a candidate by email. The candidate joins with a
+          room code, uploads a resume, and is interviewed by a panel of agents that adapt to the
+          answers given. Every response is evaluated across seven dimensions, and the session ends
+          with a report a hiring manager can act on.
+        </p>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-2xl font-semibold text-white">How questions are generated</h2>
+        <p className="text-gray-400 leading-relaxed">
+          Questions are not drawn from a fixed bank. The question agent receives the structured
+          resume, the job description, the interview phase, a difficulty derived from prior answers,
+          and the last three evaluations — then writes a question that cites the candidate&apos;s own
+          projects and ties them to the role&apos;s requirements. Personally identifying fields are
+          stripped before anything reaches the model.
+        </p>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-2xl font-semibold text-white">Stack</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {[
+            ["Application", "Next.js 16 · React 19 · Tailwind CSS 4"],
+            ["Data", "Supabase Postgres · Drizzle ORM · Row Level Security"],
+            ["Inference", "Groq · openai/gpt-oss-120b"],
+            ["Email", "Resend, with DKIM and SPF on the sending domain"],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
+              <div className="text-xs font-semibold uppercase tracking-widest text-gray-500">{label}</div>
+              <div className="mt-2 text-sm text-gray-300">{value}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-2xl font-semibold text-white">Where to go next</h2>
+        <ul className="space-y-2 text-gray-400">
+          <li>· <span className="text-gray-300">Platform Overview</span> — the product surface, end to end.</li>
+          <li>· <span className="text-gray-300">Architecture</span> — how the services fit together.</li>
+          <li>· <span className="text-gray-300">AI Agents</span> — the agent panel and what each one decides.</li>
+          <li>· <span className="text-gray-300">Scoring System</span> — how a score becomes a recommendation.</li>
+          <li>· <span className="text-gray-300">Deployment</span> — environment variables and going live.</li>
         </ul>
-      </div>
+      </section>
     </div>
   );
 }

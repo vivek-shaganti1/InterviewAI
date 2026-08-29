@@ -43,91 +43,90 @@ Schema:
 }
 `;
 
+export class ResumeIntelligenceError extends Error {
+    constructor(message: string, readonly cause?: unknown) {
+        super(message);
+        this.name = "ResumeIntelligenceError";
+    }
+}
+
+/**
+ * Extracts structured intelligence from resume text.
+ *
+ * This used to return a hardcoded fictional profile whenever the model call or
+ * schema validation failed — "TechCorp", "Tech University", a fabricated phone
+ * number, an invented authenticity score of 88, and a fixed React/TypeScript
+ * skill set. The caller could not distinguish that from a real parse, so the
+ * fabricated row was written to `candidate_resumes` and every downstream
+ * interview question was generated against a candidate who does not exist.
+ *
+ * It now retries once on transient failures and otherwise throws. Refusing to
+ * parse is recoverable; silently inventing a candidate is not.
+ */
 export async function generateResumeIntelligence(resumeText: string): Promise<CandidateIntelligence> {
-        const groq = getGroqClient();
-try {
+    const groq = getGroqClient();
+
+    const attempt = async (): Promise<CandidateIntelligence> => {
         const chatCompletion = await groq.chat.completions.create({
             messages: [
-                {
-                    role: "system",
-                    content: SYSTEM_PROMPT,
-                },
-                {
-                    role: "user",
-                    content: `Here is the candidate's resume text:\n\n${resumeText}`,
-                }
+                { role: "system", content: SYSTEM_PROMPT },
+                { role: "user", content: `Here is the candidate's resume text:\n\n${resumeText}` }
             ],
-            model: "gpt-oss-120b", // Using a powerful model for complex extraction
+            model: "gpt-oss-120b",
             temperature: 0.1,
+            // Reasoning tokens on gpt-oss count against this budget; a full
+            // resume extraction needs real headroom or the JSON is truncated.
+            max_tokens: 4096,
             response_format: { type: "json_object" },
         });
 
-        const responseContent = chatCompletion.choices[0]?.message?.content || "{}";
-        
-        const parsedJson = JSON.parse(responseContent);
-        // Validate and clean the output
-        const validated = CandidateIntelligenceSchema.parse(parsedJson);
-        return validated;
-    } catch (error: any) {
-        const errorMsg = error.message || String(error);
-        if (error.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
-            console.error("[AUTHENTICATION ERROR (401)]: Invalid Groq API Key specified.", error);
-        } else if (error.status === 403) {
-            console.error("[PERMISSION ERROR (403)]: Forbidden access to Groq API endpoint.", error);
-        } else if (error.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
-            console.error("[RATE LIMIT ERROR (429)]: Groq API rate limit or quota exceeded.", error);
-        } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
-            console.error("[TIMEOUT ERROR]: Groq API request timed out.", error);
-        } else if (error instanceof SyntaxError) {
-            console.error("[FORMAT ERROR]: Groq API returned invalid JSON syntax format.", error);
-        } else if (error.name === "ZodError" || error.errors !== undefined) {
-            console.error("[SCHEMA ERROR]: Groq API output format did not match Zod validation schema.", error);
-        } else {
-            console.error(`[API FAILURE]: Groq API Call failed: ${errorMsg}`, error);
+        const responseContent = chatCompletion.choices[0]?.message?.content || "";
+        if (!responseContent.trim()) {
+            throw new Error("Model returned an empty completion");
         }
-        
-        const firstLine = resumeText.trim().split("\n")[0]?.trim() || "Candidate";
-        const cleanName = firstLine.length > 0 && firstLine.length < 50 ? firstLine : "Candidate";
-        const emailMatch = resumeText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-        const extractedEmail = emailMatch ? emailMatch[0] : "candidate@interview-prep.com";
+        return CandidateIntelligenceSchema.parse(JSON.parse(responseContent));
+    };
 
-        // Fallback Data using extracted heuristics
-        return {
-            candidate_profile: {
-                name: cleanName,
-                email: extractedEmail,
-                phone: "+1 (555) 019-8372",
-                skills: ["React", "TypeScript", "Node.js", "Python", "System Design"],
-                technologies: ["Next.js", "Tailwind CSS", "PostgreSQL", "Docker", "AWS"],
-                education: [
-                    { degree: "B.S. Computer Science", institution: "Tech University", year: "2020" }
-                ],
-                experience: [
-                    { role: "Frontend Developer", company: "TechCorp", duration: "2021-Present", highlights: ["Built scalable UI", "Reduced load time by 40%"] }
-                ],
-                projects: [
-                    { name: "E-Commerce Platform", description: "Fullstack shopping app", technologies: ["Next.js", "Stripe"] }
-                ]
-            },
-            strengths: ["Strong modern frontend stack", "Good problem solving", "Cloud deployment experience"],
-            weaknesses: ["Backend experience is limited to Node.js", "No formal C++ or systems programming"],
-            probable_role_fit: "Frontend Engineer / Fullstack Developer",
-            skill_weights: {
-                "React": 90,
-                "TypeScript": 85,
-                "Node.js": 75,
-                "System Design": 65
-            },
-            project_depth: {
-                architecture_complexity: "Medium",
-                originality: "High",
-                technical_depth: "Medium",
-                production_readiness: true
-            },
-            authenticity_score: {
-                score: 88,
-                flags: ["Some timeline gaps"]
-            }
-        };
+    try {
+        return await attempt();
+    } catch (firstError: any) {
+        logResumeFailure(firstError, "attempt 1");
+
+        // A 401/403 is a configuration fault: retrying burns time and cannot succeed.
+        if (firstError?.status === 401 || firstError?.status === 403) {
+            throw new ResumeIntelligenceError(
+                "Resume parsing is misconfigured (provider rejected the credentials).",
+                firstError
+            );
+        }
+
+        try {
+            return await attempt();
+        } catch (secondError: any) {
+            logResumeFailure(secondError, "attempt 2");
+            throw new ResumeIntelligenceError(
+                "Resume parsing failed. The resume was not analysed and nothing was saved.",
+                secondError
+            );
+        }
+    }
+}
+
+function logResumeFailure(error: any, label: string) {
+    const errorMsg = error?.message || String(error);
+    if (error?.status === 401 || errorMsg.includes("invalid_api_key") || errorMsg.includes("Invalid API Key")) {
+        console.error(`[RESUME ${label}] AUTHENTICATION ERROR (401): Invalid Groq API key.`, error);
+    } else if (error?.status === 403) {
+        console.error(`[RESUME ${label}] PERMISSION ERROR (403): Forbidden access to Groq API.`, error);
+    } else if (error?.status === 429 || errorMsg.includes("rate_limit") || errorMsg.includes("quota_exceeded")) {
+        console.error(`[RESUME ${label}] RATE LIMIT (429): Groq quota exceeded.`, error);
+    } else if (errorMsg.includes("timeout") || errorMsg.includes("AbortSignal") || errorMsg.includes("timed out")) {
+        console.error(`[RESUME ${label}] TIMEOUT: Groq request timed out.`, error);
+    } else if (error instanceof SyntaxError) {
+        console.error(`[RESUME ${label}] FORMAT ERROR: model returned invalid JSON.`, error);
+    } else if (error?.name === "ZodError") {
+        console.error(`[RESUME ${label}] SCHEMA ERROR: output did not match the expected schema.`, error);
+    } else {
+        console.error(`[RESUME ${label}] API FAILURE: ${errorMsg}`, error);
     }
 }

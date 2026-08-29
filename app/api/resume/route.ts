@@ -20,8 +20,28 @@ export async function POST(req: Request) {
             );
         }
 
+        // Bound the work before doing any of it: pdf-parse is synchronous and
+        // CPU-bound, so an unbounded upload is a trivial way to pin a serverless
+        // instance. Nothing upstream enforced a size or type limit.
+        const MAX_RESUME_BYTES = 10 * 1024 * 1024; // 10 MB
+        if (file.size > MAX_RESUME_BYTES) {
+            return NextResponse.json(
+                { error: "Resume exceeds the 10 MB limit." },
+                { status: 413 }
+            );
+        }
+
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
+
+        // Trust the magic bytes, not the client-supplied MIME type or filename.
+        if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+            return NextResponse.json(
+                { error: "Unsupported file type. Please upload a PDF." },
+                { status: 415 }
+            );
+        }
+
         const parsed = await pdfParse(buffer);
 
         const cleanText = parsed.text ? parsed.text.trim().replace(/\s+/g, ' ') : "";

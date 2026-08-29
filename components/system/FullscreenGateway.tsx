@@ -8,27 +8,17 @@ export function FullscreenGateway() {
   const router = useRouter();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [hasSkipped, setHasSkipped] = useState(false);
   const [hasAccepted, setHasAccepted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Policy Helper
-  const getPolicy = (path: string) => {
-    if (path.startsWith("/join") || path.startsWith("/interview")) {
-      return "MANDATORY";
-    }
-    if (
-      path.startsWith("/enterprise") ||
-      path.startsWith("/dashboard") ||
-      path.startsWith("/analytics") ||
-      path.startsWith("/reports")
-    ) {
-      return "STRONGLY_RECOMMENDED";
-    }
-    return "RECOMMENDED";
-  };
+  // This component is mounted in the root layout, so it previously interrupted
+  // EVERY route — the marketing pages, the docs, even /login — with a fullscreen
+  // prompt before anything could be read. Fullscreen is a proctoring control; it
+  // belongs on the routes that are actually proctored and nowhere else.
+  const isProctoredRoute =
+    !!pathname && (pathname.startsWith("/join") || pathname.startsWith("/interview"));
 
-  const policy = getPolicy(pathname || "");
+  const policy = "MANDATORY" as const;
 
   // Check initial fullscreen state
   useEffect(() => {
@@ -69,29 +59,20 @@ export function FullscreenGateway() {
     }
   };
 
-  const handleSkip = () => {
-    setHasSkipped(true);
-  };
-
   const handleExitPlatform = () => {
     router.push("/");
   };
 
+  // Everything outside an interview renders untouched.
+  if (!isProctoredRoute) return null;
+
   // If already in fullscreen, don't block anything
   if (isFullscreen) return null;
-
-  // For Recommended / Strongly Recommended: if they skipped, don't show the initial gate
-  if ((policy === "RECOMMENDED" || policy === "STRONGLY_RECOMMENDED") && hasSkipped) {
-    return null;
-  }
 
   // If they once accepted but are no longer in fullscreen, show the EXITED overlay (mandatory for everyone who accepted)
   const isExitBlocked = hasAccepted && !isFullscreen;
 
-  // Determine if we should show the gateway at all
-  // For MANDATORY, we always show it if not in fullscreen
-  // For others, we show it unless they skipped
-  const shouldShowGateway = policy === "MANDATORY" || !hasSkipped;
+  const shouldShowGateway = true;
 
   if (isExitBlocked) {
     return (
@@ -138,7 +119,7 @@ export function FullscreenGateway() {
           </div>
           <h2 className="text-xl font-bold mb-2">Desktop Application Mode</h2>
           <p className="text-sm text-zinc-400 mb-6">
-            InterviewAI works best in fullscreen mode.
+            This interview is proctored. Fullscreen must stay active for the duration of the session.
           </p>
 
           {errorMsg && (
@@ -154,14 +135,6 @@ export function FullscreenGateway() {
             >
               Enter Fullscreen
             </button>
-            {policy !== "MANDATORY" && (
-              <button
-                onClick={handleSkip}
-                className="w-full bg-transparent hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 py-2 rounded-xl transition-all text-sm font-semibold"
-              >
-                Skip for now
-              </button>
-            )}
           </div>
         </div>
       </div>

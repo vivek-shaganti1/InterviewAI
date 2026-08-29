@@ -83,6 +83,20 @@ async function sendBaseEmail({
             { name: "invitationId", value: invitationId || "" }
         ].filter(t => t.value !== "");
 
+        // Gmail and Yahoo bulk-sender rules expect an unsubscribe affordance on
+        // anything that is not strictly transactional. Reminders and general
+        // notifications qualify; invitations, verifications, password resets and
+        // report deliveries are user-initiated and must NOT carry one, or the
+        // recipient can opt out of mail they actually requested.
+        const OPT_OUT_TYPES: EmailType[] = ['reminder', 'notification'];
+        const unsubscribeAddress = process.env.EMAIL_UNSUBSCRIBE_ADDRESS || 'unsubscribe@interviewai.qzz.io';
+        const headers = OPT_OUT_TYPES.includes(type)
+            ? {
+                'List-Unsubscribe': `<mailto:${unsubscribeAddress}?subject=unsubscribe>`,
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+            }
+            : undefined;
+
         const data = await resend.emails.send({
             from: from || EMAIL_FROM,
             to,
@@ -90,6 +104,7 @@ async function sendBaseEmail({
             html,
             text,
             replyTo: replyTo || 'hiring@interviewai.qzz.io',
+            ...(headers ? { headers } : {}),
             tags
         });
 

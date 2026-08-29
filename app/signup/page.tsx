@@ -65,13 +65,25 @@ export default function SignupPage() {
       const oauthCallbackUrl = nextUrl
         ? `${origin}/auth/callback?next=${encodeURIComponent(nextUrl)}`
         : `${origin}/auth/callback`;
+      // `queryParams` are forwarded to the OAuth provider, not to Supabase, so
+      // the selected role never reached `user_metadata` — every Google sign-up
+      // landed as a candidate and could never reach a recruiter dashboard.
+      // There is no way to set user_metadata through an OAuth redirect, so hand
+      // the intended role to our own callback via a short-lived, same-site
+      // cookie. The callback applies it on INSERT only, so it cannot be used to
+      // re-promote an existing account.
+      document.cookie = [
+        `iv_pending_role=${encodeURIComponent(role)}`,
+        "path=/",
+        "max-age=600",
+        "samesite=lax",
+        window.location.protocol === "https:" ? "secure" : "",
+      ].filter(Boolean).join("; ");
+
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: oauthCallbackUrl,
-          queryParams: {
-            role: role
-          }
         }
       });
       if (oauthError) throw oauthError;

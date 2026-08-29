@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateResumeIntelligence } from "@/lib/resume/engine";
+import { generateResumeIntelligence, ResumeIntelligenceError } from "@/lib/resume/engine";
 import { db } from "@/lib/db/adapters/postgres";
 import { candidateResumes, candidates } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -79,6 +79,15 @@ export async function POST(req: Request) {
 
     } catch (error) {
         console.error("Resume Intelligence Error:", error);
+        // Parsing failures are upstream faults, not caller faults, and must be
+        // distinguishable: the client has to know the resume was NOT analysed
+        // rather than silently continuing with an unparsed candidate.
+        if (error instanceof ResumeIntelligenceError) {
+            return NextResponse.json(
+                { error: error.message, retryable: true },
+                { status: 502 }
+            );
+        }
         return NextResponse.json({ error: "Failed to generate profile" }, { status: 500 });
     }
 }

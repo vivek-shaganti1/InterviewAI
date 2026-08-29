@@ -28,7 +28,18 @@ export default function LoginPage() {
     } else if (queryError === "unauthorized-role") {
       setError("Access Denied: Candidate accounts cannot access recruiter dashboards.");
     } else if (queryError === "candidate-login-restricted") {
-      setError("Candidate Sign-in Blocked: Candidates must use custom email invitation links rather than recruiter credentials.");
+      setError("This is the recruiter sign-in. Candidate accounts join interviews through the invitation link emailed to them, or with a room code at /join.");
+    } else if (queryError === "oauth-provider") {
+      // Surfaced by /auth/callback when the provider itself rejects the request
+      // — most often a redirect URI that is not registered for this domain.
+      const detail = params.get("detail");
+      setError(
+        detail === "access_denied"
+          ? "Sign-in was cancelled at the provider."
+          : `Google sign-in failed${detail ? ` (${detail})` : ""}. If this persists, the site's redirect URL may not be registered for this domain.`
+      );
+    } else if (queryError === "auth-callback-failed") {
+      setError("We could not complete sign-in. The link may have already been used or expired — please try again.");
     }
   }, []);
 

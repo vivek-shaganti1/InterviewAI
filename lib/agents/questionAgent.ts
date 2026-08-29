@@ -109,13 +109,32 @@ export async function runQuestionGeneratorAgent(
       }
     ];
 
-    const responseText = await ModelAbstractionLayer.executeCompletion(messages, {
+    // gpt-oss emits reasoning tokens that count against this budget. A measured
+    // generation of this exact prompt consumed 631 of the previous 800-token
+    // cap, so a slightly longer resume or history truncated the JSON mid-object
+    // and silently dropped the interview onto the generic fallback below.
+    const runOnce = () => ModelAbstractionLayer.executeCompletion(messages, {
       responseFormat: "json_object",
-      maxTokens: 800
+      maxTokens: 2000
     });
 
+    let responseText = "";
+    let parsed: any = null;
+    for (let attempt = 1; attempt <= 2 && parsed === null; attempt++) {
+      try {
+        responseText = await runOnce();
+        parsed = JSON.parse(responseText);
+        if (typeof parsed?.question_text !== "string" || parsed.question_text.trim() === "") {
+          throw new Error("Completion contained no question_text");
+        }
+      } catch (err) {
+        console.error(`QuestionGenerator attempt ${attempt} failed:`, err);
+        parsed = null;
+      }
+    }
+
     try {
-      const parsed = JSON.parse(responseText);
+      if (parsed === null) throw new Error("QuestionGenerator produced no usable question");
       return {
         current_state: targetState,
         question_text: parsed.question_text || "Please describe how you would address this challenge.",
@@ -126,11 +145,29 @@ export async function runQuestionGeneratorAgent(
         coding_metadata: codingMetadata
       };
     } catch (err) {
-      console.error("QuestionGenerator parsing error, fallback used:", err);
+      console.error("QuestionGenerator exhausted retries, using grounded fallback:", err);
+      // The prompt forbids generic questions, so the fallback must not emit one
+      // either. Anchor it to whatever real context we hold before degrading to a
+      // phase-appropriate question of last resort.
+      const safe = sanitizeResumeForPrompt(resumeData);
+      const anchor =
+        (safe.projects as any[])?.[0]?.name ||
+        (safe.experience as any[])?.[0]?.role ||
+        (safe.skills as string[])?.[0] ||
+        null;
+
+      const fallbackText = questionType === "coding"
+        ? (anchor
+            ? `Implement, in the editor panel, a solution to a problem you would have hit while working on ${anchor}: given a stream of records, deduplicate them while preserving first-seen order under a fixed memory budget. State your complexity.`
+            : "Implement a function in the editor panel that deduplicates a stream of records while preserving first-seen order under a fixed memory budget. State your time and space complexity.")
+        : (anchor
+            ? `You listed ${anchor}. Walk me through its architecture — the specific trade-off you were least comfortable with, why you chose it, and what you would change to meet the scale this role requires.`
+            : "Walk me through the most technically demanding system you have owned end to end: the constraint that drove the design, the trade-off you were least comfortable with, and what you would change today.");
+
       return {
         current_state: targetState,
-        question_text: questionType === "coding" ? "Please write your solution in the editor panel." : "Can you explain your approach to system modularity?",
-        expected_answer_keywords: ["modularity", "clean code"],
+        question_text: fallbackText,
+        expected_answer_keywords: (safe.skills as string[])?.slice(0, 5) ?? [],
         complexity: 5,
         is_follow_up: false,
         question_type: questionType,
