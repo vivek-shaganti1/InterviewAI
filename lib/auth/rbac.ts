@@ -84,12 +84,25 @@ export async function verifyUserPermission(permission: Permission) {
 
     const dbClient = db!;
     const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
-      return { authorized: false, error: 'No organization configured', user, orgId: null, role: null };
+    let userRec = userRecs[0];
+    if (!userRec) {
+      return { authorized: false, error: 'Unauthorized', user: null, orgId: null, role: null };
     }
 
-    const orgId = userRec.organizationId;
+    let orgId = userRec.organizationId;
+    if (!orgId) {
+      const memberships = await dbClient.select().from(organizationMembers)
+        .where(eq(organizationMembers.userId, user.id))
+        .limit(1);
+      if (memberships.length > 0) {
+        orgId = memberships[0].organizationId;
+        await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+      }
+    }
+
+    if (!orgId) {
+      return { authorized: false, error: 'No organization configured', user, orgId: null, role: null };
+    }
 
     // Get membership record to resolve role
     const memberships = await dbClient.select().from(organizationMembers)

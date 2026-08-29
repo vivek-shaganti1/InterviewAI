@@ -44,13 +44,22 @@ export default async function CandidatesPipelinePage({
   }
 
   const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-  const userRec = userRecs[0];
+  let userRec = userRecs[0];
+  let orgId = userRec?.organizationId;
 
-  if (!userRec || !userRec.organizationId) {
+  if (!orgId) {
+    const { organizationMembers } = await import("@/lib/db/schema");
+    const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
+    if (memberships.length > 0) {
+      orgId = memberships[0].organizationId;
+      await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+    }
+  }
+
+  if (!orgId) {
     redirect("/onboarding");
   }
 
-  const orgId = userRec.organizationId;
   const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
   const org = orgs[0];
 

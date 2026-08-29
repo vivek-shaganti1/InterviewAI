@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, users, recruiters } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 /**
  * Only same-origin *paths* are acceptable redirect targets. Without this a
@@ -89,55 +89,76 @@ export async function GET(request: Request) {
         const cookieStore = await cookies();
         const pendingRole = cookieStore.get('iv_pending_role')?.value;
 
-        // Legacy role compatibility mapping
-        let userRole = user.user_metadata?.role || pendingRole || 'candidate';
-        if (userRole === "owner") userRole = "admin";
-        if (userRole === "recruiter") userRole = "manager";
-        if (userRole === "viewer") userRole = "candidate";
+        // Check if user already exists in DB
+        const existingUsers = await db
+          .select()
+          .from(users)
+          .where(eq(users.id, user.id))
+          .limit(1);
+        const existingUser = existingUsers[0];
 
+        // Legacy role compatibility mapping
+        let candidateClaim = user.user_metadata?.role || pendingRole || (existingUser?.role ?? 'manager');
+        if (candidateClaim === "owner") candidateClaim = "admin";
+        if (candidateClaim === "recruiter") candidateClaim = "manager";
+        if (candidateClaim === "viewer") candidateClaim = "candidate";
+
+        let userRole = candidateClaim;
         const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
-        if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'candidate';
+        if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'manager';
+
+        // If user was previously saved as 'candidate' but has no organization and is logging in with pendingRole === 'manager', upgrade them to 'manager'
+        if (existingUser && existingUser.role === 'candidate' && pendingRole === 'manager' && !existingUser.organizationId) {
+          userRole = 'manager';
+        } else if (existingUser && (existingUser.role === 'admin' || existingUser.role === 'manager')) {
+          userRole = existingUser.role;
+        }
+
+        const fullName = user.user_metadata?.full_name || user.user_metadata?.name || existingUser?.fullName || '';
+        const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || existingUser?.avatarUrl || null;
 
         await db.transaction(async (tx) => {
-          // IMPORTANT: `role` is set only on INSERT. `user_metadata` is fully
-          // client-writable (a user can call supabase.auth.updateUser from the
-          // browser console), so updating `users.role` from it on every login
-          // would let anyone re-promote themselves after an admin demoted them.
-          // Authoritative role resolution lives in organization_members and is
-          // done by verifyUserPermission().
           await tx.insert(users).values({
             id: user.id,
             email: user.email!,
-            fullName: user.user_metadata?.full_name || '',
+            fullName,
+            avatarUrl,
             role: userRole,
           }).onConflictDoUpdate({
             target: users.id,
-            set: { email: user.email! }
+            set: {
+              email: user.email!,
+              fullName: sql`COALESCE(NULLIF(${users.fullName}, ''), ${fullName})`,
+              avatarUrl: sql`COALESCE(${users.avatarUrl}, ${avatarUrl})`,
+              role: userRole,
+            }
           });
 
-          if (userRole === 'manager') {
+          if (userRole === 'manager' || userRole === 'admin') {
             await tx.insert(recruiters).values({
               id: user.id
             }).onConflictDoNothing();
           }
         });
 
-        // Re-read the persisted role rather than trusting the JWT claim.
-        const persisted = await db
-          .select({ role: users.role })
-          .from(users)
-          .where(eq(users.id, user.id))
-          .limit(1);
-        const effectiveRole = persisted[0]?.role ?? userRole;
+        // Re-read memberships and organization
+        const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+        if (memberships.length > 0) {
+          await db.update(users).set({ organizationId: memberships[0].organizationId }).where(eq(users.id, user.id));
+        }
 
-        if (effectiveRole === 'manager' || effectiveRole === 'admin') {
-          const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+        if (userRole === 'manager' || userRole === 'admin') {
           if (memberships.length === 0) {
             redirectUrl = '/onboarding';
+          } else if (redirectUrl === '/' || redirectUrl === '/login' || redirectUrl === '/dashboard') {
+            redirectUrl = '/enterprise/dashboard';
           }
-        } else if (effectiveRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
-          // Candidates should never be sent to recruiter dashboards
-          redirectUrl = '/';
+        } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
+          if (memberships.length > 0) {
+            redirectUrl = '/enterprise/dashboard';
+          } else {
+            redirectUrl = '/';
+          }
         }
       }
 

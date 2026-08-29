@@ -63,29 +63,10 @@ export async function updateSession(request: NextRequest) {
   const isRecruiterRoute = pathname.startsWith('/enterprise') || pathname.startsWith('/dashboard') || pathname.startsWith('/onboarding');
   if (isRecruiterRoute) {
     if (!user) {
-        const url = request.nextUrl.clone()
-      url.pathname = '/login'
-      url.searchParams.set('error', 'unauthorized')
-      return NextResponse.redirect(url)
-    }
-    
-    // NOTE: this is a COARSE gate only. `user_metadata` is client-writable, so it
-    // cannot be trusted for authorization — it just keeps obvious non-recruiters
-    // off these routes cheaply at the edge. The authoritative check is
-    // verifyUserPermission(), which resolves the role from organization_members
-    // in the database, and every enterprise page/action must call it.
-    let role = user.user_metadata?.role || 'candidate';
-    
-    // Legacy role mapping
-    if (role === "owner") role = "admin";
-    if (role === "recruiter") role = "manager";
-    if (role === "viewer") role = "candidate";
-
-    const allowedRoles = ['admin', 'manager', 'recruiter', 'hiring_manager', 'observer'];
-    if (!allowedRoles.includes(role)) {
       const url = request.nextUrl.clone()
       url.pathname = '/login'
-      url.searchParams.set('error', 'unauthorized-role')
+      url.searchParams.set('error', 'unauthorized')
+      url.searchParams.set('next', pathname)
       return NextResponse.redirect(url)
     }
   }

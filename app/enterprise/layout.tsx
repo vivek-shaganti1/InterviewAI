@@ -505,9 +505,23 @@ export default function EnterpriseLayout({
             {loadError ? (
               // Do not mount the page when the account could not be resolved —
               // every child would query against a missing organization.
-              <div className="py-24 text-center space-y-3">
-                <div className="text-sm font-bold text-red-400">Could not load your workspace</div>
-                <p className="text-sm text-brand-fg/40 font-medium">{loadError}</p>
+              <div className="py-24 text-center space-y-4 max-w-md mx-auto">
+                <div className="text-base font-bold text-red-400">Could not load your workspace</div>
+                <p className="text-xs text-brand-fg/60 font-medium leading-relaxed">{loadError}</p>
+                <div className="flex justify-center gap-3 pt-2">
+                  <Link
+                    href="/onboarding"
+                    className="px-4 py-2 bg-accent-green text-brand-bg rounded-xl text-xs font-bold shadow-[0_0_15px_rgba(34,197,94,0.3)] hover:brightness-110 transition"
+                  >
+                    Setup Workspace
+                  </Link>
+                  <Link
+                    href="/login"
+                    className="px-4 py-2 bg-brand-fg/5 border border-brand-fg/10 rounded-xl text-xs font-bold hover:bg-brand-fg/10 transition"
+                  >
+                    Sign In Again
+                  </Link>
+                </div>
               </div>
             ) : (
               children

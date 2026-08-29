@@ -22,13 +22,21 @@ export default async function RoomsDashboardPage() {
     }
 
     const userRecs = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
+    let userRec = userRecs[0];
+    let orgId = userRec?.organizationId;
 
-    if (!userRec || !userRec.organizationId) {
-        redirect("/onboarding");
+    if (!orgId) {
+        const { organizationMembers } = await import("@/lib/db/schema");
+        const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
+        if (memberships.length > 0) {
+            orgId = memberships[0].organizationId;
+            await db.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+        }
     }
 
-    const orgId = userRec.organizationId;
+    if (!orgId) {
+        redirect("/onboarding");
+    }
 
     // Fetch rooms from PostgreSQL via repository
     const [rooms, orgRecs] = await Promise.all([

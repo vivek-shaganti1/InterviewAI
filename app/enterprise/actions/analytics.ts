@@ -15,13 +15,22 @@ export async function getDashboardDataAction(rangeDays?: number | null) {
         if (!user) return { success: false, error: "Unauthorized" };
 
         const dbClient = db!;
-        const { users } = await import("@/lib/db/schema");
+        const { users, organizationMembers } = await import("@/lib/db/schema");
         const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-        const userRec = userRecs[0];
-        if (!userRec || !userRec.organizationId) {
+        let userRec = userRecs[0];
+        let orgId = userRec?.organizationId;
+
+        if (!orgId) {
+            const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
+            if (memberships.length > 0) {
+                orgId = memberships[0].organizationId;
+                await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+            }
+        }
+
+        if (!orgId) {
             return { success: false, error: "No organization configured" };
         }
-        const orgId = userRec.organizationId;
 
         const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
         const org = orgs[0];
@@ -357,13 +366,22 @@ export async function getReportsAction() {
         if (!user) return { success: false, error: "Unauthorized" };
 
         const dbClient = db!;
-        const { users } = await import("@/lib/db/schema");
+        const { users, organizationMembers } = await import("@/lib/db/schema");
         const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-        const userRec = userRecs[0];
-        if (!userRec || !userRec.organizationId) {
+        let userRec = userRecs[0];
+        let orgId = userRec?.organizationId;
+
+        if (!orgId) {
+            const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
+            if (memberships.length > 0) {
+                orgId = memberships[0].organizationId;
+                await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+            }
+        }
+
+        if (!orgId) {
             return { success: false, error: "No organization configured" };
         }
-        const orgId = userRec.organizationId;
 
         const reportsList = await dbClient
             .select({
@@ -393,7 +411,7 @@ export async function getReportsAction() {
                 role: r.roleAppliedFor || "Software Engineer",
                 score: r.score ?? null,
                 confidence: r.confidence ?? null,
-                date: r.createdAt.toLocaleDateString(),
+                date: r.createdAt ? (typeof r.createdAt === 'string' ? new Date(r.createdAt).toLocaleDateString() : r.createdAt.toLocaleDateString()) : new Date().toLocaleDateString(),
                 status: r.decision
             }))
         };

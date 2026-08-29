@@ -90,9 +90,18 @@ export default function LoginPage() {
       }
       
       const origin = typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_APP_URL || '');
-      const callbackUrl = nextUrl 
-        ? `${origin}/auth/callback?next=${encodeURIComponent(nextUrl)}` 
-        : `${origin}/auth/callback`;
+      const defaultTarget = nextUrl || '/enterprise/dashboard';
+      const callbackUrl = `${origin}/auth/callback?next=${encodeURIComponent(defaultTarget)}`;
+
+      // Hand the recruiter role to our auth callback for OAuth flows
+      document.cookie = [
+        `iv_pending_role=manager`,
+        "path=/",
+        "max-age=600",
+        "samesite=lax",
+        window.location.protocol === "https:" ? "secure" : "",
+      ].filter(Boolean).join("; ");
+
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {

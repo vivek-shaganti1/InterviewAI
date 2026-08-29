@@ -17,12 +17,22 @@ export async function getTeamData() {
     }
 
     const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
+    let userRec = userRecs[0];
+    let orgId = userRec?.organizationId;
+
+    if (!orgId) {
+      const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
+      if (memberships.length > 0) {
+        orgId = memberships[0].organizationId;
+        await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+      }
+    }
+
+    if (!orgId) {
       return { data: null, error: "No organization configured" };
     }
 
-    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
     const org = orgs[0];
     if (!org) {
       return { data: null, error: "No organization found" };
@@ -80,7 +90,7 @@ export async function getTeamData() {
             email: m.email,
             role: m.role,
             status: "active",
-            joinedAt: m.joinedAt.toISOString()
+            joinedAt: m.joinedAt ? (typeof m.joinedAt === 'string' ? new Date(m.joinedAt).toISOString() : m.joinedAt.toISOString()) : new Date().toISOString()
           })),
           ...pending.map(p => ({
             id: p.id,
@@ -88,7 +98,7 @@ export async function getTeamData() {
             email: p.email,
             role: p.role,
             status: "pending",
-            joinedAt: p.createdAt.toISOString()
+            joinedAt: p.createdAt ? (typeof p.createdAt === 'string' ? new Date(p.createdAt).toISOString() : p.createdAt.toISOString()) : new Date().toISOString()
           }))
         ],
         metrics: {
@@ -335,53 +345,78 @@ export async function getEnterpriseUser() {
 
     const dbClient = db!;
     const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
+    let userRec = userRecs[0];
+    
+    if (!userRec) {
+      const [newUser] = await dbClient.insert(users).values({
+        id: user.id,
+        email: user.email!,
+        fullName: user.user_metadata?.full_name || user.user_metadata?.name || '',
+        avatarUrl: user.user_metadata?.avatar_url || user.user_metadata?.picture || null,
+        role: 'manager',
+      }).onConflictDoUpdate({
+        target: users.id,
+        set: { email: user.email! }
+      }).returning();
+      userRec = newUser || (await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1))[0];
+    }
+
     if (!userRec) {
       return { data: null, error: "User record not found" };
     }
 
-    // Get organization details if any
-    let org = null;
-    if (userRec.organizationId) {
-      const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
-      org = orgs[0] || null;
-    }
+    // Resolve organizationId either from users.organizationId OR from organizationMembers
+    let orgId = userRec.organizationId;
+    let memberRole = userRec.role || "manager";
 
-    // Get role in organizationMembers
-    let role = "Manager";
-    if (userRec.organizationId) {
-      const members = await dbClient.select().from(organizationMembers)
-        .where(and(
-          eq(organizationMembers.organizationId, userRec.organizationId),
-          eq(organizationMembers.userId, user.id)
-        ))
-        .limit(1);
-      if (members.length > 0) {
-        const member = members[0];
-        role = member.role;
-        // If owner of organization, override to admin
-        if (org && org.ownerId === user.id) {
-          role = "admin";
-        }
+    const members = await dbClient.select().from(organizationMembers)
+      .where(eq(organizationMembers.userId, user.id))
+      .limit(1);
+
+    if (members.length > 0) {
+      const member = members[0];
+      memberRole = member.role;
+      if (!orgId) {
+        orgId = member.organizationId;
+        await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
       }
     }
+
+    if (!orgId) {
+      return { data: null, error: "No organization configured" };
+    }
+
+    // Get organization details
+    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+    const org = orgs[0];
+    if (!org) {
+      return { data: null, error: "No organization configured" };
+    }
+
+    if (org.ownerId === user.id) {
+      memberRole = "admin";
+    }
+
+    const joinedDateStr = userRec.createdAt 
+      ? (typeof userRec.createdAt === 'string' ? new Date(userRec.createdAt).toLocaleDateString() : userRec.createdAt.toLocaleDateString())
+      : new Date().toLocaleDateString();
 
     return {
       data: {
         id: userRec.id,
         email: userRec.email,
-        name: userRec.fullName || "Recruiter",
-        fullName: userRec.fullName,
+        name: userRec.fullName || user.user_metadata?.full_name || user.user_metadata?.name || "Recruiter",
+        fullName: userRec.fullName || user.user_metadata?.full_name || user.user_metadata?.name || "",
         jobTitle: userRec.jobTitle,
         bio: userRec.bio,
         linkedIn: userRec.linkedIn,
         phoneNumber: userRec.phoneNumber,
-        role: role.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase()),
-        avatarUrl: userRec.avatarUrl,
+        role: memberRole.replace('_', ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
+        avatarUrl: userRec.avatarUrl || user.user_metadata?.avatar_url || user.user_metadata?.picture || null,
         timeZone: userRec.timeZone || "UTC",
         notificationPreferences: (userRec.notificationPreferences as any) || { email: true, sms: false },
-        joinedAt: userRec.createdAt.toLocaleDateString(),
-        organization: org ? {
+        joinedAt: joinedDateStr,
+        organization: {
           id: org.id,
           name: org.name,
           logoUrl: org.logoUrl,
@@ -391,14 +426,14 @@ export async function getEnterpriseUser() {
           description: org.description,
           brandColor: org.brandColor,
           aiConfiguration: org.aiConfiguration,
-          plan: org.plan.toUpperCase()
-        } : null
+          plan: (org.plan || 'pro').toUpperCase()
+        }
       },
       error: null
     };
   } catch (err: any) {
     console.error("Failed to get enterprise user:", err);
-    return { data: null, error: err.message || "Failed to get user details" };
+    return { data: null, error: err?.message || "Failed to get user details" };
   }
 }
 
