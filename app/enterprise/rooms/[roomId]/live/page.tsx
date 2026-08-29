@@ -28,28 +28,57 @@ export default function LiveMonitoringPage({ params }: { params: Promise<{ roomI
   
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [streamError, setStreamError] = useState<string | null>(null);
 
   useEffect(() => {
-    const eventSource = new EventSource(`/api/enterprise/live/${roomId}`);
-    
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        setActiveSessions(data.activeSessions || []);
-      } catch (err) {
-        console.error("Failed to parse live SSE stream", err);
-      } finally {
+    // EventSource reconnects automatically and forever. Left unchecked, an
+    // endpoint that errors (auth failure, database down) turns into a reconnect
+    // storm that hammers the server and pins the tab. Cap the attempts.
+    const MAX_RETRIES = 5;
+    let retries = 0;
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const connect = () => {
+      if (cancelled) return;
+      const eventSource = new EventSource(`/api/enterprise/live/${roomId}`);
+      source = eventSource;
+
+      eventSource.onmessage = (event) => {
+        retries = 0;
+        try {
+          const data = JSON.parse(event.data);
+          setActiveSessions(data.activeSessions || []);
+        } catch (err) {
+          console.error("Failed to parse live SSE stream", err);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      eventSource.onerror = () => {
+        // Close before deciding: otherwise the browser's own retry races ours.
+        eventSource.close();
         setLoading(false);
-      }
+        if (cancelled) return;
+
+        if (retries >= MAX_RETRIES) {
+          setStreamError("Live connection lost. Refresh the page to reconnect.");
+          return;
+        }
+        const delay = Math.min(30000, 1000 * 2 ** retries);
+        retries++;
+        retryTimer = setTimeout(connect, delay);
+      };
     };
 
-    eventSource.onerror = (err) => {
-      console.error("Live SSE connection error", err);
-      setLoading(false);
-    };
+    connect();
 
     return () => {
-      eventSource.close();
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      source?.close();
     };
   }, [roomId]);
 
@@ -60,6 +89,12 @@ export default function LiveMonitoringPage({ params }: { params: Promise<{ roomI
 
       <div className="flex-1 p-4 md:p-6 z-10 relative mt-20 max-w-[1600px] mx-auto w-full">
         <BackButton fallbackRoute={`/enterprise/rooms/${roomId}`} className="mb-4" />
+
+        {streamError && (
+          <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+            {streamError}
+          </div>
+        )}
         
         <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-8">
           <div>

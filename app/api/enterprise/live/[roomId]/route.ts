@@ -1,6 +1,6 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { interviewSessions, replayEvents, roomCandidates, behavioralTelemetry } from "@/lib/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, ne } from "drizzle-orm";
 import { requireRoomAccess } from "@/lib/auth/api-guard";
 
 export const dynamic = "force-dynamic";
@@ -20,9 +20,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ room
     const stream = new ReadableStream({
       async start(controller) {
         let lastChecksum = "";
+        let closed = false;
+
+        const safeClose = () => {
+          if (closed) return;
+          closed = true;
+          try { controller.close(); } catch { /* already closed by the runtime */ }
+        };
 
         const fetchLiveState = async () => {
-          try {
             // Fetch active candidates in this room
             const activeCandidates = await db.select({
               sessionId: roomCandidates.sessionId,
@@ -75,9 +81,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ room
                 .limit(1);
               const latestTelemetry = latestTelemetryRec[0];
 
-              // 4. Fetch all timeline events (excluding autosave)
-              const allEvents = await db.select().from(replayEvents).where(eq(replayEvents.sessionId, cand.sessionId)).orderBy(desc(replayEvents.createdAt));
-              const normalEvents = allEvents.filter(e => e.eventType !== 'autosave');
+              // 4. Recent timeline events. This used to select EVERY replay
+              // event for the session with no limit, on a 1.5s timer — the row
+              // count grows for the whole interview, so both the query and the
+              // JSON pushed to the browser grew without bound. Filter autosave
+              // rows in SQL and cap the window.
+              const normalEvents = await db.select()
+                .from(replayEvents)
+                .where(
+                  and(
+                    eq(replayEvents.sessionId, cand.sessionId),
+                    ne(replayEvents.eventType, 'autosave')
+                  )
+                )
+                .orderBy(desc(replayEvents.createdAt))
+                .limit(200);
 
               return {
                 sessionId: cand.sessionId,
@@ -98,18 +116,45 @@ export async function GET(request: Request, { params }: { params: Promise<{ room
               lastChecksum = currentJson;
               controller.enqueue(encoder.encode(`data: ${currentJson}\n\n`));
             }
-          } catch (err) {
-            console.error("[Live SSE Fetch Error]:", err);
-          }
         };
 
-        await fetchLiveState();
-        const interval = setInterval(fetchLiveState, 1500);
+        // A self-scheduling loop, NOT setInterval. setInterval fired every
+        // 1500ms regardless of whether the previous cycle had finished. Each
+        // cycle runs four sequential queries PER active candidate, so on any
+        // database latency the cycles overlapped and pending work accumulated
+        // until the process exhausted memory.
+        const POLL_MS = 2500;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let consecutiveFailures = 0;
+
+        const tick = async () => {
+          if (closed || request.signal.aborted) return safeClose();
+
+          try {
+            await fetchLiveState();
+            consecutiveFailures = 0;
+          } catch (err) {
+            consecutiveFailures++;
+            console.error(`[Live SSE] update failed (${consecutiveFailures}):`, err);
+            if (consecutiveFailures >= 5) {
+              console.error("[Live SSE] giving up after 5 consecutive failures");
+              return safeClose();
+            }
+          }
+
+          if (closed || request.signal.aborted) return safeClose();
+          timer = setTimeout(tick, POLL_MS * Math.max(1, consecutiveFailures));
+        };
 
         request.signal.addEventListener("abort", () => {
-          clearInterval(interval);
-          controller.close();
+          if (timer) clearTimeout(timer);
+          safeClose();
         });
+
+        await tick();
+      },
+      cancel() {
+        // Consumer disconnected; the abort listener stops the loop.
       }
     });
 

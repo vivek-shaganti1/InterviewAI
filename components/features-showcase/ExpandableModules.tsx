@@ -177,27 +177,32 @@ function AnimatedScore({ score }: { score: number }) {
   const [current, setCurrent] = useState(0);
 
   React.useEffect(() => {
-    let startTime: number;
+    // Same defect as ImpactMetrics: the frame id was discarded, so switching
+    // modules stacked a fresh rAF loop on top of every previous one and each
+    // survivor kept calling setState every frame.
+    let frame = 0;
+    let startTime: number | undefined;
     const duration = 1000;
-    
+
     const animate = (timestamp: number) => {
-      if (!startTime) startTime = timestamp;
+      if (startTime === undefined) startTime = timestamp;
       const progress = timestamp - startTime;
       const percentage = Math.min(progress / duration, 1);
-      
+
       // Easing function for smooth deceleration
       const easeOutQuart = 1 - Math.pow(1 - percentage, 4);
-      
+
       setCurrent(score * easeOutQuart);
 
       if (percentage < 1) {
-        requestAnimationFrame(animate);
+        frame = requestAnimationFrame(animate);
       } else {
         setCurrent(score);
       }
     };
 
-    requestAnimationFrame(animate);
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
   }, [score]);
 
   return <span>{current.toFixed(1)}</span>;

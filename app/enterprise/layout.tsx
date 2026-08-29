@@ -55,6 +55,13 @@ const playFeedbackSound = (type: "hover" | "click") => {
     osc.connect(gain);
     gain.connect(ctx.destination);
 
+    // Every hover built two AudioNodes wired into the destination and never
+    // tore them down. The oscillator stopped, but the graph kept growing for
+    // the lifetime of the page.
+    osc.onended = () => {
+      try { osc.disconnect(); gain.disconnect(); } catch { /* already torn down */ }
+    };
+
     if (type === "hover") {
       osc.frequency.setValueAtTime(1400, ctx.currentTime);
       gain.gain.setValueAtTime(0.003, ctx.currentTime);

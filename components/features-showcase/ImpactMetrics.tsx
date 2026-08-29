@@ -11,23 +11,30 @@ function AnimatedNumber({ value, suffix = "", duration = 2, decimals = 0 }: { va
   useEffect(() => {
     if (!isInView) return;
 
-    let startTime: number;
+    // The frame handle was never retained, so nothing could cancel the chain.
+    // Each re-run of this effect started an ADDITIONAL rAF loop, and every loop
+    // called setCurrent on every frame — so the render load compounded instead
+    // of being replaced.
+    let frame = 0;
+    let startTime: number | undefined;
+
     const animate = (timestamp: number) => {
-      if (!startTime) startTime = timestamp;
+      if (startTime === undefined) startTime = timestamp;
       const progress = timestamp - startTime;
       const percentage = Math.min(progress / (duration * 1000), 1);
-      
+
       const easeOutQuart = 1 - Math.pow(1 - percentage, 4);
       setCurrent(value * easeOutQuart);
 
       if (percentage < 1) {
-        requestAnimationFrame(animate);
+        frame = requestAnimationFrame(animate);
       } else {
         setCurrent(value);
       }
     };
 
-    requestAnimationFrame(animate);
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
   }, [isInView, value, duration]);
 
   return (

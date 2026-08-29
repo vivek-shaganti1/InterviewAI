@@ -105,21 +105,48 @@ export function RoomDetailClient({ room: initialRoom, candidates, skillBreakdown
   // Real-Time SSE Status Engine
   React.useEffect(() => {
     if (!room?.id) return;
-    const eventSource = new EventSource(`/api/realtime?roomId=${room.id}`);
-    
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (Array.isArray(data)) {
-          setCandsList(data);
+
+    // Bounded reconnect: the default EventSource behaviour retries forever, so
+    // a failing endpoint became a reconnect storm against an already-struggling
+    // server. There was also no onerror handler at all here.
+    const MAX_RETRIES = 5;
+    let retries = 0;
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const connect = () => {
+      if (cancelled) return;
+      const eventSource = new EventSource(`/api/realtime?roomId=${room.id}`);
+      source = eventSource;
+
+      eventSource.onmessage = (event) => {
+        retries = 0;
+        try {
+          const data = JSON.parse(event.data);
+          if (Array.isArray(data)) {
+            setCandsList(data);
+          }
+        } catch (err) {
+          console.error("[Realtime SSE Update Error]:", err);
         }
-      } catch (err) {
-        console.error("[Realtime SSE Update Error]:", err);
-      }
+      };
+
+      eventSource.onerror = () => {
+        eventSource.close();
+        if (cancelled || retries >= MAX_RETRIES) return;
+        const delay = Math.min(30000, 1000 * 2 ** retries);
+        retries++;
+        retryTimer = setTimeout(connect, delay);
+      };
     };
 
+    connect();
+
     return () => {
-      eventSource.close();
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      source?.close();
     };
   }, [room?.id]);
 
