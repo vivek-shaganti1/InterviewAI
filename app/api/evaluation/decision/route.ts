@@ -302,7 +302,11 @@ Return strictly valid JSON matching this structure:
         let decisionLabel: string;
 
         if (!hasEvidence) {
-            const reason = "Insufficient evidence: the candidate submitted no answers and no coding attempts. Manual review required.";
+            // Answers that exist but could not be scored (the AI was unavailable)
+            // are not the same as no answers, and the reviewer must be told so.
+            const reason = unscoredAnswers > 0
+                ? `The candidate answered ${unscoredAnswers} question${unscoredAnswers === 1 ? "" : "s"}, but none could be scored because the AI evaluation was unavailable. Read the answers below and decide manually.`
+                : "Insufficient evidence: the candidate submitted no answers and no coding attempts. Manual review required.";
             structuredResult = fallbackDecision(reason);
             decisionLabel = "Needs Review";
         } else {

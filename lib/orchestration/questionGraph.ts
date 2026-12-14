@@ -52,15 +52,27 @@ export async function generateNextQuestion(
             // made the behavioral count negative and dropped the coding round
             // (e.g. 4 questions: behavioral -2, no coding even when enabled).
             const availableSlots = Math.max(0, totalQuestions - 2);
+            const counts: Record<string, number> = { technical: 0, coding: 0, resume: 0, behavioral: 0, sysDesign: 0 };
+            let left = availableSlots;
+
+            // The recruiter's "Number of Coding Questions" is reserved first,
+            // as far as the slots allow. Before, the single middle slot of a
+            // 3-question interview always went to a technical question, so a
+            // room with the coding round enabled asked no coding question.
+            const requestedCoding = codingEnabled ? Number(roomConfig?.numberOfCodingQuestions) : 0;
+            const fixedCoding = codingEnabled && Number.isFinite(requestedCoding) && requestedCoding > 0;
+            if (fixedCoding) {
+                counts.coding = Math.min(Math.floor(requestedCoding), left);
+                left -= counts.coding;
+            }
+
             const phases: Array<{ key: "technical" | "coding" | "resume" | "behavioral" | "sysDesign"; weight: number }> = [
                 { key: "technical", weight: 0.35 },
-                ...(codingEnabled ? [{ key: "coding" as const, weight: 0.20 }] : []),
+                ...(codingEnabled && !fixedCoding ? [{ key: "coding" as const, weight: 0.20 }] : []),
                 { key: "resume", weight: 0.15 },
                 { key: "behavioral", weight: 0.15 },
                 { key: "sysDesign", weight: 0.15 },
             ];
-            const counts: Record<string, number> = { technical: 0, coding: 0, resume: 0, behavioral: 0, sysDesign: 0 };
-            let left = availableSlots;
             for (const ph of phases) {
                 if (left <= 0) break;
                 counts[ph.key] = 1;

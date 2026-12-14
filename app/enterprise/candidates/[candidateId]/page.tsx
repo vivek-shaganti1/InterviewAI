@@ -45,6 +45,8 @@ const PROCTORING_EVENT_TYPES = [
     "fullscreen_exit", "returned_fullscreen", "entered_fullscreen", "tab_switch", "returned_tab",
     "focus_loss", "focus_regained", "focus_loss_duration", "copy_attempt", "paste_attempt",
     "cut_attempt", "right_click_attempt",
+    // Gaze flags from the in-browser eye tracker (lib/proctoring/gazeTracker.ts).
+    "gaze_away_sustained", "gaze_reading_pattern", "face_missing", "multiple_faces",
 ];
 
 export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
@@ -502,6 +504,10 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                           paste_attempt: "Paste Attempt",
                                           cut_attempt: "Cut Attempt",
                                           right_click_attempt: "Right Click Attempt",
+                                          gaze_away_sustained: "Looked Away From Screen",
+                                          gaze_reading_pattern: "Repeated Downward Glances",
+                                          face_missing: "Face Not Visible",
+                                          multiple_faces: "Multiple Faces",
                                         };
                                         const label = typeLabels[evt.eventType] || evt.eventType;
                                         return (

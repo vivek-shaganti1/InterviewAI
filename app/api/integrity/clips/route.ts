@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   const sessionId = req.nextUrl.searchParams.get("sessionId");
-  const auth = await requireSessionAccess(sessionId);
+  const auth = await requireSessionAccess(sessionId, { preferOrg: true });
   if (auth.response) return auth.response;
   // Recruiter-only. A candidate never sees their own clips or flags.
   if (auth.access.via !== "org") {

@@ -115,7 +115,11 @@ export type SessionAccess = {
  * another tenant's transcripts, scores and resume text.
  */
 export async function requireSessionAccess(
-  sessionId: string | null | undefined
+  sessionId: string | null | undefined,
+  // Recruiter-only routes pass preferOrg so that a team member who is also the
+  // session's candidate (for example a recruiter testing their own room) is
+  // treated as the org. Candidate-only routes keep the default order.
+  opts: { preferOrg?: boolean } = {}
 ): Promise<
   { access: SessionAccess; response?: never } | { access?: never; response: NextResponse }
 > {
@@ -144,11 +148,12 @@ export async function requireSessionAccess(
   if (!session) return { response: authError("Session not found", 404) };
 
   // Path 1: the candidate themselves.
-  if (
+  const isCandidate = !!(
     session.candidateEmail &&
     user.email &&
     session.candidateEmail.toLowerCase() === user.email.toLowerCase()
-  ) {
+  );
+  if (isCandidate && !opts.preferOrg) {
     return {
       access: {
         sessionId: session.id,
@@ -180,6 +185,17 @@ export async function requireSessionAccess(
         organizationId: session.organizationId,
         candidateId: session.candidateId,
         via: "org",
+      },
+    };
+  }
+
+  if (isCandidate) {
+    return {
+      access: {
+        sessionId: session.id,
+        organizationId: session.organizationId,
+        candidateId: session.candidateId,
+        via: "candidate",
       },
     };
   }

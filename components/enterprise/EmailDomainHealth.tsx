@@ -66,7 +66,7 @@ export default function EmailDomainHealth() {
                 data.ready ? "bg-accent-green/10 text-accent-green" : "bg-red-500/10 text-red-400"
               }`}
             >
-              {data.ready ? "Ready to send" : "Not verified: emails will bounce"}
+              {data.ready ? "DNS records found" : "DNS records missing: emails will bounce"}
             </span>
           )}
         </div>
@@ -118,6 +118,13 @@ export default function EmailDomainHealth() {
               ))}
             </tbody>
           </table>
+          {data.ready && (
+            <p className="p-4 text-xs text-brand-fg/60 border-t border-white/5">
+              All required DNS records are in place. This check reads public DNS only; it cannot see whether Resend has
+              verified the domain. If invites still show &quot;Domain Rejected&quot;, open Resend → Domains and press Verify.
+              Checked {new Date(data.checkedAt).toLocaleTimeString()}.
+            </p>
+          )}
           {!data.ready && (
             <p className="p-4 text-xs text-brand-fg/60 border-t border-white/5">
               Add the missing records in your DNS provider (Cloudflare: DNS → Records, proxy status &quot;DNS only&quot;),
