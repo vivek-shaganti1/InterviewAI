@@ -185,7 +185,21 @@ export async function POST(req: Request) {
             }
         }
 
-        // 3. Update room Candidate status
+        // 3. Update room Candidate status.
+        // Only the invite email speaks for the candidate's invite status, and
+        // only before they have joined. The completion and report emails used
+        // to reach this code too, so when they bounced a candidate who had
+        // just finished was flipped to "bounced" (shown as "Delivery failed",
+        // dropped from capacity and completion counts).
+        const INVITE_EMAIL_TYPES = ["interview_link", "invitation", "reminder"];
+        const PRE_JOIN_STATUSES = ["invited", "delivered", "opened", "bounced", "failed"];
+        if (
+            resolvedCandidateRecord &&
+            (!INVITE_EMAIL_TYPES.includes(emailLog.emailType) || !PRE_JOIN_STATUSES.includes(resolvedCandidateRecord.status))
+        ) {
+            console.log(`[Resend Webhook] ${emailLog.emailType} event for candidate in status ${resolvedCandidateRecord.status}; candidate status left unchanged.`);
+            resolvedCandidateRecord = null;
+        }
         if (resolvedCandidateRecord) {
             const candidate = resolvedCandidateRecord;
             const candidateUpdate: any = {};

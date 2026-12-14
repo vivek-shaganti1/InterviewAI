@@ -191,13 +191,42 @@ export async function runQuestionGeneratorAgent(
         (safe.skills as string[])?.[0] ||
         null;
 
+      // Phase-appropriate last-resort questions. Each is used once: the
+      // first unused one wins, so a run of AI failures no longer repeats the
+      // same question (a live test got the same text as Q2 and Q4).
+      const alreadyAsked = new Set(askedQuestions.map((q: any) => String(q).slice(0, 120)));
+      const pickUnused = (options: string[]) =>
+        options.find(o => !alreadyAsked.has(o.slice(0, 120))) ?? options[options.length - 1];
+
+      if (targetState === InterviewState.CLOSING) {
+        return {
+          current_state: targetState,
+          question_text: "Thank you for taking the time to interview with us today. Do you have any questions for me about the role, the team, or next steps?",
+          expected_answer_keywords: ["questions", "team", "role", "next steps"],
+          complexity: 1,
+          is_follow_up: false,
+          question_type: "text" as const,
+          coding_metadata: undefined
+        };
+      }
+
+      const genericText = pickUnused([
+        "Walk me through the most technically demanding system you have owned end to end: the constraint that drove the design, the trade-off you were least comfortable with, and what you would change today.",
+        "Tell me about a production incident you helped resolve: how you found the root cause, what you changed, and how you made sure it did not happen again.",
+        "Describe how you would design and test an API endpoint that must stay correct under concurrent requests. What failure cases would you plan for?",
+        "Tell me about a time you had to make a performance improvement. How did you measure the problem, what did you change, and what was the result?",
+      ]);
+
       const fallbackText = questionType === "coding"
         ? (anchor
             ? `Implement, in the editor panel, a solution to a problem you would have hit while working on ${anchor}: given a stream of records, deduplicate them while preserving first-seen order under a fixed memory budget. State your complexity.`
             : "Implement a function in the editor panel that deduplicates a stream of records while preserving first-seen order under a fixed memory budget. State your time and space complexity.")
         : (anchor
-            ? `You listed ${anchor}. Walk me through its architecture — the specific trade-off you were least comfortable with, why you chose it, and what you would change to meet the scale this role requires.`
-            : "Walk me through the most technically demanding system you have owned end to end: the constraint that drove the design, the trade-off you were least comfortable with, and what you would change today.");
+            ? pickUnused([
+                `You listed ${anchor}. Walk me through its architecture — the specific trade-off you were least comfortable with, why you chose it, and what you would change to meet the scale this role requires.`,
+                genericText,
+              ])
+            : genericText);
 
       return {
         current_state: targetState,

@@ -144,6 +144,16 @@ export async function generateNextQuestion(
             candidateMemory
         );
 
+        // The question text and the editor's problem come from different
+        // agents and could disagree (the interviewer asked one problem while
+        // the editor showed another). For coding, the problem the editor
+        // shows is the question.
+        if (questionType === "coding" && codingMetadata?.title) {
+            nextQ.question_text =
+                `Coding challenge: ${codingMetadata.title}. ${String(codingMetadata.description || "").trim()} ` +
+                `Solve it in the editor, run it against the example, then explain your approach and its time and space complexity.`;
+        }
+
         return nextQ;
     });
 }
