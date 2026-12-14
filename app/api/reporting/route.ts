@@ -17,6 +17,10 @@ export async function POST(req: Request) {
         if (session.id) {
             const access = await requireSessionAccess(session.id);
             if (access.response) return access.response;
+            // Recruiter reports are for the hiring team only.
+            if (access.access.via === "candidate") {
+                return NextResponse.json({ error: "Not available" }, { status: 403 });
+            }
         } else {
             const userAuth = await requireUser();
             if (userAuth.response) return userAuth.response;

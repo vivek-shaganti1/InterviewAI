@@ -11,7 +11,6 @@ import FeedbackCard from "@/components/ui/FeedbackCard";
 import QuestionCard from "@/components/ui/QuestionCard";
 import VoiceButton from "@/components/ui/VoiceButton";
 import WebcamAnalyzer from "@/components/ui/WebcamAnalyzer";
-import RecruiterReportComponent from "@/components/ui/RecruiterReport";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import Navbar from "@/components/ui/Navbar";
 import CodeEditorPanel, { ExecutionResult } from "@/components/ui/CodeEditorPanel";
@@ -20,7 +19,6 @@ import ResumeUploader from "@/components/ui/ResumeUploader";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 import { type InterviewSession, InterviewState } from "@/lib/orchestration/types";
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
-import type { RecruiterReport } from "@/lib/reporting/types";
 import { motion } from "framer-motion";
 import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
@@ -242,7 +240,6 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         candidate_performance_score: 50,
         history: []
     });
-    const [recruiterReport, setRecruiterReport] = useState<RecruiterReport | null>(null);
     const [answer, setAnswer] = useState("");
     const [score, setScore] = useState("");
     const [evaluating, setEvaluating] = useState(false);
@@ -403,46 +400,17 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     };
 
     /**
-     * Generates the recruiter report and, critically, calls /api/evaluation/decision
+     * Calls /api/evaluation/decision,
      * which is the only code path that flips the session to `completed`, writes the
      * hiringDecisions row and sends the completion email.
      */
     const finalizeInterview = async (finalSession: InterviewSession) => {
         setAiMood("Finalizing Unified Hiring Decision...");
 
-        // The candidate-facing report and the hiring decision are independent,
-        // so they run together instead of one after the other.
-        const reportTask = (async () => {
-            try {
-                // The reporting route reads `history[].evaluation`; without it the model
-                // is handed [null, null, ...] and reports on nothing.
-                const historyWithEvaluations = finalSession.history.map((h, idx) => ({
-                    ...h,
-                    evaluation: allEvaluations[idx] ?? null,
-                }));
-
-                const rResponse = await fetch("/api/reporting", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        session: { ...finalSession, history: historyWithEvaluations },
-                        scores: allEvaluations,
-                        telemetry: {
-                            focus_score: eyeContactScore ?? 0,
-                            cheating_risk: cheatingRisk === "High" ? 100 : 0,
-                            stress_level: 20,
-                        },
-                    }),
-                });
-                const rData = await rResponse.json();
-                if (rData.success) {
-                    setRecruiterReport(rData.report);
-                }
-            } catch (reportErr) {
-                console.error("Failed to generate recruiter report:", reportErr);
-            }
-        })();
-
+        // The recruiter report is not generated here any more: candidates must
+        // not see the hiring decision, scores or recruiter notes, and the report
+        // was never saved, so generating it only for this screen wasted an LLM
+        // call. Recruiters see the stored decision on the candidate page.
         // /api/evaluation/decision is the only code that marks the session
         // completed, writes the hiring decision and sends the completion email.
         const decisionTask = (async () => {
@@ -468,7 +436,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             }
         })();
 
-        await Promise.all([reportTask, decisionTask]);
+        await decisionTask;
         setInterviewFinished(true);
         setAiMood("Interview completed successfully");
     };
@@ -1125,31 +1093,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             Interview Completed!
                         </h1>
                         <p className="text-sm md:text-base text-brand-fg/60 font-medium max-w-lg mx-auto mt-3">
-                            Thank you for completing the interview. Your answers and performance telemetry have been securely evaluated.
+                            Thank you for completing the interview. Your responses have been submitted to the hiring team.
                         </p>
-
-                        {recruiterReport && (
-                            <div className="mt-8 text-left rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-6 space-y-3">
-                                <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70">Executive Summary</p>
-                                <p className="text-sm text-brand-fg/80 leading-relaxed whitespace-pre-wrap">
-                                    {recruiterReport.executive_summary || "No summary was generated for this interview."}
-                                </p>
-                                {recruiterReport.risk_assessment && (
-                                    <p className="text-xs text-brand-fg/60 leading-relaxed">
-                                        <span className="font-bold uppercase tracking-wider text-brand-fg/70">Risk: </span>
-                                        {recruiterReport.risk_assessment}
-                                    </p>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="mt-8 text-left">
-                            <RecruiterReportComponent
-                                evaluations={allEvaluations}
-                                candidateName={candidateName}
-                                sessionId={sessionId}
-                            />
-                        </div>
+                        <p className="text-sm text-brand-fg/50 max-w-lg mx-auto mt-4">
+                            The team will review your interview and contact you about next steps. You can close this window.
+                        </p>
 
                         <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
                             <button
@@ -1343,9 +1291,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
                             {/* Progress Indicator Pill */}
                              <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-accent-green/20 px-4 py-1.5 text-xs font-semibold text-brand-fg/80 shadow-[0_0_15px_rgba(0,255,135,0.1)]">
-                                 <span>Question {currentQuestion + 1} / {roomConfig?.questionCount || 10}</span>
+                                 <span>{currentQuestion >= (roomConfig?.questionCount || 10) ? "Closing" : `Question ${currentQuestion + 1} / ${roomConfig?.questionCount || 10}`}</span>
                                  <span className="text-brand-fg/30">|</span>
-                                 <span className="text-accent-green">{Math.round((currentQuestion / (roomConfig?.questionCount || 10)) * 100)}% Progress</span>
+                                 <span className="text-accent-green">{Math.min(100, Math.round((currentQuestion / (roomConfig?.questionCount || 10)) * 100))}% Progress</span>
                                  <span className="text-brand-fg/30">|</span>
                                  <span>{Math.max(0, (roomConfig?.questionCount || 10) - currentQuestion)} Remaining ({Math.max(1, Math.round((Math.max(0, (roomConfig?.questionCount || 10) - currentQuestion)) * 1.5))} mins est.)</span>
                              </div>

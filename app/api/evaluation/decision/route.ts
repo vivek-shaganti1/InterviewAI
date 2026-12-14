@@ -409,6 +409,11 @@ Return strictly valid JSON matching this structure:
             }
         });
 
+        // Candidates finalize their own interview through this route, but must
+        // not receive the hiring decision, scores or recruiter notes.
+        if (auth.access.via === "candidate") {
+            return NextResponse.json({ success: true });
+        }
         return NextResponse.json({
             success: true,
             decision: { ...structuredResult, decision: decisionLabel }
