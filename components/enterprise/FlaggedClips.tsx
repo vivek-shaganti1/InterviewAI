@@ -171,6 +171,9 @@ export default function FlaggedClips({ sessionId }: { sessionId: string | null |
           {gaze.calibrated === false && gaze.mode === "gaze" && (
             <p className="text-[10px] text-brand-fg/40">Calibration did not complete; default gaze centre used.</p>
           )}
+          <a href="/enterprise/settings/gaze-check" className="block text-[10px] text-accent-green hover:underline pt-1">
+            Check gaze tracking with your own webcam
+          </a>
         </div>
       )}
 

@@ -22,17 +22,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
+import { analyzeFrame, createFaceLandmarker } from "@/lib/proctoring/landmarker";
 import WebcamPanel, { type CameraStatus, type TrackingStatus } from "@/components/ui/WebcamPanel";
 import {
   DEFAULT_CALIBRATION,
   GazeCalibrator,
   GazeSmoother,
-  blendshapeGaze,
   classifyGaze,
-  computeEyeFeatures,
   gazeAngles,
-  headPoseFromLandmarks,
-  headPoseFromMatrix,
   type Calibration,
   type GazeDirection,
   type GazeFeatures,
@@ -60,53 +57,6 @@ const EMIT_INTERVAL_MS = 1000; // aggregated update to the page (which throttles
 const SUMMARY_INTERVAL_MS = 60_000; // aggregated gaze metrics -> replay_events
 const SUSPICION_WINDOW_MS = 30_000;
 const CLIP_BITRATE = 300_000;
-
-// Pinned to the installed @mediapipe/tasks-vision version. The self-hosted
-// copy in public/models/mediapipe/wasm must come from the same version.
-const MEDIAPIPE_VERSION = "0.10.35";
-const LOCAL_WASM = "/models/mediapipe/wasm";
-const LOCAL_MODEL = "/models/mediapipe/face_landmarker.task";
-const CDN_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const CDN_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-
-type WasmFileset = Parameters<typeof FaceLandmarker.createFromOptions>[0];
-
-async function createFaceLandmarker(): Promise<FaceLandmarker> {
-  const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-  const simd = await FilesetResolver.isSimdSupported().catch(() => true);
-  const name = simd ? "vision_wasm_internal" : "vision_wasm_nosimd_internal";
-
-  const attempts: { fileset: WasmFileset; model: string; delegate: "GPU" | "CPU" }[] = [];
-  if (simd) {
-    // Self-hosted (same origin, no third-party request). Only the SIMD build is
-    // shipped; every current browser supports WASM SIMD.
-    const local = { wasmLoaderPath: `${LOCAL_WASM}/${name}.js`, wasmBinaryPath: `${LOCAL_WASM}/${name}.wasm` };
-    attempts.push({ fileset: local, model: LOCAL_MODEL, delegate: "GPU" });
-    attempts.push({ fileset: local, model: LOCAL_MODEL, delegate: "CPU" });
-  }
-  const cdn = { wasmLoaderPath: `${CDN_WASM}/${name}.js`, wasmBinaryPath: `${CDN_WASM}/${name}.wasm` };
-  attempts.push({ fileset: cdn, model: CDN_MODEL, delegate: "CPU" });
-
-  let lastErr: unknown = null;
-  for (const a of attempts) {
-    try {
-      return await FaceLandmarker.createFromOptions(a.fileset, {
-        baseOptions: { modelAssetPath: a.model, delegate: a.delegate },
-        runningMode: "VIDEO",
-        numFaces: 2, // 2 so a second person in frame is detected
-        minFaceDetectionConfidence: 0.5,
-        minFacePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-        outputFaceBlendshapes: true,
-        outputFacialTransformationMatrixes: true,
-      });
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  throw lastErr ?? new Error("FaceLandmarker could not be created");
-}
 
 type FaceCounter = (video: HTMLVideoElement) => Promise<number>;
 
@@ -406,19 +356,7 @@ const WebcamAnalyzer = React.memo(function WebcamAnalyzer({ onAnalysisUpdate, on
           lastVideoTs = ts;
           const res = landmarker.detectForVideo(video, ts);
           detectErrors = 0;
-          const faces = res.faceLandmarks?.length ?? 0;
-          let features: GazeFeatures | null = null;
-          if (faces >= 1) {
-            const lm = res.faceLandmarks[0];
-            const eye = computeEyeFeatures(lm);
-            if (eye) {
-              features = {
-                eye,
-                head: headPoseFromMatrix(res.facialTransformationMatrixes?.[0]?.data) ?? headPoseFromLandmarks(lm),
-                blend: blendshapeGaze(res.faceBlendshapes?.[0]?.categories),
-              };
-            }
-          }
+          const { faces, features } = analyzeFrame(res);
           consume(faces, features);
         } catch (err) {
           if (++detectErrors === 10) {
