@@ -15,7 +15,6 @@ import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import Navbar from "@/components/ui/Navbar";
 import CodeEditorPanel, { ExecutionResult } from "@/components/ui/CodeEditorPanel";
 import { RuntimeErrorBoundary } from "@/components/system/RuntimeErrorBoundary";
-import ResumeUploader from "@/components/ui/ResumeUploader";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 import { type InterviewSession, InterviewState } from "@/lib/orchestration/types";
 import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
@@ -108,6 +107,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 const data = await res.json();
                 if (cancelled) return;
 
+                if (data.error === "INTERVIEW_COMPLETED") {
+                    setInterviewFinished(true);
+                    setSessionLoading(false);
+                    return;
+                }
                 if (data.error === "ROOM_PAUSED") {
                     setRoomPaused(true);
                     setSessionLoading(false);
@@ -241,6 +245,8 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         history: []
     });
     const [answer, setAnswer] = useState("");
+    const answerRef = useRef("");
+    answerRef.current = answer;
     const [score, setScore] = useState("");
     const [evaluating, setEvaluating] = useState(false);
     const [currentQuestion, setCurrentQuestion] = useState(0);
@@ -375,10 +381,16 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     }, [session?.id]);
 
+    // The editor reports its running totals on every keystroke. Only a new
+    // paste is an event; before, one paste logged a "paste_attempt" on every
+    // keystroke that followed it.
+    const lastPasteCountRef = useRef(0);
     const handleTelemetryUpdate = useCallback((data: any) => {
-        if (data.pasteCount > 0) {
+        const count = Number(data?.pasteCount) || 0;
+        if (count > lastPasteCountRef.current) {
+            lastPasteCountRef.current = count;
             setCheatingRisk("High");
-            postProctoringEvent("paste_attempt", { pasteCount: data.pasteCount });
+            postProctoringEvent("paste_attempt", { pasteCount: count });
         }
     }, [postProctoringEvent]);
 
@@ -443,6 +455,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     const evaluateAnswer = async (submittedAnswer?: string) => {
         if (isEvaluatingRef.current) return;
+        // Only the newest, not-yet-scored question can be answered. Voice
+        // auto-submit used to fire while re-reading an earlier question, which
+        // appended a second answer and skipped a slot.
+        if (currentQuestion !== questions.length - 1 || hasEvaluatedCurrent) return;
         const currentAnswer = typeof submittedAnswer === "string" ? submittedAnswer : answer;
         if (!questions[currentQuestion]) {
             setNotice("The next question is still being prepared. Please wait a moment.");
@@ -592,6 +608,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     const evaluateCode = async (submittedCode: string, language: string, executionResult: ExecutionResult | null) => {
         if (isEvaluatingRef.current) return;
+        // One submission per coding question (the button stayed live after a
+        // review came back, so a second click scored the question twice).
+        if (currentQuestion !== questions.length - 1 || hasEvaluatedCurrent) return;
         if (!blueprint || !session) {
             setNotice("The interview session is still loading. Please wait a moment and try again.");
             return;
@@ -711,9 +730,21 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     };
 
+    // Text the candidate had typed before the mic opened. Spoken words are
+    // appended to it instead of replacing it.
+    const typedBeforeVoiceRef = useRef("");
+    const withTypedPrefix = (spoken: string) => {
+        const typed = typedBeforeVoiceRef.current.trim();
+        return typed ? `${typed} ${spoken}`.trim() : spoken;
+    };
+
     const handleSilenceDetected = (finalPayload: string) => {
-        setAnswer(finalPayload);
-        evaluateAnswer(finalPayload);
+        const combined = withTypedPrefix(finalPayload);
+        setAnswer(combined);
+        // A pause while thinking aloud on a coding question is not an answer:
+        // the code is submitted from the editor.
+        if (currentQuestionMeta?.question_type === "coding" || isCodingMode) return;
+        evaluateAnswer(combined);
     };
 
     const {
@@ -727,9 +758,15 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     } = useConversationalVoice(handleSilenceDetected);
 
     useEffect(() => {
+        if (isListening) typedBeforeVoiceRef.current = answerRef.current;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isListening]);
+
+    useEffect(() => {
         if (isListening && liveTranscript) {
-            setAnswer(liveTranscript);
+            setAnswer(withTypedPrefix(liveTranscript));
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [liveTranscript, isListening]);
 
     useEffect(() => {
@@ -888,7 +925,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             handedOff = true;
             setIsSpeaking(false);
             if (fallbackTimer) clearTimeout(fallbackTimer);
-            if (!isListening) startListening();
+            // Open the mic only for the newest unanswered, non-coding question.
+            const isLatest = currentQuestion === questions.length - 1;
+            const isCoding = currentQuestionMeta?.question_type === "coding";
+            if (isLatest && !isCoding && !hasEvaluatedCurrent && !isListening) startListening();
         };
 
         const style =
@@ -962,12 +1002,13 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentQuestion, questions[currentQuestion], sessionLoading, interviewFinished, roomPaused]);
 
-    // Periodically sync session state & telemetry to the database (every 5 seconds)
-    useEffect(() => {
-        if (!session || !session.id) return;
-
-        const syncInterval = setInterval(async () => {
-            try {
+    // Periodically sync session state & telemetry to the database (every 5 seconds).
+    // The payload is rebuilt from the latest render through a ref. The interval
+    // used to list timeLeft (which changes every second) as a dependency, so it
+    // was torn down before its first 5 s tick and the live monitor got nothing.
+    const buildLiveSnapshotRef = useRef<() => any>(() => null);
+    buildLiveSnapshotRef.current = () => {
+        if (!session) return null;
                 const confidenceVal = voiceConfidence === "Strong" ? 90 : voiceConfidence === "Moderate" ? 70 : 40;
                 
                 const speakingSeconds = telemetry.speakingSeconds;
@@ -1005,15 +1046,24 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     ]).flat()
                 };
 
-                await syncSessionStateAction(session.id!, telemetryPayload);
+        return telemetryPayload;
+    };
+
+    useEffect(() => {
+        if (!session?.id) return;
+        const id = session.id;
+        const syncInterval = setInterval(async () => {
+            try {
+                const telemetryPayload = buildLiveSnapshotRef.current();
+                if (!telemetryPayload) return;
+                await syncSessionStateAction(id, telemetryPayload);
             } catch (err) {
                 console.error("Telemetry sync failed:", err);
             }
         }, 5000);
 
         return () => clearInterval(syncInterval);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [session?.id, session?.state, session?.history, voiceConfidence, eyeContactScore, cheatingRisk, questions, currentQuestion, difficulty, timeLeft, isSpeaking, isListening, speechPace, energyLevel, isFullScreen, avgResponseTime, integrity.violations, telemetry.speakingSeconds]);
+    }, [session?.id]);
 
     // Proctoring is driven entirely by useAssessmentIntegrity above. A second,
     // duplicate listener set used to live here, which double-counted every
@@ -1161,41 +1211,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                             </div>
                         </div>
 
-                        <motion.button
-                            whileHover={{ scale: 1.02, boxShadow: "0 0 25px rgba(0,255,135,0.4)" }}
-                            whileTap={{ scale: 0.98 }}
-                            onClick={generateQuestions}
-                            disabled={!role || loading}
-                            className="group relative flex w-full items-center justify-center rounded-2xl bg-brand-fg text-brand-bg px-5 py-3 text-sm font-semibold shadow-[0_0_15px_rgba(0,255,135,0.2)] transition-all duration-300 disabled:opacity-50 disabled:pointer-events-none"
-                        >
-                            <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-accent-green via-accent-emerald to-accent-green bg-[size:200%] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none" />
-                            <span className="relative z-10 group-hover:text-white transition-colors duration-300 flex items-center gap-2">
-                                {loading ? (
-                                    <>
-                                        <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full" />
-                                        Generating...
-                                    </>
-                                ) : "Generate Questions"}
-                            </span>
-                        </motion.button>
+                        {/* Candidates cannot regenerate questions or swap their resume
+                            mid-interview: "Generate Questions" reset the interview to Q1
+                            and re-rolled the question set, and a second resume upload
+                            changed what every later agent read. Both are set before the
+                            interview by the room and the invite. */}
                         <div>
-                            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-fg/50">
-                                Upload Resume
-                            </p>
-                            <ResumeUploader
-                                candidateId={candidateId}
-                                organizationId={organizationId}
-                                sessionId={sessionId}
-                                onIntelligenceReady={(data, text) => {
-                                    setCandidateIntelligence(data);
-                                    setResumeText(text);
-                                }}
-                            />
-                            {candidateIntelligence && (
-                                <div className="mt-2 text-xs text-accent-green font-mono">
-                                    ✓ Profile extracted: {candidateIntelligence.candidate_profile.name}
-                                </div>
-                            )}
                             {roomConfig?.jobDescription ? (
                                 <div className="mt-4 space-y-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5 text-left">
                                     <div className="flex items-center gap-2 text-accent-green text-xs font-bold uppercase tracking-wider">
@@ -1237,14 +1258,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                         </div>
                                     </div>
                                 </div>
-                            ) : (
-                                <textarea
-                                    value={jobDescription}
-                                    onChange={(e) => setJobDescription(e.target.value)}
-                                    placeholder="Paste Job Description..."
-                                    className="mt-4 min-h-[140px] w-full rounded-2xl border border-brand-fg/5 dark:border-white/5 bg-brand-fg/[0.02] dark:bg-white/[0.02] p-4 outline-none text-sm transition-all focus:border-accent-green/50 focus:bg-brand-fg/[0.04] focus:ring-1 focus:ring-accent-green/50 resize-none"
-                                />
-                            )}
+                            ) : null}
                         </div>
                     </div>
                 </motion.aside>

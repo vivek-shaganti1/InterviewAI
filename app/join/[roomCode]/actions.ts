@@ -40,13 +40,6 @@ export async function joinRoomAction(roomCode: string, token: string) {
             return { success: false, error: "This invitation has expired." };
         }
 
-        console.log("[Join Room Identity Verification]", JSON.stringify({
-            invitedEmail: invite.candidateEmail,
-            authenticatedEmail: user.email,
-            userId: user.id,
-            token,
-            roomCode
-        }, null, 2));
 
         if (invite.candidateEmail.toLowerCase() !== user.email?.toLowerCase()) {
             return { success: false, error: "This invitation was sent to a different email address." };
@@ -56,6 +49,9 @@ export async function joinRoomAction(roomCode: string, token: string) {
         const rooms = await db.select().from(interviewRooms).where(eq(interviewRooms.id, invite.roomId));
         if (!rooms.length || rooms[0].status !== 'active') {
             return { success: false, error: "Interview room is no longer active." };
+        }
+        if (rooms[0].expiresAt && new Date(rooms[0].expiresAt) < new Date()) {
+            return { success: false, error: "This interview room has expired." };
         }
         
         const room = rooms[0];
@@ -85,6 +81,13 @@ export async function joinRoomAction(roomCode: string, token: string) {
 
         if (existingRoomCand.length > 0) {
             roomCandidateId = existingRoomCand[0].id;
+            // A recruiter marked this candidate invalid (or the slot was cancelled).
+            if (['expired', 'cancelled', 'archived', 'rejected'].includes(existingRoomCand[0].status)) {
+                return { success: false, error: "This invitation is no longer valid. Please contact the hiring team." };
+            }
+            if (existingRoomCand[0].status === 'completed') {
+                return { success: false, error: "This interview has already been completed." };
+            }
 
             // The invite flow always pre-creates this row, so this is the normal
             // path. Without these fields the recruiter's live SSE feed (which

@@ -97,9 +97,13 @@ export async function POST(req: Request) {
 
         const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeData, jobDescription, evaluations, candidateMemory);
 
+        // Hidden test cases never leave the server.
+        const safeNextQuestion = nextQuestion?.coding_metadata
+            ? { ...nextQuestion, coding_metadata: { ...nextQuestion.coding_metadata, hiddenTestCases: [] } }
+            : nextQuestion;
         return NextResponse.json({
             success: true,
-            nextQuestion,
+            nextQuestion: safeNextQuestion,
         });
 
     } catch (error) {

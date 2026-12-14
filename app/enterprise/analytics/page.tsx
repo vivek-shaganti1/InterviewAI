@@ -104,12 +104,14 @@ const AnalyticsCard = ({ title, value, icon: Icon, trend, trendUp, sparkline }: 
       <div className="p-2.5 bg-brand-fg/5 dark:bg-white/5 rounded-xl">
         <Icon size={18} className="text-brand-fg/60 dark:text-white/60" />
       </div>
-      <div className={`flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full ${
-        trendUp ? "text-accent-green bg-accent-green/10" : "text-red-500 bg-red-500/10"
-      }`}>
-        {trendUp ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-        {trend}
-      </div>
+      {trend && (
+        <div className={`flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full ${
+          trendUp ? "text-accent-green bg-accent-green/10" : "text-red-500 bg-red-500/10"
+        }`}>
+          {trendUp ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+          {trend}
+        </div>
+      )}
     </div>
     <div className="relative z-10">
       <div className="text-3xl font-black tracking-tight">{value}</div>
@@ -358,23 +360,19 @@ export default function AnalyticsDashboard() {
       {/* KPI Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <AnalyticsCard 
-          title="Total Interviews" value={totalCands.toString()} icon={Users} trend={"12%"} trendUp={true} 
-          sparkline={[{value: 10}, {value: 20}, {value: 15}, {value: 30}]} 
+          title="Candidates" value={totalCands.toString()} icon={Users} 
         />
         <AnalyticsCard 
-          title="Completion Rate" value={`${compRate}%`} icon={Target} trend={"2.1%"} trendUp={true}
-          sparkline={[{value: 90}, {value: 92}, {value: 91}, {value: 94}]} 
+          title="Completion Rate" value={`${compRate}%`} icon={Target} 
         />
         <AnalyticsCard 
-          title="Avg Tech Score" value={`${avgScore}/100`} icon={Brain} trend={"4.3%"} trendUp={true}
-          sparkline={[{value: 72}, {value: 75}, {value: 74}, {value: 78}]} 
+          title="Avg Overall Score" value={`${avgScore}/100`} icon={Brain} 
         />
         <AnalyticsCard 
-          title="Suspicion Rate" value={suspicionRate} icon={AlertOctagon} trend={"1.1%"} trendUp={false}
-          sparkline={[{value: 2}, {value: 4}, {value: 5}, {value: 3.2}]} 
+          title="Suspicion Rate" value={suspicionRate} icon={AlertOctagon} 
         />
         <AnalyticsCard 
-          title="Active Recruiters" value={activeRecruiters.toString()} icon={Briefcase} trend="0%" trendUp={true}
+          title="Active Recruiters" value={activeRecruiters.toString()} icon={Briefcase}
         />
       </div>
 

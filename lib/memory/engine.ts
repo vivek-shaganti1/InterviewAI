@@ -3,6 +3,16 @@ import { CandidateMemoryStateSchema, CandidateMemoryState } from "./types";
 import { describeAiFailure, DEGRADED_NOTICE } from "@/lib/evaluation/degradation";
 import type { EvaluationResult } from "@/lib/evaluation/validation";
 
+function cleanScores(list: unknown): number[] {
+    return Array.isArray(list) ? list.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : [];
+}
+
+function appendScore(list: unknown, value: unknown): number[] {
+    const clean = cleanScores(list);
+    const n = typeof value === "number" ? value : Number.NaN;
+    return Number.isFinite(n) ? [...clean, n] : clean;
+}
+
 // Hard bounds so the "compression" layer's own input cannot grow without limit.
 const MAX_MEMORY_LIST_ITEMS = 12;
 const MAX_COMPRESSED_CONTEXT_CHARS = 1500;
@@ -115,17 +125,14 @@ Update and output the new Candidate Memory State.`;
         
         const parsedJson = JSON.parse(responseContent);
         
-        // Ensure timelines append correctly
-        if (previousState) {
-             parsedJson.confidence_timeline = [...previousState.confidence_timeline, latestEvaluation.confidence_score];
-             parsedJson.authenticity_timeline = [...previousState.authenticity_timeline, latestEvaluation.authenticity_score];
-             // Mock behavioral timeline update for now (could come from WebCam later)
-             parsedJson.behavioral_timeline = [...previousState.behavioral_timeline, 100]; 
-        } else {
-             parsedJson.confidence_timeline = [latestEvaluation.confidence_score];
-             parsedJson.authenticity_timeline = [latestEvaluation.authenticity_score];
-             parsedJson.behavioral_timeline = [100];
-        }
+        // Timelines carry only real numbers. A coding review has no
+        // confidence/authenticity score, and appending `undefined` stored a
+        // null that made every later parse fail, so memory stayed degraded for
+        // the rest of the interview. The behavioral timeline used to append a
+        // constant 100 each turn; it is left unchanged until a real signal feeds it.
+        parsedJson.confidence_timeline = appendScore(previousState?.confidence_timeline, latestEvaluation?.confidence_score);
+        parsedJson.authenticity_timeline = appendScore(previousState?.authenticity_timeline, latestEvaluation?.authenticity_score);
+        parsedJson.behavioral_timeline = cleanScores(previousState?.behavioral_timeline);
 
         return CandidateMemoryStateSchema.parse(parsedJson);
     } catch (error: any) {
@@ -143,9 +150,9 @@ Update and output the new Candidate Memory State.`;
             suspicious_domains: previousState?.suspicious_domains ?? [],
             verified_expertise: previousState?.verified_expertise ?? [],
             contradiction_history: previousState?.contradiction_history ?? [],
-            confidence_timeline: [...(previousState?.confidence_timeline ?? []), latestEvaluation.confidence_score],
-            behavioral_timeline: previousState?.behavioral_timeline ?? [],
-            authenticity_timeline: [...(previousState?.authenticity_timeline ?? []), latestEvaluation.authenticity_score],
+            confidence_timeline: appendScore(previousState?.confidence_timeline, latestEvaluation?.confidence_score),
+            behavioral_timeline: cleanScores(previousState?.behavioral_timeline),
+            authenticity_timeline: appendScore(previousState?.authenticity_timeline, latestEvaluation?.authenticity_score),
             interviewer_confidence: previousState?.interviewer_confidence ?? 0,
             next_best_strategy: `${DEGRADED_NOTICE} No strategy was derived for the next question.`,
             compressed_context: previousState?.compressed_context

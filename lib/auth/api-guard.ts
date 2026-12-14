@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { eq, and } from "drizzle-orm";
 import { db } from "@/lib/db/adapters/postgres";
-import { users, candidates, interviewSessions, interviewRooms } from "@/lib/db/schema";
+import { users, candidates, interviewSessions, interviewRooms, organizationMembers, organizations } from "@/lib/db/schema";
 import { createClient } from "@/utils/supabase/server";
 import { verifyUserPermission, type Permission } from "@/lib/auth/rbac";
 
@@ -159,14 +159,21 @@ export async function requireSessionAccess(
     };
   }
 
-  // Path 2: a member of the owning organization.
-  const userRecs = await db
-    .select({ organizationId: users.organizationId })
-    .from(users)
-    .where(eq(users.id, user.id))
-    .limit(1);
+  // Path 2: a current member (or the owner) of the owning organization.
+  // users.organization_id alone is not proof of membership: it used to stay
+  // set after a member was removed, so removed members kept access.
+  const [memberRecs, ownerRecs] = await Promise.all([
+    db.select({ id: organizationMembers.id })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.userId, user.id), eq(organizationMembers.organizationId, session.organizationId)))
+      .limit(1),
+    db.select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, session.organizationId), eq(organizations.ownerId, user.id)))
+      .limit(1),
+  ]);
 
-  if (userRecs[0]?.organizationId && userRecs[0].organizationId === session.organizationId) {
+  if (session.organizationId && (memberRecs.length > 0 || ownerRecs.length > 0)) {
     return {
       access: {
         sessionId: session.id,

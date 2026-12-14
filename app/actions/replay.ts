@@ -12,12 +12,11 @@ import {
     hiringDecisions
 } from "@/lib/db/schema";
 import { eq, desc, and } from "drizzle-orm";
-import { seedDemoSessionIfEmpty } from "./seed-demo";
 
 export async function getReplaySessionAction(customSessionId?: string) {
     try {
-        await seedDemoSessionIfEmpty();
-        
+        // (No demo seeding here: a production read path must never create
+        // a demo organization.)
         const dbClient = db!;
 
         // Authenticate user & resolve organization
@@ -46,7 +45,14 @@ export async function getReplaySessionAction(customSessionId?: string) {
             }
         }
 
-        // Fallback to the first completed session or seeded session in this org
+        // A specific session was asked for and is not in this organization:
+        // say so. Falling back showed another candidate's interview under
+        // this URL.
+        if (customSessionId && !sessionRec) {
+            return { success: false, error: "Session not found" };
+        }
+
+        // No session id given: fall back to the organization's latest session.
         if (!sessionRec) {
             const sessions = await dbClient.select()
                 .from(interviewSessions)

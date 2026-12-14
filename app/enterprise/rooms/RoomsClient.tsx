@@ -108,7 +108,7 @@ export function RoomsClient({ rooms, orgName }: { rooms: any[]; orgName?: string
                             <Link href={`/enterprise/rooms/${room.id}`} className="flex-1 text-center py-2.5 bg-brand-fg/5 hover:bg-brand-fg/10 rounded-xl text-sm font-bold transition-colors">
                                 Manage
                             </Link>
-                            <Link href={`/dashboard/live/${room.id}`} className="flex-1 text-center py-2.5 bg-accent-green/10 hover:bg-accent-green/20 text-accent-green border border-accent-green/20 rounded-xl text-sm font-bold transition-colors">
+                            <Link href={`/enterprise/rooms/${room.id}/live`} className="flex-1 text-center py-2.5 bg-accent-green/10 hover:bg-accent-green/20 text-accent-green border border-accent-green/20 rounded-xl text-sm font-bold transition-colors">
                                 Live Monitor
                             </Link>
                             <button 

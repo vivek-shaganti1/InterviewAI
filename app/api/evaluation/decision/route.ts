@@ -116,7 +116,7 @@ export async function POST(req: Request) {
 
         // 1 & 2. Every input to the decision, in one round of parallel queries
         // (these were nine sequential round trips).
-        const [sessionRes, candidateRes, resumeRes, evaluations, coding, telemetry, integritySummaryRes, roomRes, orgRes, consensusLogs, memoryRows] = await Promise.all([
+        const [sessionRes, candidateRes, resumeRes, allEvaluations, allCoding, telemetry, integritySummaryRes, roomRes, orgRes, consensusLogs, memoryRows] = await Promise.all([
             dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1),
             dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1),
             dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1),
@@ -141,6 +141,19 @@ export async function POST(req: Request) {
                 .limit(1),
         ]);
         if (sessionRes.length === 0) return NextResponse.json({ error: "Session not found" }, { status: 404 });
+
+        // Finalizing is one-shot. Re-running it (a reload of a finished
+        // interview, a double submit) inserted a second hiring decision,
+        // overwrote the score and re-sent both emails.
+        if (sessionRes[0].status === "completed") {
+            return NextResponse.json({ success: true, alreadyCompleted: true });
+        }
+        // Answers an agent failed to score are stored with zero fallback scores
+        // and a degraded flag. They are not evidence about the candidate, so
+        // they are left out of every average below.
+        const evaluations = allEvaluations.filter(e => !(e.evidence as any)?.degraded);
+        const coding = allCoding.filter(c => !(c.aiReview as any)?.degraded);
+        const unscoredAnswers = (allEvaluations.length - evaluations.length) + (allCoding.length - coding.length);
         const candidate: any = candidateRes[0] || {};
         const resume: any = resumeRes[0] || {};
         const roomConfig: any = roomRes.length > 0 ? roomRes[0].roomConfig : null;
@@ -313,6 +326,22 @@ Return strictly valid JSON matching this structure:
             if (parsed) {
                 structuredResult = parsed;
                 decisionLabel = parsed.decision;
+                // The model writes the narrative, but its label must agree with
+                // the measured score. Bands: <35 Strong No Hire, <50 No Hire,
+                // <65 Borderline, <80 Hire, otherwise Strong Hire. More than
+                // one band apart means the explanation and the numbers disagree,
+                // so a human decides.
+                const bands = ["Strong No Hire", "No Hire", "Borderline", "Hire", "Strong Hire"];
+                const scoreBand = finalOverallScore < 35 ? 0 : finalOverallScore < 50 ? 1 : finalOverallScore < 65 ? 2 : finalOverallScore < 80 ? 3 : 4;
+                const labelBand = bands.indexOf(parsed.decision);
+                if (labelBand >= 0 && Math.abs(labelBand - scoreBand) > 1) {
+                    console.warn(`Decision Engine: label "${parsed.decision}" contradicts score ${finalOverallScore}; marking Needs Review.`);
+                    decisionLabel = "Needs Review";
+                }
+                // Too many unscored answers: the score rests on too little.
+                if (unscoredAnswers > 0 && unscoredAnswers >= (evaluations.length + coding.length)) {
+                    decisionLabel = "Needs Review";
+                }
             } else {
                 structuredResult = fallbackDecision(
                     "Automated decision unavailable: the evaluation model returned an unusable response. The deterministic weighted score was preserved for manual review."
@@ -367,6 +396,18 @@ Return strictly valid JSON matching this structure:
                     hiringDecision: decisionLabel
                 })
                 .where(eq(interviewSessions.id, sessionId));
+
+            // The room's candidate row drives the room page (status, score,
+            // completion rate, compare panel) and the live monitor. It was
+            // never updated, so finished candidates stayed "Interview started".
+            await tx.update(roomCandidates)
+                .set({
+                    status: 'completed',
+                    pipelineStatus: 'technical_review',
+                    overallScore: finalOverallScore,
+                    completedAt: new Date(),
+                })
+                .where(eq(roomCandidates.sessionId, sessionId));
         });
 
         // 6. Send emails after the response: the candidate's browser waits on

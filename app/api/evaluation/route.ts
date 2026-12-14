@@ -105,7 +105,13 @@ export async function POST(req: Request) {
                     expectedRubric: groundingResult.rubric,
                     evidence: {
                         reasoning: groundingResult.reasoning,
-                        rawScore: groundingResult.score
+                        rawScore: groundingResult.score,
+                        // When an agent failed (rate limit, bad output) its
+                        // fallback scores are zeros. The row is still kept so
+                        // the transcript and question order survive a refresh,
+                        // but the decision engine skips degraded rows instead
+                        // of averaging the zeros in as real scores.
+                        degraded: Boolean(finalEvaluation.degraded),
                     }
                 });
 
@@ -123,7 +129,9 @@ export async function POST(req: Request) {
                         recruiterAgentDecision: recruiterResult.recruiter_recommendation,
                     }),
                 ];
-                if (telemetry && Number.isFinite(Number(telemetry.focus_score))) {
+                // null/undefined means "no camera reading"; Number(null) is 0,
+                // which used to be stored as 0% focus.
+                if (telemetry && telemetry.focus_score != null && telemetry.focus_score !== "" && Number.isFinite(Number(telemetry.focus_score))) {
                     writes.push(interviewRepository.createTelemetry({
                         sessionId: body.sessionId,
                         focusScore: Math.round(Number(telemetry.focus_score)),
@@ -140,16 +148,12 @@ export async function POST(req: Request) {
             }
         }
 
+        // Only the consensus goes back to the browser. The raw agent outputs
+        // (including the recruiter agent's hire/reject recommendation) were
+        // returned to the candidate and unused by the page.
         return NextResponse.json({
             success: true,
             evaluation: finalEvaluation,
-            agents: {
-                technical_agent: techResult,
-                behavioral_agent: behavResult,
-                authenticity_agent: authResult,
-                recruiter_agent: recruiterResult,
-                telemetry_agent: telemetryResult
-            }
         });
     } catch (error) {
         console.error("Evaluation API error:", error);

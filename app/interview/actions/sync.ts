@@ -2,7 +2,20 @@
 
 import { db } from "@/lib/db/adapters/postgres";
 import { replayEvents, interviewSessions } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
+
+/**
+ * Server actions are public endpoints. Each one checks that the caller is the
+ * candidate of this session or a member of its organization; before, anyone
+ * with a session id could read the timeline or inject "question_issued" rows
+ * that change what a refresh restores.
+ */
+async function canAccess(sessionId: string): Promise<boolean> {
+  if (!sessionId) return false;
+  const auth = await requireSessionAccess(sessionId);
+  return !auth.response;
+}
 
 /**
  * All replayEvents rows written from the candidate client store
@@ -27,6 +40,7 @@ export async function syncSessionStateAction(sessionId: string, payload: any) {
   try {
     // Basic validation
     if (!sessionId) throw new Error("Missing sessionId");
+    if (!(await canAccess(sessionId))) return { success: false };
 
     const startedAt = await getSessionStartedAt(sessionId);
 
@@ -66,6 +80,7 @@ export async function recordQuestionIssuedAction(
     if (!sessionId || !question?.questionText) {
       return { success: false };
     }
+    if (!(await canAccess(sessionId))) return { success: false };
 
     const startedAt = await getSessionStartedAt(sessionId);
 
@@ -95,12 +110,12 @@ export async function recordQuestionIssuedAction(
  */
 export async function getIssuedQuestionsAction(sessionId: string) {
   try {
-    if (!sessionId) return { success: false, questions: [] as any[] };
+    if (!sessionId || !(await canAccess(sessionId))) return { success: false, questions: [] as any[] };
 
     const events = await db
       .select()
       .from(replayEvents)
-      .where(eq(replayEvents.sessionId, sessionId))
+      .where(and(eq(replayEvents.sessionId, sessionId), eq(replayEvents.eventType, "question_issued")))
       .orderBy(replayEvents.createdAt);
 
     const questions = events
@@ -111,7 +126,10 @@ export async function getIssuedQuestionsAction(sessionId: string) {
           index: typeof metadata.index === "number" ? metadata.index : 0,
           questionText: metadata.questionText || metadata.message || "",
           questionType: metadata.questionType || "text",
-          codingMetadata: metadata.codingMetadata || null,
+          // Hidden test cases stay on the server.
+          codingMetadata: metadata.codingMetadata
+            ? { ...metadata.codingMetadata, hiddenTestCases: undefined }
+            : null,
         };
       })
       .filter((q) => q.questionText);
@@ -125,12 +143,19 @@ export async function getIssuedQuestionsAction(sessionId: string) {
 
 export async function getLatestSessionStateAction(sessionId: string) {
   try {
-    const [events, sessionRows] = await Promise.all([
+    if (!(await canAccess(sessionId))) return { success: false, data: null, session: null, events: [] };
+    const [events, latestAutosave, sessionRows] = await Promise.all([
       db
         .select()
         .from(replayEvents)
-        .where(eq(replayEvents.sessionId, sessionId))
+        .where(and(eq(replayEvents.sessionId, sessionId), ne(replayEvents.eventType, "autosave")))
         .orderBy(replayEvents.createdAt),
+      db
+        .select({ metadata: replayEvents.metadata })
+        .from(replayEvents)
+        .where(and(eq(replayEvents.sessionId, sessionId), eq(replayEvents.eventType, "autosave")))
+        .orderBy(desc(replayEvents.createdAt))
+        .limit(1),
       db
         .select({
           startedAt: interviewSessions.startedAt,
@@ -142,12 +167,11 @@ export async function getLatestSessionStateAction(sessionId: string) {
         .limit(1),
     ]);
 
-    const autosaves = events.filter(e => e.eventType === "autosave").reverse();
-    const timelineEvents = events.filter(e => e.eventType !== "autosave");
+    const timelineEvents = events;
 
     return {
       success: true,
-      data: autosaves.length > 0 ? autosaves[0].metadata : null,
+      data: latestAutosave.length > 0 ? latestAutosave[0].metadata : null,
       session: sessionRows[0]
         ? {
             startedAt: sessionRows[0].startedAt,

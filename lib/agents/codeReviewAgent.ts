@@ -86,12 +86,16 @@ function buildDegradedReview(correctnessScore: number, reason: string): CodeRevi
 export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeReviewResult> {
   // Determine correctness automatically if test cases are provided.
   // Computed outside the governed task so the fallback can report it too.
-  let correctnessScore = 100;
-  if (input.testCasesTotal && input.testCasesTotal > 0) {
+  // With real test results, correctness is measured. Without them, a clean
+  // exit (exit code 0) says nothing about whether the code solves the problem:
+  // the untouched "pass" template exits 0 and used to score 100. In that case
+  // the reviewer judges correctness from the code, capped when it fails to run.
+  const hasTests = !!(input.testCasesTotal && input.testCasesTotal > 0);
+  const ranAndFailed = !!input.executionResult && (input.executionResult.exitCode !== 0 || !!input.executionResult.compileError);
+  let correctnessScore = 0;
+  if (hasTests) {
     const passed = input.testCasesPassed ?? 0;
-    correctnessScore = Math.round((passed / input.testCasesTotal) * 100);
-  } else if (input.executionResult?.exitCode !== 0 || input.executionResult?.compileError) {
-    correctnessScore = 0;
+    correctnessScore = Math.round((passed / (input.testCasesTotal as number)) * 100);
   }
 
   return await AgentRegistry.runControlledTask("CodeReview", async () => {
@@ -105,7 +109,26 @@ export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeRe
     4. Code Quality (15% weight): Inspect readability, structure, and variable naming conventions.
     5. Explanation (15% weight): Score how clearly the candidate explains their algorithmic choices.
 
-    Output strictly JSON matching the required schema. No markdown backticks.
+    Judge correctness from whether the code actually solves the QUESTION (a stub,
+    placeholder or empty function scores 0), using the execution result as evidence.
+
+    Output strictly one JSON object with exactly these fields, no markdown:
+    {
+      "correctness_score": number 0-100,
+      "time_complexity_score": number 0-100,
+      "space_complexity_score": number 0-100,
+      "code_quality_score": number 0-100,
+      "explanation_score": number 0-100,
+      "estimated_time_complexity": "string, e.g. O(n log n)",
+      "estimated_space_complexity": "string",
+      "correctness_details": "string",
+      "complexity_details": "string",
+      "code_quality_details": "string",
+      "explanation_details": "string",
+      "strengths": ["string"],
+      "weaknesses": ["string"],
+      "recommendations": ["string"]
+    }
     `;
 
     const userPrompt = `
@@ -140,8 +163,13 @@ export async function runCodeReviewAgent(input: CodeReviewInput): Promise<CodeRe
 
       const data = JSON.parse(responseText);
       
-      // Enforce automated correctness calculation
-      data.correctness_score = correctnessScore;
+      for (const k of ["correctness_score", "time_complexity_score", "space_complexity_score", "code_quality_score", "explanation_score"]) {
+        data[k] = Math.max(0, Math.min(100, Number(data[k])));
+      }
+      // Measured test results override the reviewer's estimate; code that
+      // failed to compile or crashed cannot be mostly correct.
+      if (hasTests) data.correctness_score = correctnessScore;
+      else if (ranAndFailed) data.correctness_score = Math.min(data.correctness_score, 30);
       
       // Deterministic overall score calculation based on strict weights:
       // Correctness 40%, Time 20%, Space 10%, Quality 15%, Explanation 15%

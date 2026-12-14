@@ -3,7 +3,7 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { candidateInvitations, interviewRooms, organizations, recruiters, users, candidates, roomCandidates } from "@/lib/db/schema";
 import { withRoomCodeRetry } from "@/lib/enterprise/room-config";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import { sendInterviewLinkEmail } from "@/lib/email/resend";
 import { createClient } from "@/utils/supabase/server";
@@ -29,11 +29,23 @@ export async function inviteCandidateAction(roomId: string, candidateEmail: stri
         if (!roomResult.length) return { success: false, error: "Room not found" };
         
         const room = roomResult[0];
+        // Paused, archived or expired rooms cannot take new candidates; the
+        // email used to go out and the candidate then hit "room not active".
+        if (room.status !== 'active') {
+            return { success: false, error: `This room is ${room.status}. Reactivate it before inviting candidates.` };
+        }
+        if (room.expiresAt && new Date(room.expiresAt) < new Date()) {
+            return { success: false, error: "This room has expired. Extend or duplicate it before inviting candidates." };
+        }
 
-        // Audit Capacity: Verify only active candidates count toward room capacity limit
+        // Capacity counts candidates still in play. Bounced/failed invites do
+        // not take a seat (matching the room page and the API invite path),
+        // and re-inviting an email already in the room does not need a new seat.
         const allRoomCands = await dbClient.select().from(roomCandidates).where(eq(roomCandidates.roomId, roomId));
-        const activeCount = allRoomCands.filter(c => 
-            !['expired', 'cancelled', 'archived', 'rejected'].includes(c.status)
+        const normalizedEmail = candidateEmail.trim().toLowerCase();
+        const alreadyInRoom = allRoomCands.some(c => c.candidateEmail.toLowerCase() === normalizedEmail);
+        const activeCount = alreadyInRoom ? 0 : allRoomCands.filter(c =>
+            !['expired', 'cancelled', 'archived', 'rejected', 'bounced', 'failed'].includes(c.status)
         ).length;
 
         if (activeCount >= room.maxCandidates) {
@@ -243,7 +255,7 @@ export async function markCandidateInvalidAction(candidateId: string) {
         }
 
         // Join through the room so the mutation cannot cross organization boundaries.
-        const cands = await db.select({ id: roomCandidates.id, roomId: roomCandidates.roomId })
+        const cands = await db.select({ id: roomCandidates.id, roomId: roomCandidates.roomId, email: roomCandidates.candidateEmail })
             .from(roomCandidates)
             .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
             .where(and(
@@ -256,6 +268,15 @@ export async function markCandidateInvalidAction(candidateId: string) {
 
         const roomId = cands[0].roomId;
         await db.update(roomCandidates).set({ status: 'expired' }).where(eq(roomCandidates.id, candidateId));
+        // Also revoke the invite link itself; marking the row alone left the
+        // emailed link working, and joining reset the row to "joined".
+        await db.update(candidateInvitations)
+            .set({ status: 'revoked' })
+            .where(and(
+                eq(candidateInvitations.roomId, roomId),
+                sql`lower(${candidateInvitations.candidateEmail}) = ${cands[0].email.toLowerCase()}`,
+                inArray(candidateInvitations.status, ['pending', 'accepted'])
+            ));
         revalidatePath("/enterprise/rooms");
         revalidatePath(`/enterprise/rooms/${roomId}`);
         return { success: true };

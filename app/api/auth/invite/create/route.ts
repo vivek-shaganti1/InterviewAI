@@ -34,6 +34,9 @@ export async function POST(req: Request) {
         if (!room) {
             return NextResponse.json({ error: "Room not found" }, { status: 404 });
         }
+        if (room.status !== 'active' || (room.expiresAt && new Date(room.expiresAt) < new Date())) {
+            return NextResponse.json({ error: "This room is not accepting candidates (paused, archived or expired)." }, { status: 400 });
+        }
 
         // Audit Capacity: Verify only active candidates count toward room capacity limit
         const allRoomCands = await db.select().from(roomCandidates).where(eq(roomCandidates.roomId, roomId));

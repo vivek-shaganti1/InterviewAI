@@ -254,7 +254,8 @@ export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity:
     // answer, which cost a full call against the per-minute token budget and
     // added nothing a rule cannot do. Same output shape as before.
     const sensitivity = clampStrictness(cheatingSensitivity, 8);
-    const rawFocus = Number(telemetryData?.focus_score);
+    const focusInput = telemetryData?.focus_score;
+    const rawFocus = focusInput == null || focusInput === "" ? NaN : Number(focusInput);
     if (!Number.isFinite(rawFocus)) {
         return {
             focus_score: 0,

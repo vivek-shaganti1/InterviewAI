@@ -159,9 +159,9 @@ export function RoomDetailClient({ room: initialRoom, candidates, skillBreakdown
       setInviteMessage({ type: 'success', text: `Invitation sent to ${inviteEmail}!` });
       setInviteEmail("");
       setInviteName("");
-      // Immediately pull fresh candidates locally
-      const s = await fetch(`/api/realtime?roomId=${room.id}`).then(r => r.json()).catch(() => null);
-      if (s && Array.isArray(s)) setCandsList(s);
+      // The room's live EventSource refreshes the list. Fetching
+      // /api/realtime here awaited a stream that never ends, so the button
+      // spun forever and each invite left a server stream polling the DB.
     } else {
       setInviteMessage({ type: 'error', text: res.error || "Failed to send invitation." });
     }

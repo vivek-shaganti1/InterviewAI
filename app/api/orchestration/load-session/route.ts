@@ -61,6 +61,12 @@ export async function POST(req: Request) {
         }
         const session = sessionRes[0].session;
         const candidate = sessionRes[0].candidate;
+
+        // A finished interview cannot be resumed: reloading it used to generate
+        // new questions and finalize a second time.
+        if (session.status === "completed") {
+            return NextResponse.json({ success: false, error: "INTERVIEW_COMPLETED" });
+        }
         const resumeText = sessionRes[0].resume?.rawText || "";
 
         let roomConfig: any = null;

@@ -25,12 +25,19 @@ export async function POST(req: Request) {
     const auth = await requireSessionAccess(sessionId);
     if (auth.response) return auth.response;
 
+    // A candidate's browser may raise a flag but never clear one; only the
+    // hiring team can set a session back to GOOD.
+    if (auth.access.via === "candidate" && parsedStatus.data !== "FLAGGED") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const [updatedSession] = await db
       .update(interviewSessions)
       .set({ integrityStatus: parsedStatus.data })
       .where(eq(interviewSessions.id, auth.access.sessionId))
       .returning();
 
+    if (auth.access.via === "candidate") return NextResponse.json({ success: true });
     return NextResponse.json({ success: true, session: updatedSession });
   } catch (err) {
     console.error("Failed to flag session integrity status:", err);

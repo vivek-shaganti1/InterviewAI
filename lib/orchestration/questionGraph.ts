@@ -45,18 +45,41 @@ export async function generateNextQuestion(
         } else if (historyLength >= totalQuestions - 1) {
             targetState = InterviewState.CLOSING;
         } else {
-            const availableSlots = totalQuestions - 2;
-            let resumeCount = Math.max(1, Math.round(availableSlots * 0.15)); // 15%
-            let codingCount = codingEnabled ? Math.max(1, Math.round(availableSlots * 0.20)) : 0; // 20%
-            let technicalCount = Math.max(1, Math.round(availableSlots * 0.35)); // 35%
-            let sysDesignCount = Math.max(1, Math.round(availableSlots * 0.15)); // 15%
-            let behavioralCount = Math.max(1, availableSlots - (resumeCount + codingCount + sysDesignCount + technicalCount));
-
-            // Align to availableSlots exactly
-            let sum = resumeCount + codingCount + sysDesignCount + technicalCount + behavioralCount;
-            if (sum !== availableSlots) {
-                behavioralCount += (availableSlots - sum);
+            // Slots between the intro (index 0) and the closing slot. Each
+            // phase gets one slot in priority order while slots remain; any
+            // extra slots are shared by weight. The old floor-of-1 minimums
+            // summed to more slots than existed for short interviews, which
+            // made the behavioral count negative and dropped the coding round
+            // (e.g. 4 questions: behavioral -2, no coding even when enabled).
+            const availableSlots = Math.max(0, totalQuestions - 2);
+            const phases: Array<{ key: "technical" | "coding" | "resume" | "behavioral" | "sysDesign"; weight: number }> = [
+                { key: "technical", weight: 0.35 },
+                ...(codingEnabled ? [{ key: "coding" as const, weight: 0.20 }] : []),
+                { key: "resume", weight: 0.15 },
+                { key: "behavioral", weight: 0.15 },
+                { key: "sysDesign", weight: 0.15 },
+            ];
+            const counts: Record<string, number> = { technical: 0, coding: 0, resume: 0, behavioral: 0, sysDesign: 0 };
+            let left = availableSlots;
+            for (const ph of phases) {
+                if (left <= 0) break;
+                counts[ph.key] = 1;
+                left--;
             }
+            if (left > 0) {
+                const totalWeight = phases.reduce((acc, ph) => acc + ph.weight, 0);
+                const extra = left;
+                for (const ph of phases) {
+                    const add = Math.floor((extra * ph.weight) / totalWeight);
+                    counts[ph.key] += add;
+                    left -= add;
+                }
+                counts.technical += left; // rounding remainder
+            }
+            const resumeCount = counts.resume;
+            const technicalCount = counts.technical;
+            const codingCount = counts.coding;
+            const behavioralCount = counts.behavioral;
 
             const resumeEnd = 1 + resumeCount;
             const technicalEnd = resumeEnd + technicalCount;

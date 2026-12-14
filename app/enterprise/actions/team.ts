@@ -304,9 +304,10 @@ export async function removeTeamMemberAction(memberId: string) {
       }
       
       // The owner is implicitly an admin and cannot be removed without
-      // transferring ownership first.
-      if (isOwner && adminCount <= 1) {
-        return { success: false, error: "Cannot remove the organization owner or the last administrator." };
+      // transferring ownership first (removing them used to silently revert,
+      // because their next page load re-created the owner membership).
+      if (isOwner) {
+        return { success: false, error: "The organization owner cannot be removed." };
       }
 
       if (member.role === 'admin' && adminCount <= 1) {
@@ -314,8 +315,15 @@ export async function removeTeamMemberAction(memberId: string) {
       }
     }
 
-    // Delete recruiter member record
-    await dbClient.delete(organizationMembers).where(eq(organizationMembers.id, memberId));
+    // Delete the membership and detach the user's active organization. Several
+    // read paths resolve the org from users.organization_id, so leaving it set
+    // let a removed member keep reading candidates, sessions and reports.
+    await dbClient.transaction(async (tx) => {
+      await tx.delete(organizationMembers).where(eq(organizationMembers.id, memberId));
+      await tx.update(users)
+        .set({ organizationId: null })
+        .where(and(eq(users.id, member.userId), eq(users.organizationId, authResult.orgId!)));
+    });
 
     await createAuditLog({
       userId: authResult.user?.id,
