@@ -343,6 +343,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     }, [session?.id]);
 
+    const lastTelemetrySentRef = useRef(0);
     const handleWebcamAnalysisUpdate = useCallback((data: any) => {
         setWebcamError(null);
         setEyeContactScore(typeof data.attentionScore === "number" ? data.attentionScore : null);
@@ -353,7 +354,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         // "Slight Tilt"/...). The old checks for "High" and "Unstable" never
         // matched, so eye contact was always LOW and stress always Low. A frame
         // without an attention score is skipped instead of recorded as 100.
-        if (session?.id && typeof data.attentionScore === "number") {
+        // The analyzer emits every second; sending each frame used the whole
+        // per-user API budget and wrote 3,600 rows an hour. Send every 5 s.
+        const now = Date.now();
+        if (session?.id && typeof data.attentionScore === "number" && now - lastTelemetrySentRef.current >= 5000) {
+            lastTelemetrySentRef.current = now;
             const eyeContact =
                 data.eyeContact === "Excellent" ? "HIGH" : data.eyeContact === "Good" ? "MEDIUM" : "LOW";
             const stressLevel =

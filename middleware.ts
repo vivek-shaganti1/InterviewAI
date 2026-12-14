@@ -6,6 +6,11 @@ import { updateSession } from '@/utils/supabase/middleware';
 
 // Lazily initialize ratelimiter to prevent startup crashes when env credentials are missing
 let ratelimit: Ratelimit | null = null;
+// Proctoring traffic (webcam telemetry, tab-switch events) gets its own,
+// larger budget. Sharing one 10-per-10s bucket with the LLM routes meant the
+// webcam alone could exhaust it and the candidate's next answer got a 429.
+let integrityRatelimit: Ratelimit | null = null;
+const INTEGRITY_LIMIT = 40;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
   try {
     ratelimit = new Ratelimit({
@@ -20,6 +25,18 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
       // On timeout the library allows the request; keep that wait short.
       timeout: 1000,
       analytics: false,
+      prefix: "rl:ai",
+    });
+    integrityRatelimit = new Ratelimit({
+      redis: new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN,
+        retry: { retries: 1, backoff: () => 100 },
+      }),
+      limiter: Ratelimit.slidingWindow(INTEGRITY_LIMIT, "10 s"),
+      timeout: 1000,
+      analytics: false,
+      prefix: "rl:integrity",
     });
   } catch (e) {
     console.error("Failed to initialize Upstash Redis Ratelimit client:", e);
@@ -37,10 +54,10 @@ let redisDownUntil = 0;
 const LOCAL_LIMIT = 10;
 const LOCAL_WINDOW_MS = 10_000;
 const localHits = new Map<string, number[]>();
-function localRateLimit(key: string): boolean {
+function localRateLimit(key: string, max = LOCAL_LIMIT): boolean {
   const now = Date.now();
   const hits = (localHits.get(key) ?? []).filter((t) => now - t < LOCAL_WINDOW_MS);
-  if (hits.length >= LOCAL_LIMIT) {
+  if (hits.length >= max) {
     localHits.set(key, hits);
     return false;
   }
@@ -160,23 +177,26 @@ export async function middleware(request: NextRequest) {
     const isProtected = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route));
 
     if (isProtected) {
-        const identifier = rateLimitKey(request);
+        const isIntegrity = request.nextUrl.pathname.startsWith('/api/integrity');
+        const limiter = isIntegrity ? integrityRatelimit : ratelimit;
+        const localMax = isIntegrity ? INTEGRITY_LIMIT : LOCAL_LIMIT;
+        const identifier = `${isIntegrity ? 'int' : 'ai'}:${rateLimitKey(request)}`;
 
-        if (!ratelimit || Date.now() < redisDownUntil) {
-            if (!ratelimit && process.env.NODE_ENV === 'production') {
+        if (!limiter || Date.now() < redisDownUntil) {
+            if (!limiter && process.env.NODE_ENV === 'production') {
                 console.warn("Upstash rate limiter not configured; using per-instance fallback limiter.");
             }
-            if (!localRateLimit(identifier)) {
+            if (!localRateLimit(identifier, localMax)) {
                 return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
             }
             return authResponse;
         }
 
         try {
-            const { success, limit, reset, remaining, reason } = await ratelimit.limit(identifier);
+            const { success, limit, reset, remaining, reason } = await limiter.limit(identifier);
             if (reason === "timeout") {
                 redisDownUntil = Date.now() + 60_000;
-                if (!localRateLimit(identifier)) {
+                if (!localRateLimit(identifier, localMax)) {
                     return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
                 }
                 return authResponse;
@@ -197,7 +217,7 @@ export async function middleware(request: NextRequest) {
             // taking every interview offline.
             console.error("Rate limit error, using fallback limiter for 60s:", error);
             redisDownUntil = Date.now() + 60_000;
-            if (!localRateLimit(identifier)) {
+            if (!localRateLimit(identifier, localMax)) {
                 return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
             }
             return authResponse;
