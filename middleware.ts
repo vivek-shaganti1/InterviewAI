@@ -21,6 +21,60 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
   }
 }
 
+// Fallback limiter used when Upstash is not configured. Per server instance
+// only, so it is weaker than Redis (each instance counts on its own), but it
+// still caps a single client hammering the LLM routes. Before this, a missing
+// Upstash config made every interview API return 503 in production.
+const LOCAL_LIMIT = 10;
+const LOCAL_WINDOW_MS = 10_000;
+const localHits = new Map<string, number[]>();
+function localRateLimit(key: string): boolean {
+  const now = Date.now();
+  const hits = (localHits.get(key) ?? []).filter((t) => now - t < LOCAL_WINDOW_MS);
+  if (hits.length >= LOCAL_LIMIT) {
+    localHits.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  localHits.set(key, hits);
+  if (localHits.size > 5000) {
+    for (const [k, v] of localHits) {
+      if (!v.length || now - v[v.length - 1] >= LOCAL_WINDOW_MS) localHits.delete(k);
+    }
+  }
+  return true;
+}
+
+/**
+ * Rate-limit key. Signed-in users are keyed on their user id (the JWT "sub"
+ * claim, read without verification: this is a bucket name, not an auth check).
+ * The previous key was the first 64 characters of the cookie, which are the
+ * same base64 JSON/JWT header for nearly every user, so all signed-in users
+ * shared one bucket.
+ */
+function rateLimitKey(request: NextRequest): string {
+  const ip = (request.headers.get("x-forwarded-for") ?? "127.0.0.1").split(",")[0].trim();
+  try {
+    const parts = request.cookies.getAll()
+      .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => c.value);
+    if (parts.length) {
+      let raw = parts.join("");
+      if (raw.startsWith("base64-")) raw = atob(raw.slice(7).replace(/-/g, "+").replace(/_/g, "/"));
+      const token = JSON.parse(raw)?.access_token as string | undefined;
+      const payload = token?.split(".")[1];
+      if (payload) {
+        const sub = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")))?.sub;
+        if (typeof sub === "string" && sub) return `u:${sub}`;
+      }
+    }
+  } catch {
+    // fall through to IP
+  }
+  return `ip:${ip}`;
+}
+
 /**
  * Auth cookies are scoped to one host, so a session started on the custom
  * domain does not exist on the *.vercel.app alias (and the reverse). Users who
@@ -97,25 +151,17 @@ export async function middleware(request: NextRequest) {
     const isProtected = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route));
 
     if (isProtected) {
+        const identifier = rateLimitKey(request);
+
         if (!ratelimit) {
-            // Fail CLOSED in production: a deploy missing the Upstash env vars
-            // previously had zero rate limiting on every LLM endpoint, silently.
             if (process.env.NODE_ENV === 'production') {
-                return new NextResponse(
-                    JSON.stringify({ error: "Rate limiting is unavailable. Please try again shortly." }),
-                    { status: 503, headers: { "content-type": "application/json", "retry-after": "30" } }
-                );
+                console.warn("Upstash rate limiter not configured; using per-instance fallback limiter.");
             }
-            console.warn("Ratelimiter not active: missing UPSTASH_REDIS_REST_URL. Bypassing rate limit (non-production only).");
+            if (!localRateLimit(identifier)) {
+                return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
+            }
             return authResponse;
         }
-
-        // Key on the authenticated user when we have one, so a single account
-        // cannot bypass the limit by rotating IPs, and users behind a shared
-        // corporate NAT do not starve each other.
-        const ip = request.headers.get("x-forwarded-for") ?? "127.0.0.1";
-        const userIdCookie = request.cookies.getAll().find(c => c.name.startsWith('sb-') && c.name.endsWith('-auth-token'));
-        const identifier = userIdCookie ? `u:${userIdCookie.value.slice(0, 64)}` : `ip:${ip}`;
 
         try {
             const { success, limit, reset, remaining } = await ratelimit.limit(identifier);
@@ -131,12 +177,11 @@ export async function middleware(request: NextRequest) {
                 });
             }
         } catch (error) {
-            console.error("Rate limit error:", error);
-            if (process.env.NODE_ENV === 'production') {
-                return new NextResponse(
-                    JSON.stringify({ error: "Rate limiting is unavailable. Please try again shortly." }),
-                    { status: 503, headers: { "content-type": "application/json", "retry-after": "30" } }
-                );
+            // Redis unreachable: degrade to the local limiter rather than
+            // taking every interview offline.
+            console.error("Rate limit error, using fallback limiter:", error);
+            if (!localRateLimit(identifier)) {
+                return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
             }
             return authResponse;
         }
