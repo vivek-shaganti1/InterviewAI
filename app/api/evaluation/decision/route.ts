@@ -10,7 +10,6 @@ import {
     behavioralTelemetry,
     hiringDecisions,
     candidateResumes,
-    users,
     organizations,
     assessmentIntegritySummary,
     interviewRooms,
@@ -44,6 +43,7 @@ function memoryProfile(raw: string | undefined) {
     }
 }
 import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
+import { resolveReportRecipient } from "@/lib/email/reportRecipient";
 import { getGroqClient } from "@/lib/groqClient";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
 
@@ -421,14 +421,9 @@ Return strictly valid JSON matching this structure:
             try {
                 const org = orgRes[0] || { name: "AI Interview Prep" };
 
-                const recruitersList = await dbClient.select({
-                    email: users.email,
-                    fullName: users.fullName
-                })
-                .from(users)
-                .where(eq(users.organizationId, organizationId));
-
-                const recruiterEmail = recruitersList[0]?.email || 'recruiter@example.com';
+                // The room's creator (or the org owner / an admin as fallback);
+                // no placeholder address, which would only bounce.
+                const recipient = await resolveReportRecipient(organizationId, sessionId);
 
                 if (candidate.email) {
                     await sendCandidateCompletionEmail(
@@ -441,8 +436,12 @@ Return strictly valid JSON matching this structure:
                 }
 
                 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://interviewai.qzz.io";
+                if (!recipient) {
+                    console.warn("[Email] No recruiter to notify for session", sessionId, "- report email skipped");
+                    return;
+                }
                 await sendEvaluationReportEmail(
-                    recruiterEmail,
+                    recipient.email,
                     candidate.fullName || "Candidate",
                     org.name,
                     `${baseUrl}/enterprise/candidates/${candidateId}`,
