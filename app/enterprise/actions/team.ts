@@ -365,25 +365,43 @@ export async function getEnterpriseUser() {
       return { data: null, error: "User record not found" };
     }
 
-    // Resolve organizationId either from users.organizationId OR from organizationMembers
-    let orgId = userRec.organizationId;
+    // Resolve the workspace from membership, not from users.organizationId
+    // alone. That column was trusted first before, so a stale value (an org
+    // the user was removed from, or one deleted by cleanup) won over the
+    // user's real membership and the workspace failed to load. An owner whose
+    // membership row is missing is also repaired here, not sent to onboarding.
     let memberRole = userRec.role || "manager";
+    const memberships = await dbClient.select().from(organizationMembers)
+      .where(eq(organizationMembers.userId, user.id));
 
-    const members = await dbClient.select().from(organizationMembers)
-      .where(eq(organizationMembers.userId, user.id))
-      .limit(1);
+    const membership =
+      memberships.find((m) => m.organizationId === userRec.organizationId) ?? memberships[0];
+    let orgId: string | null = membership?.organizationId ?? null;
 
-    if (members.length > 0) {
-      const member = members[0];
-      memberRole = member.role;
-      if (!orgId) {
-        orgId = member.organizationId;
-        await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+    if (!orgId) {
+      const owned = await dbClient.select({ id: organizations.id }).from(organizations)
+        .where(eq(organizations.ownerId, user.id))
+        .limit(1);
+      if (owned[0]) {
+        orgId = owned[0].id;
+        await dbClient.insert(organizationMembers).values({
+          organizationId: orgId,
+          userId: user.id,
+          role: 'admin',
+          permissions: ["manage_team", "view_reports", "create_rooms"],
+        }).onConflictDoNothing();
+        memberRole = 'admin';
       }
+    } else if (membership) {
+      memberRole = membership.role;
     }
 
     if (!orgId) {
       return { data: null, error: "No organization configured" };
+    }
+
+    if (userRec.organizationId !== orgId) {
+      await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
     }
 
     // Get organization details

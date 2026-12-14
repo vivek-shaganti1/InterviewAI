@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 // The client you created from the Server-Side Auth instructions
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
-import { organizationMembers, users, recruiters } from "@/lib/db/schema";
+import { organizationMembers, organizations, users, recruiters } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 
 /**
@@ -83,81 +83,100 @@ export async function GET(request: Request) {
       const { data: { user } } = await supabase.auth.getUser();
       let redirectUrl = next;
       if (user) {
-        // OAuth cannot carry user_metadata, so the signup page stashes the
-        // chosen role in a short-lived cookie. Fall back to user_metadata for
-        // the email/password flow, which can set it directly.
-        const cookieStore = await cookies();
-        const pendingRole = cookieStore.get('iv_pending_role')?.value;
+        // The session is already established at this point. If syncing our own
+        // tables fails (pool saturated, statement timeout), the route used to
+        // throw a 500, the session cookie never reached the browser and the
+        // user had to sign in a second time. Log it and continue instead: the
+        // enterprise layout repeats the sync on its first load.
+        try {
+          // OAuth cannot carry user_metadata, so the signup page stashes the
+          // chosen role in a short-lived cookie. Fall back to user_metadata for
+          // the email/password flow, which can set it directly.
+          const cookieStore = await cookies();
+          const pendingRole = cookieStore.get('iv_pending_role')?.value;
 
-        // Check if user already exists in DB
-        const existingUsers = await db
-          .select()
-          .from(users)
-          .where(eq(users.id, user.id))
-          .limit(1);
-        const existingUser = existingUsers[0];
+          // Check if user already exists in DB
+          const existingUsers = await db
+            .select()
+            .from(users)
+            .where(eq(users.id, user.id))
+            .limit(1);
+          const existingUser = existingUsers[0];
 
-        // Legacy role compatibility mapping
-        let candidateClaim = user.user_metadata?.role || pendingRole || (existingUser?.role ?? 'manager');
-        if (candidateClaim === "owner") candidateClaim = "admin";
-        if (candidateClaim === "recruiter") candidateClaim = "manager";
-        if (candidateClaim === "viewer") candidateClaim = "candidate";
+          // Legacy role compatibility mapping
+          let candidateClaim = user.user_metadata?.role || pendingRole || (existingUser?.role ?? 'manager');
+          if (candidateClaim === "owner") candidateClaim = "admin";
+          if (candidateClaim === "recruiter") candidateClaim = "manager";
+          if (candidateClaim === "viewer") candidateClaim = "candidate";
 
-        let userRole = candidateClaim;
-        const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
-        if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'manager';
+          let userRole = candidateClaim;
+          const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
+          if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'manager';
 
-        // If user was previously saved as 'candidate' but has no organization and is logging in with pendingRole === 'manager', upgrade them to 'manager'
-        if (existingUser && existingUser.role === 'candidate' && pendingRole === 'manager' && !existingUser.organizationId) {
-          userRole = 'manager';
-        } else if (existingUser && (existingUser.role === 'admin' || existingUser.role === 'manager')) {
-          userRole = existingUser.role;
-        }
+          // If user was previously saved as 'candidate' but has no organization and is logging in with pendingRole === 'manager', upgrade them to 'manager'
+          if (existingUser && existingUser.role === 'candidate' && pendingRole === 'manager' && !existingUser.organizationId) {
+            userRole = 'manager';
+          } else if (existingUser && (existingUser.role === 'admin' || existingUser.role === 'manager')) {
+            userRole = existingUser.role;
+          }
 
-        const fullName = user.user_metadata?.full_name || user.user_metadata?.name || existingUser?.fullName || '';
-        const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || existingUser?.avatarUrl || null;
+          const fullName = user.user_metadata?.full_name || user.user_metadata?.name || existingUser?.fullName || '';
+          const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || existingUser?.avatarUrl || null;
 
-        await db.transaction(async (tx) => {
-          await tx.insert(users).values({
-            id: user.id,
-            email: user.email!,
-            fullName,
-            avatarUrl,
-            role: userRole,
-          }).onConflictDoUpdate({
-            target: users.id,
-            set: {
+          await db.transaction(async (tx) => {
+            await tx.insert(users).values({
+              id: user.id,
               email: user.email!,
-              fullName: sql`COALESCE(NULLIF(${users.fullName}, ''), ${fullName})`,
-              avatarUrl: sql`COALESCE(${users.avatarUrl}, ${avatarUrl})`,
+              fullName,
+              avatarUrl,
               role: userRole,
+            }).onConflictDoUpdate({
+              target: users.id,
+              set: {
+                email: user.email!,
+                fullName: sql`COALESCE(NULLIF(${users.fullName}, ''), ${fullName})`,
+                avatarUrl: sql`COALESCE(${users.avatarUrl}, ${avatarUrl})`,
+                role: userRole,
+              }
+            });
+
+            if (userRole === 'manager' || userRole === 'admin') {
+              await tx.insert(recruiters).values({
+                id: user.id
+              }).onConflictDoNothing();
             }
           });
 
-          if (userRole === 'manager' || userRole === 'admin') {
-            await tx.insert(recruiters).values({
-              id: user.id
-            }).onConflictDoNothing();
-          }
-        });
-
-        // Re-read memberships and organization
-        const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
-        if (memberships.length > 0) {
-          await db.update(users).set({ organizationId: memberships[0].organizationId }).where(eq(users.id, user.id));
-        }
-
-        if (userRole === 'manager' || userRole === 'admin') {
-          if (memberships.length === 0) {
-            redirectUrl = '/onboarding';
-          } else if (redirectUrl === '/' || redirectUrl === '/login' || redirectUrl === '/dashboard') {
-            redirectUrl = '/enterprise/dashboard';
-          }
-        } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
+          // Re-read memberships and organization
+          const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+          // An owner whose membership row is missing still has a workspace;
+          // the enterprise layout repairs the row. Do not send them to
+          // onboarding, which would create a second organization.
+          const ownedOrgs = memberships.length === 0
+            ? await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.ownerId, user.id)).limit(1)
+            : [];
+          const hasWorkspace = memberships.length > 0 || ownedOrgs.length > 0;
           if (memberships.length > 0) {
+            await db.update(users).set({ organizationId: memberships[0].organizationId }).where(eq(users.id, user.id));
+          }
+
+          if (userRole === 'manager' || userRole === 'admin') {
+            if (!hasWorkspace) {
+              redirectUrl = '/onboarding';
+            } else if (redirectUrl === '/' || redirectUrl === '/login' || redirectUrl === '/dashboard') {
+              redirectUrl = '/enterprise/dashboard';
+            }
+          } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
+            if (hasWorkspace) {
+              redirectUrl = '/enterprise/dashboard';
+            } else {
+              redirectUrl = '/';
+            }
+          }
+        } catch (syncErr: any) {
+          console.error("[Auth Callback] Profile sync failed:", syncErr?.message || syncErr);
+          if (redirectUrl === '/' || redirectUrl === '/login' || redirectUrl === '/dashboard') {
             redirectUrl = '/enterprise/dashboard';
-          } else {
-            redirectUrl = '/';
           }
         }
       }
@@ -168,6 +187,20 @@ export async function GET(request: Request) {
       response.cookies.set('iv_pending_role', '', { path: '/', maxAge: 0 });
       return response;
     }
+  }
+
+  // A second hit on the same callback (browser retry, back button, a code
+  // already consumed) fails the exchange even though the first one signed the
+  // user in. If a valid session exists, continue instead of showing an error.
+  try {
+    const supabase = await createClient()
+    const { data: { user: existing } } = await supabase.auth.getUser()
+    if (existing) {
+      const target = next === '/' || next === '/login' || next === '/dashboard' ? '/enterprise/dashboard' : next
+      return NextResponse.redirect(`${resolveRedirectBase(request, origin)}${target}`)
+    }
+  } catch {
+    // fall through to the error redirect
   }
 
   // Log the failure reason only — never the auth code, user id, email, or the

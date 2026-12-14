@@ -5,8 +5,12 @@ import { organizations, interviewRooms, interviewSessions, candidates, hiringDec
 import { eq, inArray, count, sql, desc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 
-/** Date-range options offered by the analytics page's range selector. */
-export const ANALYTICS_RANGE_DAYS = [7, 30, 90] as const;
+/**
+ * Date-range options offered by the analytics page's range selector.
+ * Not exported: a "use server" file may only export async functions, and
+ * exporting this array made every action in this file throw at load time.
+ */
+const ANALYTICS_RANGE_DAYS = [7, 30, 90] as const;
 
 export async function getDashboardDataAction(rangeDays?: number | null) {
     try {

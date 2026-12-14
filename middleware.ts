@@ -21,7 +21,38 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
   }
 }
 
+/**
+ * Auth cookies are scoped to one host, so a session started on the custom
+ * domain does not exist on the *.vercel.app alias (and the reverse). Users who
+ * bounced between the two had to sign in again on each. In production, send
+ * page traffic on the Vercel alias to the canonical host from
+ * NEXT_PUBLIC_APP_URL. Preview deployments and /api (webhooks) are left alone.
+ */
+function canonicalHostRedirect(request: NextRequest): NextResponse | null {
+    if (process.env.VERCEL_ENV !== 'production') return null;
+    let canonical: URL;
+    try {
+        canonical = new URL(process.env.NEXT_PUBLIC_APP_URL || '');
+    } catch {
+        return null;
+    }
+    if (canonical.hostname.endsWith('.vercel.app') || canonical.hostname === 'localhost') return null;
+
+    const host = request.headers.get('host') || request.nextUrl.host;
+    if (!host.endsWith('.vercel.app')) return null;
+    if (request.nextUrl.pathname.startsWith('/api/')) return null;
+
+    const url = request.nextUrl.clone();
+    url.protocol = canonical.protocol;
+    url.host = canonical.host;
+    url.port = '';
+    return NextResponse.redirect(url, 308);
+}
+
 export async function middleware(request: NextRequest) {
+    const canonicalRedirect = canonicalHostRedirect(request);
+    if (canonicalRedirect) return canonicalRedirect;
+
     const pathname = request.nextUrl.pathname;
     if (pathname === '/dashboard' || pathname === '/dashboard/') {
         const url = request.nextUrl.clone();
