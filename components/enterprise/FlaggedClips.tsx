@@ -61,7 +61,21 @@ function ClipRow({ clip }: { clip: ClipItem }) {
         className="w-full rounded-lg bg-black aspect-video"
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
-          if (startAt > 0 && Number.isFinite(v.duration) && startAt < v.duration) v.currentTime = startAt;
+          if (Number.isFinite(v.duration)) {
+            if (startAt > 0 && startAt < v.duration) v.currentTime = startAt;
+            return;
+          }
+          // Browser-recorded WebM has no duration in its header, so the
+          // player reports Infinity and can neither scrub nor seek to the
+          // event. Seeking far past the end makes the browser scan the file
+          // and learn the real duration; then jump to the event.
+          const onDuration = () => {
+            if (!Number.isFinite(v.duration)) return;
+            v.removeEventListener("durationchange", onDuration);
+            v.currentTime = startAt > 0 && startAt < v.duration ? startAt : 0;
+          };
+          v.addEventListener("durationchange", onDuration);
+          v.currentTime = 1e101;
         }}
       />
       <div className="flex justify-between text-[10px] text-brand-fg/40">

@@ -94,7 +94,7 @@ export default async function CandidatesPipelinePage({
   }
   const latestSessionIds = [...latestSessionByCandidate.values()].map((s) => s.id);
 
-  const [evalRows, decisionRows, telemetryRows, integrityRows, roomCandidateBySession, latestHumanDecision] = latestSessionIds.length
+  const [evalRows, decisionRows, telemetryRows, integrityRows, roomCandidateBySession, allLatestDecisions] = latestSessionIds.length
     ? await Promise.all([
         dbClient.select({
           sessionId: evaluationReports.sessionId,
@@ -120,6 +120,21 @@ export default async function CandidatesPipelinePage({
       ])
     : [[], [], [], [], new Map<string, RoomCandidateRow>(), new Map<string, DecisionHistoryEntry>()] as const;
   const riskBySession = new Map(integrityRows.map((r) => [r.sessionId, r.riskLevel]));
+
+  // A card shows the candidate's latest room application, so its decision
+  // badge must come from that application, not from another room's decision.
+  const roomCandidateIdByCandidate = new Map<string, string>();
+  for (const [candId, sess] of latestSessionByCandidate) {
+    const rc = roomCandidateBySession.get(sess.id);
+    if (rc) roomCandidateIdByCandidate.set(candId, rc.id);
+  }
+  const needsScopedLookup = [...allLatestDecisions.entries()].some(([candId, e]) => {
+    const wanted = roomCandidateIdByCandidate.get(candId);
+    return !!wanted && !!e.roomCandidateId && e.roomCandidateId !== wanted;
+  });
+  const latestHumanDecision = needsScopedLookup
+    ? await getLatestDecisions(orgId, candidateIds, roomCandidateIdByCandidate)
+    : allLatestDecisions;
 
   const evalsBySession = new Map<string, { technicalScore: number; communicationScore: number }[]>();
   for (const e of evalRows) {

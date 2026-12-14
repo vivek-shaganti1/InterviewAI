@@ -116,10 +116,17 @@ export async function generateNextQuestion(
                 const askedTitles = (session.history || [])
                     .map(h => /^Coding challenge: (.+?)\. /.exec(String(h.question || ""))?.[1])
                     .filter((t): t is string => !!t);
-                const problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "", {
+                // The recruiter's coding difficulty wins over the adaptive
+                // estimate and the blueprint's plan; "Mixed" leaves it adaptive.
+                const roomDifficulty = roomConfig?.codingDifficulty;
+                const fixedDifficulty = roomDifficulty === "Easy" || roomDifficulty === "Medium" || roomDifficulty === "Hard"
+                    ? roomDifficulty
+                    : null;
+                const problem = await runCodingAssessmentAgent(fixedDifficulty ?? calculatedDifficulty, category, session.id || "", {
                     index: codingIndex,
                     excludeTitles: askedTitles,
                     planned: bpCoding ?? null,
+                    requiredDifficulty: fixedDifficulty,
                 });
 
                 // Hidden tests are not attached: the server resolves them from

@@ -20,16 +20,23 @@ export async function runCodingAssessmentAgent(
   difficulty: "Easy" | "Medium" | "Hard",
   category: string,
   sessionId: string,
-  opts: { index?: number; excludeTitles?: string[]; planned?: { title?: string; difficulty?: string; category?: string } | null } = {}
+  opts: {
+    index?: number;
+    excludeTitles?: string[];
+    planned?: { title?: string; difficulty?: string; category?: string } | null;
+    /** Set when the recruiter fixed the difficulty: a planned problem of another difficulty is not used. */
+    requiredDifficulty?: "Easy" | "Medium" | "Hard" | null;
+  } = {}
 ): Promise<CodingProblem> {
   return await AgentRegistry.runControlledTask("CodingAssessment", async () => {
     const planned = opts.planned ? findBankProblemByTitle(opts.planned.title) : null;
     const excluded = new Set((opts.excludeTitles || []).map((t) => t.toLowerCase()));
-    if (planned && !excluded.has(planned.title.toLowerCase())) {
+    const difficultyOk = !opts.requiredDifficulty || planned?.difficulty === opts.requiredDifficulty;
+    if (planned && difficultyOk && !excluded.has(planned.title.toLowerCase())) {
       return bankProblemToCodingProblem(planned);
     }
     const p = selectBankProblem({
-      difficulty: opts.planned?.difficulty || difficulty,
+      difficulty: opts.requiredDifficulty || opts.planned?.difficulty || difficulty,
       category: opts.planned?.category || category,
       seed: `${sessionId}:${opts.index ?? 0}`,
       excludeTitles: opts.excludeTitles,

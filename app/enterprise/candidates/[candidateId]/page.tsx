@@ -560,7 +560,9 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             permissionHint={`Your role (${viewerRole || "unknown"}) can view but not record hiring decisions. Ask an admin or recruiter.`}
                         />
                     )}
-                    <DecisionHistory entries={decisionHistory} />
+                    <DecisionHistory entries={roomCandidate
+                        ? decisionHistory.filter((e) => !e.roomCandidateId || e.roomCandidateId === roomCandidate.id)
+                        : decisionHistory} />
 
                     {/* Candidate Timeline */}
                     <section className="glass-panel rounded-2xl p-6 border border-white/5 space-y-6">

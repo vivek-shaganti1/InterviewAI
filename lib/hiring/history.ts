@@ -29,6 +29,8 @@ export interface DecisionHistoryEntry {
   notifyCandidate: boolean;
   decidedByEmail: string | null;
   decidedByRole: string | null;
+  /** The room application (room_candidates.id) the decision was made on. */
+  roomCandidateId: string | null;
 }
 
 function toEntry(row: { id: string; createdAt: Date; metadata: unknown }): DecisionHistoryEntry | null {
@@ -48,6 +50,7 @@ function toEntry(row: { id: string; createdAt: Date; metadata: unknown }): Decis
     notifyCandidate: m.notifyCandidate === true,
     decidedByEmail: typeof m.decidedByEmail === "string" ? m.decidedByEmail : null,
     decidedByRole: typeof m.decidedByRole === "string" ? m.decidedByRole : null,
+    roomCandidateId: typeof m.roomCandidateId === "string" ? m.roomCandidateId : null,
   };
 }
 
@@ -66,7 +69,11 @@ export async function getDecisionHistory(orgId: string, candidateId: string): Pr
 }
 
 /** Latest decision per candidate, for list views. */
-export async function getLatestDecisions(orgId: string, candidateIds: string[]): Promise<Map<string, DecisionHistoryEntry>> {
+export async function getLatestDecisions(
+  orgId: string,
+  candidateIds: string[],
+  roomCandidateIdByCandidate?: Map<string, string>,
+): Promise<Map<string, DecisionHistoryEntry>> {
   const out = new Map<string, DecisionHistoryEntry>();
   if (candidateIds.length === 0) return out;
   const rows = await db
@@ -79,9 +86,14 @@ export async function getLatestDecisions(orgId: string, candidateIds: string[]):
     ))
     .orderBy(desc(auditTrail.createdAt));
   for (const r of rows) {
-    if (!r.candidateId || out.has(r.candidateId)) continue;
+    if (!r.candidateId) continue;
     const e = toEntry(r);
-    if (e) out.set(r.candidateId, e);
+    if (!e) continue;
+    // One person can apply to several rooms. When the caller says which room
+    // application it is showing, only that application's decisions count.
+    const wanted = roomCandidateIdByCandidate?.get(r.candidateId);
+    if (wanted && e.roomCandidateId && e.roomCandidateId !== wanted) continue;
+    if (!out.has(r.candidateId)) out.set(r.candidateId, e);
   }
   return out;
 }
