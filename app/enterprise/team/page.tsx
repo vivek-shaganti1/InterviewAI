@@ -4,15 +4,51 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, UserPlus, Shield, MoreVertical, Search, CheckCircle2, Mail, Plus, DoorOpen } from 'lucide-react';
 import Link from 'next/link';
-import { getTeamData, inviteTeamMemberAction, removeTeamMemberAction, getEnterpriseUser, updateProfileNameAction } from '@/app/enterprise/actions/team';
+import {
+  getTeamData,
+  inviteTeamMemberAction,
+  removeTeamMemberAction,
+  getEnterpriseUser,
+  updateProfileNameAction,
+  resendTeamInviteAction,
+  revokeTeamInviteAction,
+  changeMemberRoleAction,
+  transferOwnershipAction,
+  leaveOrganizationAction,
+  switchActiveOrganizationAction,
+} from '@/app/enterprise/actions/team';
 
 interface TeamMember {
   id: string;
+  userId?: string | null;
   name: string;
   email: string;
   role: string;
   status: string;
   joinedAt: string;
+  isOwner?: boolean;
+  isSelf?: boolean;
+  expiresAt?: string | null;
+  needsResend?: boolean;
+}
+
+interface Viewer {
+  userId: string;
+  role: string;
+  isOwner: boolean;
+  canManage: boolean;
+}
+
+const ROLE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'manager', label: 'Recruiter' },
+  { value: 'hiring_manager', label: 'Hiring Manager' },
+  { value: 'observer', label: 'Observer' },
+];
+
+function roleLabel(role: string) {
+  if (role === 'recruiter') return 'Recruiter';
+  return ROLE_OPTIONS.find((r) => r.value === role)?.label ?? role.replace('_', ' ');
 }
 
 export default function TeamManagementPage() {
@@ -26,7 +62,13 @@ export default function TeamManagementPage() {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   // Zeros, not 1/1: a failed load used to render "1 member, 1 admin" beside an
   // empty table, which looks like real (wrong) data.
-  const [metrics, setMetrics] = useState({ totalMembers: 0, admins: 0, pendingInvites: 0 });
+  const [metrics, setMetrics] = useState({ totalMembers: 0, admins: 0, pendingInvites: 0, maxSeats: 0 });
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [orgs, setOrgs] = useState<{ id: string; name: string }[]>([]);
+  const [activeOrgId, setActiveOrgId] = useState<string>('');
+  const [inviteExpiresAt, setInviteExpiresAt] = useState<string | null>(null);
+  const [inviteWasResent, setInviteWasResent] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   
@@ -54,6 +96,83 @@ export default function TeamManagementPage() {
     }
   };
 
+  // Runs a team action, then refreshes the table. Errors surface as alerts,
+  // matching the rest of this page.
+  const runAction = async (id: string, fn: () => Promise<{ success: boolean; error?: string | null }>) => {
+    setBusyId(id);
+    setActiveDropdownId(null);
+    try {
+      const res = await fn();
+      if (!res.success) alert(res.error || 'Action failed.');
+      await fetchTeam();
+      return res.success;
+    } catch (err: any) {
+      alert('Error: ' + (err?.message || 'Action failed.'));
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleResend = async (member: TeamMember) => {
+    setBusyId(member.id);
+    setActiveDropdownId(null);
+    try {
+      const res = await resendTeamInviteAction(member.id);
+      if (res.success) {
+        setInviteEmail(member.email);
+        setGeneratedInviteLink(res.inviteLink || '');
+        setEmailDeliverySent(!!res.emailSent);
+        setInviteExpiresAt(res.expiresAt || null);
+        setInviteWasResent(true);
+        setInviteStatus('success');
+        setIsInviteModalOpen(true);
+      } else {
+        alert(res.error || 'Failed to resend invite.');
+      }
+      await fetchTeam();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevoke = (member: TeamMember) => {
+    if (!confirm(`Revoke the invitation for ${member.email}? The link will stop working.`)) return;
+    runAction(member.id, () => revokeTeamInviteAction(member.id));
+  };
+
+  const handleRoleChange = (member: TeamMember, role: string) => {
+    if (role === member.role) return;
+    if (!confirm(`Change ${member.name}'s role to ${roleLabel(role)}?`)) return;
+    runAction(member.id, () => changeMemberRoleAction(member.id, role));
+  };
+
+  const handleTransfer = (member: TeamMember) => {
+    if (!confirm(`Transfer ownership of this organization to ${member.name}? You will remain an admin, but only the new owner can transfer it again.`)) return;
+    runAction(member.id, () => transferOwnershipAction(member.id));
+  };
+
+  const handleLeave = async () => {
+    if (!confirm('Leave this organization? You will lose access to its rooms, candidates and reports.')) return;
+    setActiveDropdownId(null);
+    const res = await leaveOrganizationAction();
+    if (res.success) {
+      window.location.href = res.nextPath || '/';
+    } else {
+      alert(res.error || 'Failed to leave organization.');
+    }
+  };
+
+  const handleSwitchOrg = async (orgId: string) => {
+    if (!orgId || orgId === activeOrgId) return;
+    const res = await switchActiveOrganizationAction(orgId);
+    if (res.success) {
+      window.location.reload();
+    } else {
+      alert(res.error || 'Failed to switch organization.');
+    }
+  };
+
   const fetchTeam = async () => {
     try {
       const res = await getTeamData();
@@ -61,16 +180,19 @@ export default function TeamManagementPage() {
         setLoadError(null);
         setTeamMembers(res.data.members);
         setMetrics(res.data.metrics);
+        setViewer(res.data.viewer);
+        setOrgs(res.data.organizations);
+        setActiveOrgId(res.data.organization.id);
       } else {
         setLoadError(res.error || "Failed to load team members.");
         setTeamMembers([]);
-        setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0 });
+        setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0, maxSeats: 0 });
       }
     } catch (err: any) {
       console.error("Failed to load team members:", err);
       setLoadError(err?.message || "Failed to load team members.");
       setTeamMembers([]);
-      setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0 });
+      setMetrics({ totalMembers: 0, admins: 0, pendingInvites: 0, maxSeats: 0 });
     } finally {
       setLoading(false);
     }
@@ -132,6 +254,8 @@ export default function TeamManagementPage() {
       if (res.success) {
         setGeneratedInviteLink(res.inviteLink || '');
         setEmailDeliverySent(!!res.emailSent);
+        setInviteExpiresAt(res.expiresAt || null);
+        setInviteWasResent(!!res.resent);
         setInviteStatus('success');
         await fetchTeam();
       } else {
@@ -161,15 +285,44 @@ export default function TeamManagementPage() {
             </h1>
             <p className="text-brand-fg/60 mt-1 font-medium">Manage managers, admins, and organization roles.</p>
           </div>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setIsInviteModalOpen(true)}
-            className="flex items-center gap-2 bg-brand-fg text-brand-bg px-5 py-3 rounded-xl font-bold text-sm shadow-lg hover:shadow-xl transition-all"
-          >
-            <UserPlus className="w-4 h-4" />
-            Invite Member
-          </motion.button>
+          <div className="flex flex-wrap items-center gap-3">
+            {orgs.length > 1 && (
+              <select
+                aria-label="Active organization"
+                value={activeOrgId}
+                onChange={(e) => handleSwitchOrg(e.target.value)}
+                className="bg-brand-bg border border-brand-fg/10 rounded-xl px-3 py-3 text-sm font-bold focus:outline-none focus:border-accent-green"
+              >
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
+              </select>
+            )}
+            {viewer && !viewer.isOwner && (
+              <button
+                onClick={handleLeave}
+                className="flex items-center gap-2 border border-red-400/30 text-red-400 px-4 py-3 rounded-xl font-bold text-sm hover:bg-red-400/10 transition-colors"
+              >
+                <DoorOpen className="w-4 h-4" />
+                Leave
+              </button>
+            )}
+            {viewer?.canManage && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  setInviteStatus('idle');
+                  setInviteWasResent(false);
+                  setIsInviteModalOpen(true);
+                }}
+                className="flex items-center gap-2 bg-brand-fg text-brand-bg px-5 py-3 rounded-xl font-bold text-sm shadow-lg hover:shadow-xl transition-all"
+              >
+                <UserPlus className="w-4 h-4" />
+                Invite Member
+              </motion.button>
+            )}
+          </div>
         </div>
 
         {/* Stats Row */}
@@ -181,7 +334,7 @@ export default function TeamManagementPage() {
               </div>
               <div>
                 <p className="text-sm font-bold text-brand-fg/50 uppercase tracking-wider">Total Members</p>
-                <p className="text-2xl font-black mt-1">{metrics.totalMembers} <span className="text-sm text-brand-fg/40 font-medium normal-case">/ 20 seats</span></p>
+                <p className="text-2xl font-black mt-1">{metrics.totalMembers} <span className="text-sm text-brand-fg/40 font-medium normal-case">{metrics.maxSeats > 0 ? `/ ${metrics.maxSeats} seats` : ''}</span></p>
               </div>
             </div>
           </div>
@@ -267,18 +420,46 @@ export default function TeamManagementPage() {
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            member.role === 'admin' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
-                            'bg-blue-500/10 text-blue-500 border border-blue-500/20'
-                          }`}>
-                            {member.role.replace('_', ' ')}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {viewer?.canManage && member.status === 'active' && !member.isOwner && !member.isSelf ? (
+                              <select
+                                aria-label={`Role for ${member.name}`}
+                                value={member.role === 'recruiter' ? 'manager' : member.role}
+                                disabled={busyId === member.id}
+                                onChange={(e) => handleRoleChange(member, e.target.value)}
+                                className="bg-brand-bg border border-brand-fg/10 rounded-lg px-2 py-1 text-xs font-bold focus:outline-none focus:border-accent-green"
+                              >
+                                {ROLE_OPTIONS.map((r) => (
+                                  <option key={r.value} value={r.value}>{r.label}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                member.role === 'admin' ? 'bg-purple-500/10 text-purple-500 border border-purple-500/20' :
+                                'bg-blue-500/10 text-blue-500 border border-blue-500/20'
+                              }`}>
+                                {roleLabel(member.role)}
+                              </span>
+                            )}
+                            {member.isOwner && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-500 border border-amber-500/20">Owner</span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${member.status === 'active' ? 'bg-accent-green' : 'bg-orange-500'}`} />
+                            <span className={`w-2 h-2 rounded-full ${member.status === 'active' ? 'bg-accent-green' : member.status === 'expired' ? 'bg-red-400' : 'bg-orange-500'}`} />
                             <span className="capitalize font-medium text-brand-fg/70">{member.status}</span>
                           </div>
+                          {member.status !== 'active' && member.expiresAt && (
+                            <p className="text-[11px] text-brand-fg/40 mt-1">
+                              {member.status === 'expired'
+                                ? 'Expired, resend to reissue'
+                                : member.needsResend
+                                  ? 'Old link format, resend to reissue'
+                                  : `Expires ${new Date(member.expiresAt).toLocaleDateString()}`}
+                            </p>
+                          )}
                         </td>
                         <td className="px-6 py-4 text-brand-fg/50 font-medium">
                           {new Date(member.joinedAt).toLocaleDateString()}
@@ -297,21 +478,65 @@ export default function TeamManagementPage() {
                                 className="fixed inset-0 z-10" 
                                 onClick={() => setActiveDropdownId(null)}
                               />
-                              <div className="absolute right-6 mt-1 w-36 bg-black border border-white/10 rounded-xl py-1.5 shadow-2xl z-20 text-left">
-                                {member.email === currentUser?.email ? (
-                                  <button
-                                    onClick={() => handleEditProfile(member)}
-                                    className="w-full px-4 py-2 text-xs font-bold text-accent-green hover:bg-white/5 transition-colors flex items-center gap-2"
-                                  >
-                                    Edit Profile
-                                  </button>
+                              <div className="absolute right-6 mt-1 w-44 bg-black border border-white/10 rounded-xl py-1.5 shadow-2xl z-20 text-left">
+                                {member.isSelf || (!member.userId && member.status === 'active' && member.email === currentUser?.email) ? (
+                                  <>
+                                    <button
+                                      onClick={() => handleEditProfile(member)}
+                                      className="w-full px-4 py-2 text-xs font-bold text-accent-green hover:bg-white/5 transition-colors flex items-center gap-2"
+                                    >
+                                      Edit Profile
+                                    </button>
+                                    {!member.isOwner && (
+                                      <button
+                                        onClick={handleLeave}
+                                        className="w-full px-4 py-2 text-xs font-bold text-red-400 hover:bg-white/5 transition-colors flex items-center gap-2"
+                                      >
+                                        Leave Organization
+                                      </button>
+                                    )}
+                                  </>
+                                ) : member.status !== 'active' ? (
+                                  viewer?.canManage ? (
+                                    <>
+                                      <button
+                                        onClick={() => handleResend(member)}
+                                        className="w-full px-4 py-2 text-xs font-bold text-accent-green hover:bg-white/5 transition-colors flex items-center gap-2"
+                                      >
+                                        Resend Invite
+                                      </button>
+                                      <button
+                                        onClick={() => handleRevoke(member)}
+                                        className="w-full px-4 py-2 text-xs font-bold text-red-400 hover:bg-white/5 transition-colors flex items-center gap-2"
+                                      >
+                                        Revoke Invite
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <p className="px-4 py-2 text-xs text-white/40">Admins only</p>
+                                  )
+                                ) : viewer?.canManage ? (
+                                  <>
+                                    {viewer.isOwner && member.role === 'admin' && !member.isOwner && (
+                                      <button
+                                        onClick={() => handleTransfer(member)}
+                                        className="w-full px-4 py-2 text-xs font-bold text-amber-400 hover:bg-white/5 transition-colors flex items-center gap-2"
+                                      >
+                                        Make Owner
+                                      </button>
+                                    )}
+                                    {!member.isOwner && (
+                                      <button
+                                        onClick={() => handleRemove(member.id)}
+                                        className="w-full px-4 py-2 text-xs font-bold text-red-400 hover:bg-white/5 transition-colors flex items-center gap-2"
+                                      >
+                                        Remove Member
+                                      </button>
+                                    )}
+                                    {member.isOwner && <p className="px-4 py-2 text-xs text-white/40">Owner</p>}
+                                  </>
                                 ) : (
-                                  <button
-                                    onClick={() => handleRemove(member.id)}
-                                    className="w-full px-4 py-2 text-xs font-bold text-red-400 hover:bg-white/5 transition-colors flex items-center gap-2"
-                                  >
-                                    Remove Member
-                                  </button>
+                                  <p className="px-4 py-2 text-xs text-white/40">Admins only</p>
                                 )}
                               </div>
                             </>
@@ -350,13 +575,17 @@ export default function TeamManagementPage() {
                     <CheckCircle2 className="w-8 h-8 text-accent-green" />
                   </div>
                   <h3 className="text-xl font-bold mb-2">
-                    {emailDeliverySent ? "Invitation Sent!" : "Invitation Created!"}
+                    {inviteWasResent
+                      ? (emailDeliverySent ? "Invitation Resent!" : "New Invitation Link Created!")
+                      : (emailDeliverySent ? "Invitation Sent!" : "Invitation Created!")}
                   </h3>
                   <p className="text-white/50 text-sm mb-6">
                     {emailDeliverySent 
                       ? `An email invitation has been successfully sent to ${inviteEmail}.`
                       : `Email delivery failed or was skipped (API unconfigured/sandbox). You can copy the invitation link below and share it directly.`
                     }
+                    {inviteWasResent && " Any earlier link for this invite no longer works."}
+                    {inviteExpiresAt && ` The link expires on ${new Date(inviteExpiresAt).toLocaleDateString()} and can be used once.`}
                   </p>
 
                   {generatedInviteLink && (
@@ -393,6 +622,8 @@ export default function TeamManagementPage() {
                       setInviteStatus('idle');
                       setInviteEmail('');
                       setGeneratedInviteLink('');
+                      setInviteWasResent(false);
+                      setInviteExpiresAt(null);
                     }}
                     className="w-full py-3 rounded-xl font-bold text-sm bg-white/5 hover:bg-white/10 transition-colors"
                   >
@@ -407,7 +638,7 @@ export default function TeamManagementPage() {
                     </div>
                     <div>
                       <h2 className="text-xl font-black">Invite Team Member</h2>
-                      <p className="text-sm text-white/50">Send an email invitation.</p>
+                      <p className="text-sm text-white/50">They must accept from this email address. Links expire after 7 days.</p>
                     </div>
                   </div>
 
@@ -430,7 +661,9 @@ export default function TeamManagementPage() {
                         onChange={(e) => setInviteRole(e.target.value)}
                         className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-accent-green transition-colors appearance-none"
                       >
-                        <option value="manager">Manager (Standard)</option>
+                        <option value="manager">Recruiter (Standard)</option>
+                        <option value="hiring_manager">Hiring Manager</option>
+                        <option value="observer">Observer (Read only)</option>
                         <option value="admin">Admin (Manage Team)</option>
                       </select>
                     </div>

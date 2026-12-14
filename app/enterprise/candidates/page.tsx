@@ -8,20 +8,42 @@ import {
   evaluationReports, 
   hiringDecisions, 
   behavioralTelemetry,
+  assessmentIntegritySummary,
 } from "@/lib/db/schema";
-import { Filter, Code2, Plus, ArrowUpRight, TrendingUp, AlertTriangle, UserPlus, DoorOpen } from "lucide-react";
+import { Code2, Plus, ArrowUpRight, TrendingUp, AlertTriangle, UserPlus, DoorOpen } from "lucide-react";
 import Link from "next/link";
 import SearchInput from "./SearchInput";
+import {
+  ACTION_LABELS,
+  AWAITING_DECISION_STAGES,
+  STAGE_LABELS,
+  aiPolarity,
+  deriveCandidateStage,
+  isIntegrityFlagged,
+  type PipelineStage,
+} from "@/lib/hiring/pipeline";
+import { getLatestDecisions, getRoomCandidatesForSessions, type DecisionHistoryEntry, type RoomCandidateRow } from "@/lib/hiring/history";
 
-const STAGES = [
-  { id: "applied", label: "Applied", color: "bg-brand-fg/5 text-brand-fg/60" },
-  { id: "screening", label: "Screening", color: "bg-blue-500/10 text-blue-500" },
-  { id: "scheduled", label: "Scheduled", color: "bg-purple-500/10 text-purple-500" },
-  { id: "in_progress", label: "In Progress", color: "bg-orange-500/10 text-orange-500" },
-  { id: "completed", label: "Completed", color: "bg-cyan-500/10 text-cyan-500" },
-  { id: "hired", label: "Hired", color: "bg-green-500/10 text-green-500" },
-  { id: "rejected", label: "Rejected", color: "bg-red-500/10 text-red-500" },
+// Board columns, in pipeline order. Stage values come from lib/hiring/pipeline.
+const STAGES: { id: PipelineStage; dot: string }[] = [
+  { id: "invited", dot: "bg-brand-fg/40" },
+  { id: "interviewing", dot: "bg-orange-500" },
+  { id: "needs_review", dot: "bg-amber-400" },
+  { id: "ai_evaluated", dot: "bg-cyan-500" },
+  { id: "advanced", dot: "bg-blue-500" },
+  { id: "on_hold", dot: "bg-purple-500" },
+  { id: "offered", dot: "bg-accent-green" },
+  { id: "hired", dot: "bg-green-500" },
+  { id: "rejected", dot: "bg-red-500" },
+  { id: "withdrawn", dot: "bg-zinc-500" },
 ];
+
+const VIEWS = {
+  all: { label: "All", stages: null as PipelineStage[] | null },
+  needs_review: { label: "Needs Review", stages: ["needs_review"] as PipelineStage[] },
+  awaiting: { label: "Awaiting Decision", stages: [...AWAITING_DECISION_STAGES] as PipelineStage[] },
+} as const;
+type ViewId = keyof typeof VIEWS;
 
 import { redirect } from "next/navigation";
 import { getOrgContext } from "@/lib/enterprise/org-context";
@@ -29,9 +51,10 @@ import { getOrgContext } from "@/lib/enterprise/org-context";
 export default async function CandidatesPipelinePage({ 
   searchParams 
 }: { 
-  searchParams: Promise<{ q?: string }> 
+  searchParams: Promise<{ q?: string; view?: string }> 
 }) {
-  const { q = "" } = await searchParams;
+  const { q = "", view: rawView = "all" } = await searchParams;
+  const view: ViewId = rawView in VIEWS ? (rawView as ViewId) : "all";
   const dbClient = db!;
 
   const ctx = await getOrgContext();
@@ -71,7 +94,7 @@ export default async function CandidatesPipelinePage({
   }
   const latestSessionIds = [...latestSessionByCandidate.values()].map((s) => s.id);
 
-  const [evalRows, decisionRows, telemetryRows] = latestSessionIds.length
+  const [evalRows, decisionRows, telemetryRows, integrityRows, roomCandidateBySession, latestHumanDecision] = latestSessionIds.length
     ? await Promise.all([
         dbClient.select({
           sessionId: evaluationReports.sessionId,
@@ -89,8 +112,14 @@ export default async function CandidatesPipelinePage({
             inArray(behavioralTelemetry.sessionId, latestSessionIds),
             or(eq(behavioralTelemetry.readingSuspicion, true), eq(behavioralTelemetry.stressLevel, "High")),
           )),
+        dbClient.select({ sessionId: assessmentIntegritySummary.sessionId, riskLevel: assessmentIntegritySummary.riskLevel })
+          .from(assessmentIntegritySummary)
+          .where(inArray(assessmentIntegritySummary.sessionId, latestSessionIds)),
+        getRoomCandidatesForSessions(orgId, latestSessionIds),
+        getLatestDecisions(orgId, candidateIds),
       ])
-    : [[], [], []];
+    : [[], [], [], [], new Map<string, RoomCandidateRow>(), new Map<string, DecisionHistoryEntry>()] as const;
+  const riskBySession = new Map(integrityRows.map((r) => [r.sessionId, r.riskLevel]));
 
   const evalsBySession = new Map<string, { technicalScore: number; communicationScore: number }[]>();
   for (const e of evalRows) {
@@ -127,30 +156,25 @@ export default async function CandidatesPipelinePage({
       suspicionCount = suspicionBySession.get(sessionId) ?? 0;
     }
 
-    // Determine pipeline status based on DB state
-    let pipelineStatus = "applied";
-    if (latestSession) {
-      if (latestSession.status === "completed" || latestSession.status === "reviewed") {
-        if (finalDecision) {
-          // "No Hire" contains "Hire": test the rejection first, or every
-          // rejected candidate was shown in the Hired column.
-          const d = finalDecision.toLowerCase();
-          if (d.includes("no hire") || d.includes("reject")) {
-            pipelineStatus = "rejected";
-          } else if (d.includes("hire")) {
-            pipelineStatus = "hired";
-          } else {
-            pipelineStatus = "completed";
-          }
-        } else {
-          pipelineStatus = "completed";
-        }
-      } else if (latestSession.status === "in_progress") {
-        pipelineStatus = "in_progress";
-      } else if (latestSession.status === "scheduled") {
-        pipelineStatus = "scheduled";
-      }
-    }
+    // Pipeline stage from the room's pipeline row (the human decision layer),
+    // never from the AI label: an AI "Hire" is a recommendation, not a hire.
+    const rc = sessionId ? roomCandidateBySession.get(sessionId) : undefined;
+    const pipelineStatus = deriveCandidateStage(
+      {
+        pipelineStatus: rc?.pipelineStatus,
+        roomStatus: rc?.status,
+        sessionStatus: latestSession?.status,
+        hasRoomRow: !!rc,
+      },
+      {
+        aiDecision: finalDecision,
+        integrityFlagged: isIntegrityFlagged({
+          sessionIntegrityStatus: latestSession?.integrityStatus,
+          riskLevel: sessionId ? riskBySession.get(sessionId) : null,
+        }),
+      },
+    );
+    const humanDecision = latestHumanDecision.get(c.id) ?? null;
 
     return {
       id: c.id,
@@ -163,14 +187,32 @@ export default async function CandidatesPipelinePage({
       avgComm,
       finalDecision,
       suspicionCount,
-      sessionId
+      sessionId,
+      humanDecision,
     };
   });
 
   // Filter based on search query
-  const filteredCandidates = data.filter((c) =>
+  const searched = data.filter((c) =>
     (c.name || c.email).toLowerCase().includes(q.toLowerCase())
   );
+  const viewStages = VIEWS[view].stages;
+  const filteredCandidates = viewStages ? searched.filter((c) => viewStages.includes(c.pipelineStatus)) : searched;
+  const visibleStages = STAGES.filter((s) =>
+    viewStages ? viewStages.includes(s.id) : s.id !== "withdrawn" || searched.some((c) => c.pipelineStatus === "withdrawn"),
+  );
+  const viewCounts: Record<ViewId, number> = {
+    all: searched.length,
+    needs_review: searched.filter((c) => c.pipelineStatus === "needs_review").length,
+    awaiting: searched.filter((c) => AWAITING_DECISION_STAGES.includes(c.pipelineStatus)).length,
+  };
+  const viewHref = (v: ViewId) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (v !== "all") params.set("view", v);
+    const qs = params.toString();
+    return qs ? `/enterprise/candidates?${qs}` : "/enterprise/candidates";
+  };
 
   const hasNoCandidates = candidatesList.length === 0;
 
@@ -186,10 +228,22 @@ export default async function CandidatesPipelinePage({
         </div>
         
         <div className="flex items-center gap-3">
+          <nav aria-label="Pipeline filters" className="flex items-center gap-1 p-1 bg-brand-fg/5 border border-brand-fg/10 rounded-xl">
+            {(Object.keys(VIEWS) as ViewId[]).map((v) => (
+              <Link
+                key={v}
+                href={viewHref(v)}
+                aria-current={view === v ? "page" : undefined}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  view === v ? "bg-accent-green text-brand-bg" : "text-brand-fg/60 hover:bg-brand-fg/10"
+                }`}
+              >
+                {VIEWS[v].label}
+                <span className={`text-[10px] px-1.5 rounded-full ${view === v ? "bg-black/15" : "bg-brand-fg/10"}`}>{viewCounts[v]}</span>
+              </Link>
+            ))}
+          </nav>
           <SearchInput />
-          <button className="flex items-center gap-2 px-4 py-2 bg-brand-fg/5 border border-brand-fg/10 rounded-xl text-sm font-bold hover:bg-brand-fg/10 transition-colors">
-            <Filter size={16} /> Filters
-          </button>
           <Link
             href="/enterprise/candidates/compare"
             className="flex items-center gap-2 px-4 py-2 bg-accent-green text-brand-bg rounded-xl text-sm font-bold shadow-[0_0_15px_rgba(34,197,94,0.3)] hover:brightness-110 transition"
@@ -227,15 +281,15 @@ export default async function CandidatesPipelinePage({
         /* Kanban Board */
         <div className="flex-1 overflow-x-auto overflow-y-hidden pb-4">
           <div className="flex gap-4 h-full min-w-max">
-            {STAGES.map((stage) => {
+            {visibleStages.map((stage) => {
               const stageCandidates = filteredCandidates.filter(c => c.pipelineStatus === stage.id);
               return (
                 <div key={stage.id} className="w-80 h-full flex flex-col bg-brand-fg/[0.02] border border-brand-fg/5 rounded-2xl p-3 shrink-0">
                   <div className="flex items-center justify-between mb-4 px-2">
                     <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full ${stage.color.split(' ')[0].replace('/10', '')}`} />
+                      <div className={`w-2 h-2 rounded-full ${stage.dot}`} />
                       <span className="text-xs font-black uppercase tracking-widest text-brand-fg/60">
-                        {stage.label}
+                        {STAGE_LABELS[stage.id]}
                       </span>
                     </div>
                     <span className="text-xs font-bold text-brand-fg/40 bg-brand-fg/5 px-2 py-0.5 rounded-full">
@@ -287,11 +341,27 @@ export default async function CandidatesPipelinePage({
                           )}
                           {c.finalDecision && (
                             <div className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                              c.finalDecision.includes("No Hire") ? "bg-red-500/10 text-red-400" : "bg-accent-green/10 text-accent-green"
+                              aiPolarity(c.finalDecision) === "negative" ? "bg-red-500/10 text-red-400"
+                                : aiPolarity(c.finalDecision) === "positive" ? "bg-accent-green/10 text-accent-green"
+                                : "bg-amber-500/10 text-amber-300"
                             }`}>
-                              {c.finalDecision}
+                              AI: {c.finalDecision}
                             </div>
                           )}
+                          {c.humanDecision ? (
+                            <div
+                              title={`${c.humanDecision.decidedByEmail || "Recruiter"} · ${new Date(c.humanDecision.createdAt).toLocaleDateString()}`}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                c.humanDecision.overridesAi ? "bg-amber-500/10 text-amber-300 border-amber-500/25" : "bg-white/5 text-brand-fg/70 border-white/10"
+                              }`}
+                            >
+                              Recruiter: {ACTION_LABELS[c.humanDecision.action]}{c.humanDecision.overridesAi ? " (override)" : ""}
+                            </div>
+                          ) : AWAITING_DECISION_STAGES.includes(c.pipelineStatus) ? (
+                            <div className="text-[10px] font-bold px-2 py-0.5 rounded-md border border-dashed border-brand-fg/20 text-brand-fg/50">
+                              Awaiting decision
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="flex items-center justify-between pt-3 border-t border-brand-fg/5 text-[9px] text-brand-fg/40 font-mono">

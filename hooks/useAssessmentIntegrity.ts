@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import toast from "react-hot-toast";
+import { emitProctoringFlag } from "@/lib/proctoring/flagBus";
 
 interface UseAssessmentIntegrityProps {
   sessionId: string;
@@ -166,6 +167,8 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) {
         logIntegrityEvent("fullscreen_exit", { message: "Exited fullscreen layout mode" });
+        // Ask the webcam component to keep a short clip around this moment.
+        emitProctoringFlag("fullscreen_exit");
         applyPenalty(10, setFullscreenExits, "fullscreenExits");
 
         setFullscreenExits((exits) => {
@@ -194,6 +197,7 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
       if (document.hidden) {
         blurStartRef.current = Date.now();
         logIntegrityEvent("tab_switch", { action: "tab_hidden" });
+        emitProctoringFlag("tab_switch");
         applyPenalty(5, setTabSwitches, "tabSwitches");
       } else {
         logIntegrityEvent("returned_tab", { action: "tab_visible" });
@@ -238,8 +242,12 @@ export function useAssessmentIntegrity({ sessionId, userId }: UseAssessmentInteg
 
     const handlePaste = (e: ClipboardEvent) => {
       if (!isProtectedTarget()) return;
+      // Length only, never the pasted text itself.
+      const pastedLength = e.clipboardData?.getData("text")?.length ?? 0;
       e.preventDefault();
-      logIntegrityEvent("paste_attempt", { action: "paste_blocked" });
+      logIntegrityEvent("paste_attempt", { action: "paste_blocked", pastedLength });
+      // Only a substantial paste is worth a video clip.
+      if (pastedLength >= 40) emitProctoringFlag("paste_attempt", { pastedLength });
       applyPenalty(15, setPasteAttempts, "pasteAttempts");
       toast.error("Paste operations are disabled during the assessment.", { duration: 3000 });
     };

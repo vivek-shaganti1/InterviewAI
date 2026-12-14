@@ -3,6 +3,21 @@ import { db } from "@/lib/db/adapters/postgres";
 import { emailLogs } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { EMAIL_FROM } from './config';
+
+// Organization, candidate and role names are user-supplied. Escape them before
+// they go into email HTML, and keep them from breaking the From header.
+function esc(value: unknown): string {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function displayName(value: unknown): string {
+    return String(value ?? "").replace(/[\r\n<>"]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "InterviewAI";
+}
 import type { EmailDeliveryStatus } from './delivery-status';
 
 const apiKey = process.env.RESEND_API_KEY || 're_mock_api_key_placeholder';
@@ -227,7 +242,7 @@ export async function sendOrganizationInviteEmail(to: string, role: string, orgN
     const bodyContent = `
         <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Team Invitation</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            You have been invited to join the management workspace for <strong>${orgName}</strong> on the InterviewAI platform.
+            You have been invited to join the management workspace for <strong>${esc(orgName)}</strong> on the InterviewAI platform.
         </p>
         
         <table align="center" border="0" cellpadding="0" cellspacing="0" style="width: 100%; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; background-color: rgba(255,255,255,0.01);">
@@ -240,7 +255,7 @@ export async function sendOrganizationInviteEmail(to: string, role: string, orgN
                         </tr>
                         <tr>
                             <td style="font-size: 16px; color: #ffffff; font-weight: 700;">${role.charAt(0).toUpperCase() + role.slice(1)}</td>
-                            <td style="font-size: 16px; color: #00FF87; font-weight: 700; text-align: right;">${orgName}</td>
+                            <td style="font-size: 16px; color: #00FF87; font-weight: 700; text-align: right;">${esc(orgName)}</td>
                         </tr>
                     </table>
                 </td>
@@ -264,7 +279,7 @@ export async function sendOrganizationInviteEmail(to: string, role: string, orgN
     const html = wrapInShell(subject, bodyContent);
     const text = `Hi,\n\nYou have been invited to join the management workspace for ${orgName} as a ${role}.\n\nAccept your invitation here: ${inviteLink}\n\nIf you did not expect this invitation, please ignore this email.`;
 
-    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    const from = `${displayName(orgName)} via InterviewAI <noreply@interviewai.qzz.io>`;
     return sendBaseEmail({ to, subject, html, text, type: 'organization_invite', organizationId, replyTo, from });
 }
 
@@ -284,7 +299,7 @@ export async function sendInterviewLinkEmail(
     const bodyContent = `
         <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Technical Assessment</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            Hi <strong>${candidateName}</strong>, you have been invited to complete a technical assessment for the following position:
+            Hi <strong>${esc(candidateName)}</strong>, you have been invited to complete a technical assessment for the following position:
         </p>
 
         <table align="center" border="0" cellpadding="0" cellspacing="0" style="width: 100%; margin-bottom: 30px; border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; background-color: rgba(255,255,255,0.01);">
@@ -296,8 +311,8 @@ export async function sendInterviewLinkEmail(
                             <td style="font-size: 12px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; padding-bottom: 4px; text-align: right;">Hiring Company</td>
                         </tr>
                         <tr>
-                            <td style="font-size: 16px; color: #ffffff; font-weight: 700;">${roleAppliedFor}</td>
-                            <td style="font-size: 16px; color: #00FF87; font-weight: 700; text-align: right;">${orgName}</td>
+                            <td style="font-size: 16px; color: #ffffff; font-weight: 700;">${esc(roleAppliedFor)}</td>
+                            <td style="font-size: 16px; color: #00FF87; font-weight: 700; text-align: right;">${esc(orgName)}</td>
                         </tr>
                     </table>
                 </td>
@@ -325,7 +340,7 @@ export async function sendInterviewLinkEmail(
     const html = wrapInShell(subject, bodyContent);
     const text = `Hi ${candidateName},\n\nYou have been invited by the hiring team at ${orgName} to complete a technical assessment for the role of ${roleAppliedFor}.\n\nAccess your assessment: ${interviewLink}\n\nBest regards,\n${orgName} Hiring Team`;
 
-    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    const from = `${displayName(orgName)} via InterviewAI <noreply@interviewai.qzz.io>`;
     return sendBaseEmail({ to, subject, html, text, type: 'interview_link', organizationId, candidateId, replyTo, from, invitationId, roomId });
 }
 
@@ -334,7 +349,7 @@ export async function sendEvaluationReportEmail(to: string, candidateName: strin
     const bodyContent = `
         <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Interview Evaluation Complete</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            The technical assessment for candidate <strong>${candidateName}</strong> is complete and the evaluation summary is now available.
+            The technical assessment for candidate <strong>${esc(candidateName)}</strong> is complete and the evaluation summary is now available.
         </p>
 
         <!-- Candidate Score Summary Card -->
@@ -345,7 +360,7 @@ export async function sendEvaluationReportEmail(to: string, candidateName: strin
                         <tr>
                             <td>
                                 <div style="font-size: 11px; color: #515d6c; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Assessed Profile</div>
-                                <div style="font-size: 18px; color: #ffffff; font-weight: 800; margin-top: 2px;">${candidateName}</div>
+                                <div style="font-size: 18px; color: #ffffff; font-weight: 800; margin-top: 2px;">${esc(candidateName)}</div>
                             </td>
                             <td align="right">
                                 <span style="background-color: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.2); color: #00FF87; padding: 6px 12px; border-radius: 8px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">
@@ -420,13 +435,13 @@ export async function sendCandidateCompletionEmail(to: string, candidateName: st
     const bodyContent = `
         <h2 style="color: #ffffff; font-size: 22px; font-weight: 800; margin-top: 0; margin-bottom: 16px; text-align: center;">Assessment Submitted</h2>
         <p style="color: #8f9cae; font-size: 15px; line-height: 1.6; margin-bottom: 24px; text-align: center;">
-            Hi <strong>${candidateName}</strong>, thank you for completing your technical assessment. Your responses have been saved securely.
+            Hi <strong>${esc(candidateName)}</strong>, thank you for completing your technical assessment. Your responses have been saved securely.
         </p>
 
         <div style="background-color: rgba(255, 255, 255, 0.01); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 24px; margin-bottom: 30px; text-align: center;">
             <p style="color: #00FF87; font-size: 16px; font-weight: 700; margin-top: 0; margin-bottom: 8px;">Submission Received</p>
             <p style="color: #8f9cae; font-size: 13px; line-height: 1.5; margin: 0;">
-                Your coding solutions and interview logs have been successfully submitted. The hiring team at <strong>${orgName}</strong> has been notified and will contact you directly with next steps.
+                Your coding solutions and interview logs have been successfully submitted. The hiring team at <strong>${esc(orgName)}</strong> has been notified and will contact you directly with next steps.
             </p>
         </div>
 
@@ -437,7 +452,7 @@ export async function sendCandidateCompletionEmail(to: string, candidateName: st
     const html = wrapInShell(subject, bodyContent);
     const text = `Hi ${candidateName},\n\nYou have successfully completed the technical assessment for ${orgName}.\nYour results have been forwarded to the hiring team. They will contact you directly with next steps.`;
 
-    const from = `${orgName} via InterviewAI <noreply@interviewai.qzz.io>`;
+    const from = `${displayName(orgName)} via InterviewAI <noreply@interviewai.qzz.io>`;
     return sendBaseEmail({ to, subject, html, text, type: 'completion', organizationId, candidateId, replyTo, from });
 }
 

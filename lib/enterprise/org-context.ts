@@ -1,8 +1,9 @@
 import { cache } from "react";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, organizations, users } from "@/lib/db/schema";
 import { createClient } from "@/utils/supabase/server";
+import { pickActiveMembership } from "@/lib/enterprise/active-org";
 
 type UserRow = typeof users.$inferSelect;
 type OrgRow = typeof organizations.$inferSelect;
@@ -20,8 +21,10 @@ export type OrgContext =
  * queries and is memoised per request with React `cache`, so a page and the
  * helpers it calls share one lookup.
  *
- * Membership wins over users.organization_id, which can be stale. An owner
- * whose membership row is missing has it recreated.
+ * Membership wins over users.organization_id, which can be stale. A user in
+ * several organizations acts in the one users.organization_id points at, else
+ * the oldest membership (see lib/enterprise/active-org.ts, shared with RBAC).
+ * An owner whose membership row is missing has it recreated.
  */
 export const getOrgContext = cache(async (): Promise<OrgContext> => {
   const supabase = await createClient();
@@ -35,15 +38,18 @@ export const getOrgContext = cache(async (): Promise<OrgContext> => {
       .from(organizationMembers)
       .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
       .where(eq(organizationMembers.userId, authUser.id)),
-    db.select().from(organizations).where(eq(organizations.ownerId, authUser.id)).limit(1),
+    db.select().from(organizations).where(eq(organizations.ownerId, authUser.id)).orderBy(asc(organizations.createdAt)).limit(1),
   ]);
   const user = userRows[0] ?? null;
 
   let org: OrgRow | null = null;
   let role = user?.role || "manager";
 
-  const match =
-    memberRows.find((m) => m.org.id === user?.organizationId) ?? memberRows[0];
+  const picked = pickActiveMembership(
+    memberRows.map((m) => ({ organizationId: m.org.id, createdAt: m.member.createdAt, row: m })),
+    user?.organizationId,
+  );
+  const match = picked?.row;
   if (match) {
     org = match.org;
     role = match.member.role;

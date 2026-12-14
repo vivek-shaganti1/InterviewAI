@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { createBrowserClient } from "@supabase/ssr";
 import { login } from "./actions";
+import { safeNextPath, shouldSetManagerRoleHint, isCandidateJoinPath, withNext } from "@/lib/enterprise/safe-next";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +22,8 @@ export default function LoginPage() {
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const queryError = params.get("error");
-    const queryNext = params.get("next");
+    // Only same-origin relative paths are honoured (open-redirect guard).
+    const queryNext = safeNextPath(params.get("next"), null);
     if (queryNext) setNextUrl(queryNext);
     if (queryError === "unauthorized") {
       setError("Please sign in to access enterprise resources.");
@@ -93,14 +95,21 @@ export default function LoginPage() {
       const defaultTarget = nextUrl || '/enterprise/dashboard';
       const callbackUrl = `${origin}/auth/callback?next=${encodeURIComponent(defaultTarget)}`;
 
-      // Hand the recruiter role to our auth callback for OAuth flows
-      document.cookie = [
-        `iv_pending_role=manager`,
-        "path=/",
-        "max-age=600",
-        "samesite=lax",
-        window.location.protocol === "https:" ? "secure" : "",
-      ].filter(Boolean).join("; ");
+      // Hand the recruiter role to our auth callback for OAuth flows, but
+      // never for a candidate returning to a /join/... room link or for a team
+      // invite: that hint used to turn candidates into managers and send them
+      // to /onboarding instead of their interview.
+      if (shouldSetManagerRoleHint(nextUrl)) {
+        document.cookie = [
+          `iv_pending_role=manager`,
+          "path=/",
+          "max-age=600",
+          "samesite=lax",
+          window.location.protocol === "https:" ? "secure" : "",
+        ].filter(Boolean).join("; ");
+      } else {
+        document.cookie = "iv_pending_role=; path=/; max-age=0";
+      }
 
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
@@ -137,10 +146,15 @@ export default function LoginPage() {
             <BrainCircuit className="w-7 h-7 text-accent-green" />
           </div>
           <h2 className="text-2xl font-black tracking-tight text-brand-fg">Welcome Back</h2>
-          <p className="text-sm text-brand-fg/60 font-medium mt-2">Sign in to access your intelligence dashboard</p>
+          <p className="text-sm text-brand-fg/60 font-medium mt-2">
+            {isCandidateJoinPath(nextUrl)
+              ? "Sign in to continue to your interview"
+              : "Sign in to access your intelligence dashboard"}
+          </p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-5">
+          {nextUrl && <input type="hidden" name="next" value={nextUrl} />}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold uppercase tracking-widest text-brand-fg/50 ml-1">Work Email</label>
             <div className="relative">
@@ -211,7 +225,7 @@ export default function LoginPage() {
             Forgot your password?
           </Link>
           <p className="text-xs text-brand-fg/60">
-            Don't have an account? <Link href="/signup" className="font-bold text-accent-green hover:underline">Sign Up</Link>
+            Don't have an account? <Link href={withNext("/signup", nextUrl)} className="font-bold text-accent-green hover:underline">Sign Up</Link>
           </p>
         </div>
       </motion.div>

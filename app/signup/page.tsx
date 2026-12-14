@@ -8,6 +8,7 @@ import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { createClient } from '@/utils/supabase/client';
+import { safeNextPath, shouldSetManagerRoleHint, isCandidateJoinPath, isTeamInvitePath, withNext } from '@/lib/enterprise/safe-next';
 
 export default function SignupPage() {
   const [email, setEmail] = useState("");
@@ -20,11 +21,27 @@ export default function SignupPage() {
   const [nextUrl, setNextUrl] = useState<string | null>(null);
   const router = useRouter();
 
+  const [legacyInvite, setLegacyInvite] = useState(false);
+
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const queryNext = params.get("next");
+    // Only same-origin relative paths are honoured (open-redirect guard).
+    const queryNext = safeNextPath(params.get("next"), null);
     if (queryNext) setNextUrl(queryNext);
+    // Team invites pre-fill the invited address; the account must use it.
+    const queryEmail = params.get("email");
+    if (queryEmail) setEmail(queryEmail.slice(0, 320));
+    if (isCandidateJoinPath(queryNext)) setRole('candidate');
+    if (isTeamInvitePath(queryNext)) setRole('manager');
+    // Links from the old invite email (/signup?org=...&email=...) carry no
+    // token and cannot be accepted; point the user at a fresh invite.
+    if (params.get("org") && !queryNext) {
+      setLegacyInvite(true);
+      setRole('manager');
+    }
   }, []);
+
+  const lockedRole = isCandidateJoinPath(nextUrl) || isTeamInvitePath(nextUrl);
 
   const supabase = createClient();
 
@@ -72,13 +89,19 @@ export default function SignupPage() {
       // the intended role to our own callback via a short-lived, same-site
       // cookie. The callback applies it on INSERT only, so it cannot be used to
       // re-promote an existing account.
-      document.cookie = [
-        `iv_pending_role=${encodeURIComponent(role)}`,
-        "path=/",
-        "max-age=600",
-        "samesite=lax",
-        window.location.protocol === "https:" ? "secure" : "",
-      ].filter(Boolean).join("; ");
+      // Never a role hint for room links or team invites: the callback
+      // ignores it there anyway, and the invite assigns the role.
+      if (shouldSetManagerRoleHint(nextUrl)) {
+        document.cookie = [
+          `iv_pending_role=${encodeURIComponent(role)}`,
+          "path=/",
+          "max-age=600",
+          "samesite=lax",
+          window.location.protocol === "https:" ? "secure" : "",
+        ].filter(Boolean).join("; ");
+      } else {
+        document.cookie = "iv_pending_role=; path=/; max-age=0";
+      }
 
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
@@ -121,7 +144,19 @@ export default function SignupPage() {
                 <p className="text-sm text-brand-fg/60 font-medium mt-2">Create your account to start interviewing</p>
               </div>
 
+              {legacyInvite && (
+                <div className="text-xs font-semibold text-orange-400 bg-orange-400/10 border border-orange-400/20 rounded-lg p-3 text-center mb-6">
+                  This invitation link format is no longer supported. Ask your administrator to resend the invite, then use the link in the new email.
+                </div>
+              )}
+              {isTeamInvitePath(nextUrl) && (
+                <div className="text-xs font-semibold text-accent-green bg-accent-green/10 border border-accent-green/20 rounded-lg p-3 text-center mb-6">
+                  Create your account with the invited email address. You will return to the invitation to accept it.
+                </div>
+              )}
+
               {/* Role Selector */}
+              {!lockedRole && (
               <div className="flex bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/10 dark:border-white/10 rounded-xl p-1 mb-6">
                 <button
                   type="button"
@@ -148,6 +183,7 @@ export default function SignupPage() {
                   Enterprise
                 </button>
               </div>
+              )}
 
               <form onSubmit={handleSignup} className="space-y-4">
                 <div className="space-y-1.5">
@@ -230,7 +266,7 @@ export default function SignupPage() {
 
               <div className="mt-8 text-center">
                 <p className="text-xs text-brand-fg/60">
-                  Already have an account? <Link href="/login" className="font-bold text-accent-green hover:underline">Sign In</Link>
+                  Already have an account? <Link href={withNext("/login", nextUrl)} className="font-bold text-accent-green hover:underline">Sign In</Link>
                 </p>
               </div>
             </motion.div>
@@ -243,7 +279,7 @@ export default function SignupPage() {
               <p className="text-sm text-brand-fg/60 font-medium mb-8 max-w-[280px]">
                 We've sent a verification link to <span className="text-brand-fg font-bold">{email}</span>. Please click the link to activate your account.
               </p>
-              <button onClick={() => router.push('/login')} className="w-full bg-brand-fg/[0.04] dark:bg-white/[0.04] hover:bg-brand-fg/[0.08] dark:hover:bg-white/[0.08] border border-brand-fg/10 dark:border-white/10 py-4 rounded-xl text-sm font-bold transition-all">
+              <button onClick={() => router.push(withNext('/login', nextUrl))} className="w-full bg-brand-fg/[0.04] dark:bg-white/[0.04] hover:bg-brand-fg/[0.08] dark:hover:bg-white/[0.08] border border-brand-fg/10 dark:border-white/10 py-4 rounded-xl text-sm font-bold transition-all">
                 Return to Login
               </button>
             </motion.div>

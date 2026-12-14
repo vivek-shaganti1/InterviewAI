@@ -24,6 +24,22 @@ import { createClient } from "@/lib/supabase/server";
 import { and } from "drizzle-orm";
 import { BackButton } from "@/components/ui/BackButton";
 import { isConfirmedDelivered } from "@/lib/email/delivery-status";
+import { hasPermission, type EnterpriseRole } from "@/lib/auth/rbac";
+import {
+    collectIntegrityFlags,
+    isIntegrityFlagged,
+    needsReviewReasons,
+    deriveCandidateStage,
+    ACTION_LABELS,
+    STAGE_LABELS,
+    type HiringDecisionAuditMetadata,
+    type PipelineStage,
+} from "@/lib/hiring/pipeline";
+import { getDecisionHistory, getRoomCandidatesForSessions, type RoomCandidateRow } from "@/lib/hiring/history";
+import { DecisionPanel } from "@/components/enterprise/decision/DecisionPanel";
+import { DecisionHistory } from "@/components/enterprise/decision/DecisionHistory";
+import { StageBadge } from "@/components/enterprise/decision/StageBadge";
+import FlaggedClips from "@/components/enterprise/FlaggedClips";
 
 const PROCTORING_EVENT_TYPES = [
     "fullscreen_exit", "returned_fullscreen", "entered_fullscreen", "tab_switch", "returned_tab",
@@ -137,6 +153,34 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         }
     }
 
+    // Human decision layer: the room pipeline row, the decision history and
+    // whether this user may decide. The AI's hiring_decisions row is read-only.
+    const [roomCandidateMap, decisionHistory] = await Promise.all([
+        sessionId ? getRoomCandidatesForSessions(orgId, [sessionId]) : Promise.resolve(new Map<string, RoomCandidateRow>()),
+        getDecisionHistory(orgId, candidateId),
+    ]);
+    const roomCandidate = sessionId ? roomCandidateMap.get(sessionId) ?? null : null;
+    const integritySignals = {
+        sessionIntegrityStatus: session?.integrityStatus,
+        riskLevel: integritySummary?.riskLevel,
+        integrityScore: integritySummary?.integrityScore,
+        tabSwitches: integritySummary?.tabSwitches,
+        fullscreenExits: integritySummary?.fullscreenExits,
+        pasteAttempts: integritySummary?.pasteAttempts,
+        contradictionCount: Array.isArray(decision?.contradictionList) ? (decision!.contradictionList as unknown[]).length : 0,
+    };
+    const reviewSignals = { aiDecision: decision?.decision ?? null, integrityFlagged: isIntegrityFlagged(integritySignals) };
+    const pipelineStage: PipelineStage = deriveCandidateStage({
+        pipelineStatus: roomCandidate?.pipelineStatus,
+        roomStatus: roomCandidate?.status,
+        sessionStatus: session?.status,
+        hasRoomRow: !!roomCandidate,
+    }, reviewSignals);
+    let viewerRole = String(ctx.role || "").toLowerCase();
+    if (viewerRole === "manager") viewerRole = "recruiter";
+    if (org.ownerId === ctx.authUser.id) viewerRole = "admin";
+    const canDecide = hasPermission(viewerRole as EnterpriseRole, "override_score");
+
     // Record the view after the response; it does not affect this page.
     after(async () => {
         try {
@@ -175,6 +219,11 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         } else if (log.action === 'recruiter_viewed') {
             title = "Recruiter Viewed";
             desc = `Recruiter (${(log.metadata as any)?.recruiterEmail || "User"}) viewed candidate dossier`;
+        } else if (log.action === 'hiring_decision') {
+            const m = (log.metadata ?? {}) as Partial<HiringDecisionAuditMetadata>;
+            const label = (m.action && ACTION_LABELS[m.action]) || "Decision";
+            title = `Recruiter Decision: ${label}`;
+            desc = `${m.decidedByEmail || "Recruiter"} moved candidate to ${(m.to && STAGE_LABELS[m.to]) || "a new stage"}${m.overridesAi ? ` (overrode AI: ${m.aiDecision})` : ""}`;
         }
         timelineEvents.push({
             time: log.createdAt,
@@ -314,7 +363,8 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                 </div>
                 {decision && (
                     <div className="text-right">
-                        <div className="text-xs text-brand-fg/40 uppercase tracking-widest font-semibold mb-1">Final Decision</div>
+                        <div className="mb-2"><StageBadge stage={pipelineStage} /></div>
+                        <div className="text-xs text-brand-fg/40 uppercase tracking-widest font-semibold mb-1">AI Recommendation</div>
                         <div className={`text-2xl font-black uppercase ${/no hire|reject/i.test(decision.decision) ? 'text-red-400' : /hire/i.test(decision.decision) ? 'text-accent-green' : 'text-amber-400'}`}>
                             {decision.decision}
                         </div>
@@ -472,6 +522,8 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             )}
                         </div>
 
+                        <FlaggedClips sessionId={sessionId} />
+
                         <div className="pt-2">
                             <Link href={`/dashboard/replay/${sessionId}`} className="text-xs text-accent-green hover:underline flex items-center gap-1 font-semibold">
                                 View Interview Replay Timeline <ArrowUpRight size={12} />
@@ -482,7 +534,28 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
                 {/* RIGHT COL: Performance & Decision */}
                 <div className="space-y-6 lg:col-span-2">
-                    
+
+                    {/* Recruiter Decision (human layer on top of the AI verdict) */}
+                    {session && (
+                        <DecisionPanel
+                            candidateId={candidateId}
+                            roomCandidateId={roomCandidate?.id ?? null}
+                            stage={pipelineStage}
+                            ai={{
+                                decision: decision?.decision ?? null,
+                                score: session.overallScore ?? roomCandidate?.overallScore ?? null,
+                                confidence: decision?.confidenceScore ?? null,
+                                whyPassed: decision?.whyPassed || null,
+                                whyFailed: decision?.whyFailed || null,
+                            }}
+                            integrityFlags={collectIntegrityFlags(integritySignals)}
+                            needsReviewReasons={pipelineStage === "needs_review" ? needsReviewReasons(reviewSignals) : []}
+                            canDecide={canDecide}
+                            permissionHint={`Your role (${viewerRole || "unknown"}) can view but not record hiring decisions. Ask an admin or recruiter.`}
+                        />
+                    )}
+                    <DecisionHistory entries={decisionHistory} />
+
                     {/* Candidate Timeline */}
                     <section className="glass-panel rounded-2xl p-6 border border-white/5 space-y-6">
                         <h2 className="flex items-center gap-2 text-lg font-bold border-b border-white/10 pb-3">
@@ -697,7 +770,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                         <section className="glass-panel rounded-2xl p-6 border border-accent-green/30 bg-accent-green/5">
                             <h2 className="flex items-center gap-2 text-lg font-bold mb-4 border-b border-accent-green/20 pb-3 text-accent-green">
                                 <FileCheck size={18} />
-                                Unified Hiring Decision
+                                AI Hiring Recommendation
                             </h2>
                             <p className="text-sm leading-relaxed mb-6">
                                 {decision.executiveSummary}

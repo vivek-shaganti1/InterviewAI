@@ -633,28 +633,34 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     executionResult,
                     execution: executionResult,
                     problemStatement: currentCodingProblem?.description || questions[currentQuestion],
+                    // The server grades against the problem issued to this
+                    // session (hidden tests never reach the browser).
+                    problemId: (currentCodingProblem as { problemId?: string } | null)?.problemId,
                     sessionId: session.id,
                     candidateId: candidateId
                 }),
             });
             const evalData = await evalResponse.json();
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
-            const evaluation = evalData.evaluation;
+            // Candidates receive only their test results (visible per-test, hidden
+            // count) and a 0-10 pass-rate value for the adaptive flow; no scores.
+            const testSummary = evalData.testSummary;
+            const historyScore: number = typeof evalData.historyScore === "number" ? evalData.historyScore : 0;
+            const finalScoreVal = historyScore * 10;
 
-            // /api/evaluation/code returns snake_case keys from the CodeReviewAgent
-            // schema (overall_score / correctness_score / time_complexity_score / ...).
-            const finalScoreVal = evaluation.overall_score ?? evaluation.score ?? evaluation.finalScore ?? 0;
-            const correctnessScoreVal = evaluation.correctness_score ?? evaluation.correctnessScore ?? 0;
-            const complexityScoreVal = evaluation.time_complexity_score ?? evaluation.complexity_score ?? evaluation.complexityScore ?? 0;
-            const estimatedTimeComplexityVal = evaluation.estimated_time_complexity ?? evaluation.estimatedTimeComplexity ?? "";
-            const estimatedSpaceComplexityVal = evaluation.estimated_space_complexity ?? evaluation.estimatedSpaceComplexity ?? "";
-
-            setFeedback(`Correctness: ${correctnessScoreVal}/100 | Complexity: ${complexityScoreVal}/100\nTime: ${estimatedTimeComplexityVal} | Space: ${estimatedSpaceComplexityVal}\n\nStrengths: ${evaluation.strengths?.join(", ")}`);
-            setScore(finalScoreVal + "/100");
+            setFeedback(
+                !testSummary?.harnessAvailable
+                    ? "Your code was submitted."
+                    : testSummary.compileError
+                        ? testSummary.compileError
+                        : `Example tests: ${testSummary.visiblePassed}/${testSummary.visibleTotal} passed | Hidden tests: ${testSummary.hiddenPassed}/${testSummary.hiddenTotal} passed`
+            );
+            setScore("");
+            const evaluation = { testSummary };
             setAllEvaluations(prev => [...prev, evaluation]);
-            setAllScores(prev => [...prev, Math.round(finalScoreVal / 10)]); // Convert 0-100 to 0-10 scale for overall tracking
+            setAllScores(prev => [...prev, historyScore]);
             
-            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: Math.round(finalScoreVal / 10) }];
+            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: historyScore }];
             
             setAiMood("Compressing memory state...");
             const memResponse = await fetch("/api/memory/compress", {
@@ -664,7 +670,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     previousState: session.candidate_memory,
                     sessionId: session.id,
                     latestQuestion: questions[currentQuestion],
-                    latestAnswer: `[Code Submission] Score: ${finalScoreVal}. Recommendations: ${evaluation.recommendations?.join(", ")}`,
+                    latestAnswer: testSummary?.harnessAvailable
+                        ? `[Code Submission: ${language}] Tests passed: ${testSummary.visiblePassed + testSummary.hiddenPassed}/${testSummary.visibleTotal + testSummary.hiddenTotal}.`
+                        : `[Code Submission: ${language}]`,
                     latestEvaluation: evaluation
                 }),
             });
@@ -1474,9 +1482,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
                             {/* AI Monitoring Stats */}
                             <div className="grid grid-cols-2 gap-4">
-                                <StatCard title="Cheating Risk" value={cheatingRisk} />
+                                {/* Candidates see only facts they already know (their own tab
+                                    switches and the warnings they were shown), never the risk
+                                    level or gaze score the hiring team sees. */}
+                                <StatCard title="Proctoring" value="Active" />
                                 <StatCard title="Tab Switches" value={integrity.violations.tabSwitches} />
-                                <StatCard title="Eye Contact" value={eyeContactScore === null ? "--" : `${eyeContactScore}%`} />
+                                <StatCard title="Camera" value={eyeContactScore === null ? "Starting" : "On"} />
                                 <StatCard title="Warnings" value={violationCount} />
                             </div>
                         </Panel>
@@ -1493,6 +1504,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 <WebcamAnalyzer
                                     onAnalysisUpdate={handleWebcamAnalysisUpdate}
                                     onError={setWebcamError}
+                                    sessionId={session?.id}
                                 />
                             </div>
 

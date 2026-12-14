@@ -1,236 +1,140 @@
 // ════════════════════════════════════════════════════════════════
-// Badge & Achievement System
+// Achievements — awarded from real participation events only
 // AI Interview Intelligence Platform
 // ════════════════════════════════════════════════════════════════
+//
+// Same privacy contract as engine.ts: an achievement may only depend on
+// *when* interviews were completed, never on how they were scored, what the
+// hiring decision was, or whether anything was flagged. (The previous catalog
+// had "Score 100%", "Clean Record" and "Authentic Voice" badges, which would
+// have disclosed confidential employer results — those are gone.)
+//
+// Achievements are derived, not accumulated: given the same completion dates
+// the same set comes out, each dated by the event that earned it. That makes
+// awarding idempotent without needing a unique constraint in the database.
 
-export interface BadgeDefinition {
+import { activeDays, firstDayStreakReached } from './engine';
+
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+export interface AchievementDefinition {
   type: string;
   label: string;
   description: string;
   iconEmoji: string;
-  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
-  condition: (stats: CandidateStats) => boolean;
+  rarity: Rarity;
+  /** The UTC day the achievement was earned, or null if not (yet) earned. */
+  earnedOn: (completedAt: Date[]) => string | null;
 }
 
-export interface CandidateStats {
-  totalInterviews: number;
-  currentStreak: number;
-  longestStreak: number;
-  averageScore: number;
-  highestScore: number;
-  averageAuthenticity: number;
-  codingAccuracy: number;
-  eloRank: number;
-  percentileRank: number;
-  tier: string;
-  perfectScoreCount: number;
-  totalXp: number;
+export interface EarnedAchievement {
+  type: string;
+  label: string;
+  description: string;
+  iconEmoji: string;
+  rarity: Rarity;
+  earnedOn: string;
 }
 
-// ─── Badge Catalog ──────────────────────────────────────────────
+/** Day on which the n-th completed interview happened (1-based), or null. */
+function nthCompletionDay(completedAt: Date[], n: number): string | null {
+  const sorted = completedAt
+    .filter(d => d instanceof Date && !Number.isNaN(d.getTime()))
+    .map(d => d.getTime())
+    .sort((a, b) => a - b);
+  if (sorted.length < n) return null;
+  return new Date(sorted[n - 1]).toISOString().slice(0, 10);
+}
 
-export const BADGE_CATALOG: BadgeDefinition[] = [
-  // Completion Milestones
+function nthActiveDay(completedAt: Date[], n: number): string | null {
+  const days = activeDays(completedAt);
+  return days.length >= n ? days[n - 1] : null;
+}
+
+export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
   {
-    type: 'first_blood',
-    label: 'First Blood',
-    description: 'Complete your first interview',
-    iconEmoji: '🩸',
+    type: 'first_interview',
+    label: 'First Step',
+    description: 'Completed your first interview',
+    iconEmoji: '🚀',
     rarity: 'common',
-    condition: (s) => s.totalInterviews >= 1,
+    earnedOn: c => nthCompletionDay(c, 1),
   },
   {
-    type: 'ten_sessions',
+    type: 'interviews_3',
+    label: 'Getting Started',
+    description: 'Completed 3 interviews',
+    iconEmoji: '🎯',
+    rarity: 'common',
+    earnedOn: c => nthCompletionDay(c, 3),
+  },
+  {
+    type: 'interviews_10',
     label: 'Veteran',
-    description: 'Complete 10 interviews',
+    description: 'Completed 10 interviews',
     iconEmoji: '🎖️',
     rarity: 'uncommon',
-    condition: (s) => s.totalInterviews >= 10,
+    earnedOn: c => nthCompletionDay(c, 10),
   },
   {
-    type: 'fifty_sessions',
-    label: 'Centurion',
-    description: 'Complete 50 interviews',
-    iconEmoji: '⚔️',
+    type: 'interviews_25',
+    label: 'Seasoned',
+    description: 'Completed 25 interviews',
+    iconEmoji: '🏅',
     rarity: 'rare',
-    condition: (s) => s.totalInterviews >= 50,
+    earnedOn: c => nthCompletionDay(c, 25),
   },
   {
-    type: 'hundred_sessions',
-    label: 'Interview Machine',
-    description: 'Complete 100 interviews',
-    iconEmoji: '🤖',
-    rarity: 'epic',
-    condition: (s) => s.totalInterviews >= 100,
+    type: 'active_days_5',
+    label: 'Regular',
+    description: 'Active on 5 different days',
+    iconEmoji: '📅',
+    rarity: 'uncommon',
+    earnedOn: c => nthActiveDay(c, 5),
   },
-
-  // Streak Milestones
   {
     type: 'streak_3',
     label: 'On Fire',
-    description: 'Achieve a 3-day streak',
+    description: 'Reached a 3-day streak',
     iconEmoji: '🔥',
     rarity: 'common',
-    condition: (s) => s.longestStreak >= 3,
+    earnedOn: c => firstDayStreakReached(c, 3),
   },
   {
     type: 'streak_7',
     label: 'Unstoppable',
-    description: 'Achieve a 7-day streak',
+    description: 'Reached a 7-day streak',
     iconEmoji: '💪',
-    rarity: 'uncommon',
-    condition: (s) => s.longestStreak >= 7,
+    rarity: 'rare',
+    earnedOn: c => firstDayStreakReached(c, 7),
   },
   {
     type: 'streak_30',
     label: 'Iron Will',
-    description: 'Achieve a 30-day streak',
+    description: 'Reached a 30-day streak',
     iconEmoji: '🏆',
     rarity: 'epic',
-    condition: (s) => s.longestStreak >= 30,
-  },
-  {
-    type: 'streak_100',
-    label: 'Legendary Discipline',
-    description: 'Achieve a 100-day streak',
-    iconEmoji: '👑',
-    rarity: 'legendary',
-    condition: (s) => s.longestStreak >= 100,
-  },
-
-  // Performance
-  {
-    type: 'perfect_score',
-    label: 'Flawless Victory',
-    description: 'Score 100% on an interview',
-    iconEmoji: '💯',
-    rarity: 'rare',
-    condition: (s) => s.highestScore >= 100,
-  },
-  {
-    type: 'high_avg',
-    label: 'Consistently Excellent',
-    description: 'Maintain an average score above 85%',
-    iconEmoji: '⭐',
-    rarity: 'uncommon',
-    condition: (s) => s.averageScore >= 85 && s.totalInterviews >= 5,
-  },
-  {
-    type: 'coding_master',
-    label: 'Code Warrior',
-    description: 'Achieve 90%+ coding accuracy across 5+ interviews',
-    iconEmoji: '💻',
-    rarity: 'rare',
-    condition: (s) => s.codingAccuracy >= 90 && s.totalInterviews >= 5,
-  },
-
-  // Authenticity
-  {
-    type: 'genuine_speaker',
-    label: 'Authentic Voice',
-    description: 'Maintain 95%+ authenticity across 5+ interviews',
-    iconEmoji: '🎭',
-    rarity: 'uncommon',
-    condition: (s) => s.averageAuthenticity >= 95 && s.totalInterviews >= 5,
-  },
-  {
-    type: 'no_cheating',
-    label: 'Clean Record',
-    description: 'Zero cheating flags across 10+ interviews',
-    iconEmoji: '🛡️',
-    rarity: 'rare',
-    condition: (s) => s.averageAuthenticity >= 90 && s.totalInterviews >= 10,
-  },
-
-  // Rank
-  {
-    type: 'top_10',
-    label: 'Elite Percentile',
-    description: 'Reach the top 10% globally',
-    iconEmoji: '🌟',
-    rarity: 'epic',
-    condition: (s) => s.percentileRank >= 90,
-  },
-  {
-    type: 'top_1',
-    label: 'Apex Candidate',
-    description: 'Reach the top 1% globally',
-    iconEmoji: '⚡',
-    rarity: 'legendary',
-    condition: (s) => s.percentileRank >= 99,
-  },
-
-  // Tier
-  {
-    type: 'reach_gold',
-    label: 'Golden Era',
-    description: 'Reach Gold tier',
-    iconEmoji: '🥇',
-    rarity: 'uncommon',
-    condition: (s) => s.eloRank >= 1300,
-  },
-  {
-    type: 'reach_diamond',
-    label: 'Diamond Hands',
-    description: 'Reach Diamond tier',
-    iconEmoji: '💠',
-    rarity: 'rare',
-    condition: (s) => s.eloRank >= 1700,
-  },
-  {
-    type: 'reach_master',
-    label: 'Master Mind',
-    description: 'Reach Master tier',
-    iconEmoji: '🧠',
-    rarity: 'epic',
-    condition: (s) => s.eloRank >= 1900,
-  },
-  {
-    type: 'reach_elite',
-    label: 'AI Elite',
-    description: 'Reach AI Elite tier — the pinnacle',
-    iconEmoji: '🏅',
-    rarity: 'legendary',
-    condition: (s) => s.eloRank >= 2400,
-  },
-
-  // XP Milestones
-  {
-    type: 'xp_1000',
-    label: 'Rising Star',
-    description: 'Earn 1,000 total XP',
-    iconEmoji: '✨',
-    rarity: 'common',
-    condition: (s) => s.totalXp >= 1000,
-  },
-  {
-    type: 'xp_10000',
-    label: 'Knowledge Titan',
-    description: 'Earn 10,000 total XP',
-    iconEmoji: '🗿',
-    rarity: 'rare',
-    condition: (s) => s.totalXp >= 10000,
-  },
-  {
-    type: 'xp_50000',
-    label: 'Transcendent',
-    description: 'Earn 50,000 total XP',
-    iconEmoji: '🌌',
-    rarity: 'legendary',
-    condition: (s) => s.totalXp >= 50000,
+    earnedOn: c => firstDayStreakReached(c, 30),
   },
 ];
 
-// ─── Badge Checker ──────────────────────────────────────────────
-
-export function checkNewBadges(stats: CandidateStats, existingBadgeTypes: string[]): BadgeDefinition[] {
-  return BADGE_CATALOG.filter(
-    badge => !existingBadgeTypes.includes(badge.type) && badge.condition(stats)
-  );
-}
-
-export function getBadgeByType(type: string): BadgeDefinition | undefined {
-  return BADGE_CATALOG.find(b => b.type === type);
+/** Earned achievements, most recent first. */
+export function deriveAchievements(completedAt: Date[]): EarnedAchievement[] {
+  const earned: EarnedAchievement[] = [];
+  for (const def of ACHIEVEMENT_CATALOG) {
+    const day = def.earnedOn(completedAt);
+    if (day) {
+      earned.push({
+        type: def.type,
+        label: def.label,
+        description: def.description,
+        iconEmoji: def.iconEmoji,
+        rarity: def.rarity,
+        earnedOn: day,
+      });
+    }
+  }
+  return earned.sort((a, b) => (a.earnedOn < b.earnedOn ? 1 : a.earnedOn > b.earnedOn ? -1 : 0));
 }
 
 export const RARITY_COLORS = {
@@ -238,5 +142,4 @@ export const RARITY_COLORS = {
   uncommon: { bg: 'bg-green-500/10', text: 'text-green-400', border: 'border-green-500/20' },
   rare: { bg: 'bg-blue-500/10', text: 'text-blue-400', border: 'border-blue-500/20' },
   epic: { bg: 'bg-purple-500/10', text: 'text-purple-400', border: 'border-purple-500/20' },
-  legendary: { bg: 'bg-amber-500/10', text: 'text-amber-400', border: 'border-amber-500/20' },
 } as const;

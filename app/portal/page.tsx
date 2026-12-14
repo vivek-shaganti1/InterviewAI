@@ -37,7 +37,6 @@ export default async function CandidatePortalPage() {
     roleName: interviewRooms.name,
     status: roomCandidates.status,
     pipelineStatus: roomCandidates.pipelineStatus,
-    score: roomCandidates.overallScore,
     joinedAt: roomCandidates.joinedAt
   })
   .from(roomCandidates)
@@ -102,14 +101,9 @@ export default async function CandidatePortalPage() {
                 <div key={session.id} className="glass-panel p-6 rounded-2xl border border-brand-fg/10 flex justify-between items-center">
                   <div>
                     <h3 className="font-bold">{session.roleName}</h3>
-                    <p className="text-xs text-brand-fg/50 mt-1">Status: {session.pipelineStatus?.replace(/_/g, ' ').toUpperCase()}</p>
-                  </div>
-                  <div className="text-right">
-                    {session.score ? (
-                      <div className="text-2xl font-black text-accent-green">{session.score}%</div>
-                    ) : (
-                      <span className="text-xs font-bold text-brand-fg/40 uppercase">Pending Review</span>
-                    )}
+                    {/* Candidates never see scores or the hiring team's decision:
+                        only whether the process is still open. */}
+                    <p className="text-xs text-brand-fg/50 mt-1">Status: {candidateFacingStatus(session.pipelineStatus)}</p>
                   </div>
                 </div>
               ))
@@ -119,4 +113,10 @@ export default async function CandidatePortalPage() {
       </div>
     </main>
   );
+}
+
+function candidateFacingStatus(pipelineStatus: string | null | undefined): string {
+  const closed = ["rejected", "archived", "hired", "offered", "withdrawn"];
+  if (pipelineStatus && closed.includes(pipelineStatus)) return "Closed: the hiring team will contact you";
+  return "Under review";
 }

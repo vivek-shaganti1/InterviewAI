@@ -15,6 +15,12 @@ import { organizations } from '@/lib/db/schema';
  * organization_id) and hold no `users` row at all. The auth callback consumes
  * them after the user row exists. See `lib/enterprise/team-invitations.sql`
  * for the migration.
+ *
+ * Invite links: `metadata.tokenHash` holds the SHA-256 of a random 32-byte
+ * token (the raw token is only ever in the emailed link), with
+ * `metadata.expiresAt` (7 days) and `metadata.sentAt`. Resend rotates the hash.
+ * Acceptance is lib/enterprise/team-invite-service.ts; the page is
+ * app/signup/invite. No schema change was needed.
  */
 export const teamInvitations = pgTable('team_invitations', {
     id: uuid('id').primaryKey().defaultRandom(),

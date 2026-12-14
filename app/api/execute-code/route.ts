@@ -1,19 +1,30 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/api-guard";
+import { getBankProblem } from "@/lib/coding/problemBank";
+import { runHarness, isHarnessLanguage } from "@/lib/coding/harness";
+import { runOnJudge0, Judge0Error } from "@/lib/coding/judge0";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 // Hard cap on submitted source size (64KB) — keeps a hostile payload from being
 // relayed to the execution service.
 const MAX_CODE_BYTES = 64 * 1024;
+const MAX_OUTPUT = 10000;
+const truncate = (str: string | null) => (str && str.length > MAX_OUTPUT ? str.substring(0, MAX_OUTPUT) + "\n...[Output Truncated]" : str) || "";
 
-const JUDGE0_LANGUAGE_IDS: Record<string, number> = {
-    "python": 71, // Python (3.8.1)
-    "javascript": 63, // Node.js (12.14.0)
-    "java": 62, // Java (OpenJDK 13.0.1)
-    "cpp": 54 // C++ (GCC 9.2.0)
-};
-
+/**
+ * "Run" in the coding editor.
+ *
+ * With a `problemId` (every bank problem), the candidate's function is run
+ * against the problem's VISIBLE tests only, in one Judge0 submission, and the
+ * response carries per-test pass/fail with expected and actual output. Hidden
+ * tests never run here; they run only on Submit (/api/evaluation/code), whose
+ * response reports only how many passed.
+ *
+ * Without a problemId (legacy free-form questions) the program is executed once
+ * and its stdout/stderr returned, as before.
+ */
 export async function POST(req: Request) {
     try {
         // AuthN: this endpoint executes arbitrary code via a third-party service.
@@ -21,72 +32,68 @@ export async function POST(req: Request) {
         if (auth.response) return auth.response;
 
         const body = await req.json();
-        const { language, code } = body;
+        const { language, code, problemId } = body ?? {};
 
         if (!language || !code) {
             return NextResponse.json({ success: false, error: "Missing language or code" }, { status: 400 });
         }
-
         if (typeof code !== "string" || new TextEncoder().encode(code).length > MAX_CODE_BYTES) {
             return NextResponse.json({ success: false, error: "Code payload too large (64KB limit)" }, { status: 400 });
         }
-
-        const normalizedLanguage = language.toLowerCase();
-        const languageId = JUDGE0_LANGUAGE_IDS[normalizedLanguage];
-
-        if (!languageId) {
+        const normalizedLanguage = String(language).toLowerCase();
+        if (!isHarnessLanguage(normalizedLanguage)) {
             return NextResponse.json({ success: false, error: `Unsupported language: ${language}` }, { status: 400 });
         }
 
-        // Use Judge0 Public CE Instance with a strict timeout
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout for Judge0
-
-        const response = await fetch("https://ce.judge0.com/submissions?base64_encoded=false&wait=true", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                source_code: code,
-                language_id: languageId,
-                cpu_time_limit: 5,
-                memory_limit: 128000
-            }),
-            signal: controller.signal
-        }).finally(() => {
-            clearTimeout(timeoutId);
-        });
-
-        const data = await response.json();
-
-        // If Judge0 API rate limits or errors
-        if (!response.ok) {
-             const errorMsg = data.message || data.error || "Execution service unavailable";
-             return NextResponse.json({ success: false, error: typeof errorMsg === 'object' ? JSON.stringify(errorMsg) : errorMsg }, { status: response.status });
-        }
-
-        // Parse Judge0 status
-        const isError = data.status?.id !== 3; // 3 is "Accepted"
-
-        // Sanitize outputs to prevent payload too large crashes
-        const MAX_OUTPUT = 10000;
-        const truncate = (str: string | null) => (str && str.length > MAX_OUTPUT ? str.substring(0, MAX_OUTPUT) + "\n...[Output Truncated]" : str) || "";
-
-        return NextResponse.json({
-            success: true,
-            execution: {
-                stdout: truncate(data.stdout),
-                stderr: truncate(data.stderr),
-                compileError: truncate(data.compile_output),
-                exitCode: isError ? 1 : 0
+        const problem = getBankProblem(typeof problemId === "string" ? problemId : null);
+        if (problem) {
+            const result = await runHarness({ problem, language: normalizedLanguage, code, mode: "run" });
+            if (!result.ok) {
+                return NextResponse.json({ success: false, error: result.error || "Execution failed" }, { status: 502 });
             }
-        });
-
-    } catch (error: unknown) {
-        if (error instanceof Error && error.name === 'AbortError') {
-             return NextResponse.json({ success: false, error: "Execution timed out (Judge0 server took too long)" }, { status: 504 });
+            const firstError = result.tests.find((t) => t.error)?.error || "";
+            return NextResponse.json({
+                success: true,
+                mode: "tests",
+                tests: result.tests, // visible tests only in run mode
+                passed: result.visiblePassed,
+                total: result.visibleTotal,
+                compileError: result.compileError,
+                // Back-compat shape for callers that read `execution`.
+                execution: {
+                    stdout: result.tests.map((t) => t.stdout || "").filter(Boolean).join("\n"),
+                    stderr: result.compileError ? "" : (result.passed === result.total ? "" : truncate(firstError)),
+                    compileError: result.compileError,
+                    exitCode: result.compileError || result.passed !== result.total ? 1 : 0,
+                },
+            });
         }
+
+        // Legacy: plain program execution with no tests.
+        try {
+            const data = await runOnJudge0({
+                language: normalizedLanguage,
+                source: code,
+                cpuTimeLimitSec: 5,
+                wallTimeLimitSec: 10,
+                memoryLimitKb: 128000,
+                requestTimeoutMs: 20000,
+            });
+            return NextResponse.json({
+                success: true,
+                mode: "program",
+                execution: {
+                    stdout: truncate(data.stdout),
+                    stderr: truncate(data.stderr || (data.statusId === 5 ? "Time limit exceeded" : "")),
+                    compileError: truncate(data.compileOutput),
+                    exitCode: data.statusId === 3 ? 0 : 1,
+                },
+            });
+        } catch (e) {
+            const status = e instanceof Judge0Error && e.httpStatus ? e.httpStatus : 502;
+            return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "Execution service unavailable" }, { status });
+        }
+    } catch (error: unknown) {
         console.error("Code execution error:", error);
         return NextResponse.json({ success: false, error: "Code execution failed" }, { status: 500 });
     }

@@ -2,6 +2,8 @@ import { db } from "@/lib/db/adapters/postgres";
 import { users, organizationMembers, organizations } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { createClient } from "@/utils/supabase/server";
+import { asc } from "drizzle-orm";
+import { pickActiveMembership } from "@/lib/enterprise/active-org";
 
 export type EnterpriseRole = 'admin' | 'recruiter' | 'hiring_manager' | 'observer';
 
@@ -89,34 +91,40 @@ export async function verifyUserPermission(permission: Permission) {
       return { authorized: false, error: 'Unauthorized', user: null, orgId: null, role: null };
     }
 
-    let orgId = userRec.organizationId;
+    // Active-org resolution shared with getOrgContext (lib/enterprise/active-org.ts):
+    // the membership matching users.organization_id, else the oldest
+    // membership. Previously this trusted users.organization_id first and
+    // getOrgContext trusted memberships first, so the two could disagree for
+    // a user in several organizations (or with a stale organization_id).
+    const allMemberships = await dbClient.select().from(organizationMembers)
+      .where(eq(organizationMembers.userId, user.id));
+    const activeMembership = pickActiveMembership(allMemberships, userRec.organizationId);
+
+    let orgId: string | null = activeMembership?.organizationId ?? null;
+    let memberRole: string | null = activeMembership?.role ?? null;
+
     if (!orgId) {
-      const memberships = await dbClient.select().from(organizationMembers)
-        .where(eq(organizationMembers.userId, user.id))
+      // An owner whose membership row is missing still owns the workspace
+      // (getOrgContext repairs the row on the next page load).
+      const owned = await dbClient.select({ id: organizations.id }).from(organizations)
+        .where(eq(organizations.ownerId, user.id))
+        .orderBy(asc(organizations.createdAt))
         .limit(1);
-      if (memberships.length > 0) {
-        orgId = memberships[0].organizationId;
-        await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+      if (owned.length > 0) {
+        orgId = owned[0].id;
+        memberRole = 'admin';
       }
     }
 
-    if (!orgId) {
+    if (!orgId || !memberRole) {
       return { authorized: false, error: 'No organization configured', user, orgId: null, role: null };
     }
 
-    // Get membership record to resolve role
-    const memberships = await dbClient.select().from(organizationMembers)
-      .where(and(
-        eq(organizationMembers.organizationId, orgId),
-        eq(organizationMembers.userId, user.id)
-      ))
-      .limit(1);
-
-    if (memberships.length === 0) {
-      return { authorized: false, error: 'Access Denied: Not a member of the organization', user, orgId, role: null };
+    if (userRec.organizationId !== orgId) {
+      await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
     }
 
-    let roleStr = memberships[0].role.toLowerCase() as EnterpriseRole;
+    let roleStr = memberRole.toLowerCase() as EnterpriseRole;
     
     // Normalize role string (e.g. legacy manager -> recruiter)
     if (roleStr === 'manager' as any) {

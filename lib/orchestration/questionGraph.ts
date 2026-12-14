@@ -98,20 +98,31 @@ export async function generateNextQuestion(
                 const bpCoding = blueprint?.coding_questions?.[codingIndex];
                 const category = roomConfig?.codingCategories?.[0] || "Arrays";
 
-                let problem;
-                if (bpCoding) {
-                    problem = bpCoding;
-                } else {
-                    problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "");
-                }
+                // Always a bank problem with executable tests. A planned (LLM)
+                // problem is kept only when it matches a bank problem by title;
+                // otherwise the bank supplies one of the planned difficulty.
+                const askedTitles = (session.history || [])
+                    .map(h => /^Coding challenge: (.+?)\. /.exec(String(h.question || ""))?.[1])
+                    .filter((t): t is string => !!t);
+                const problem = await runCodingAssessmentAgent(calculatedDifficulty, category, session.id || "", {
+                    index: codingIndex,
+                    excludeTitles: askedTitles,
+                    planned: bpCoding ?? null,
+                });
 
+                // Hidden tests are not attached: the server resolves them from
+                // the bank by problemId at submission time.
                 codingMetadata = {
+                    problemId: problem.problemId,
                     title: problem.title,
                     description: problem.description,
                     difficulty: problem.difficulty,
                     category: problem.category,
                     visibleTestCases: problem.visibleTestCases || [],
-                    hiddenTestCases: problem.hiddenTestCases || []
+                    hiddenTestCases: [],
+                    hiddenTestCount: problem.hiddenTestCount ?? 0,
+                    signature: problem.signature,
+                    starterCode: problem.starterCode,
                 };
             } else if (historyLength < behavioralEnd) {
                 targetState = InterviewState.BEHAVIORAL;

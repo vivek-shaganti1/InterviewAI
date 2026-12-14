@@ -5,20 +5,18 @@ import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, organizations, users, recruiters } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
+import {
+  safeNextPath,
+  isDefaultLanding,
+  isCandidateJoinPath,
+  isTeamInvitePath,
+} from "@/lib/enterprise/safe-next";
+import { pickActiveMembership } from "@/lib/enterprise/active-org";
 
-/**
- * Only same-origin *paths* are acceptable redirect targets. Without this a
- * crafted `?next=https://evil.com` (or `//evil.com`) turns the post-login
- * redirect into an open redirect — a convincing phishing pivot, because the
- * user has just authenticated.
- */
-function safeNextPath(raw: string | null): string {
-  const fallback = '/dashboard';
-  if (!raw) return fallback;
-  // Must be a relative path, and must not be protocol-relative ("//host").
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback;
-  return raw;
-}
+// Same-origin path validation lives in lib/enterprise/safe-next.ts (shared
+// with password login and covered by lib/enterprise/__tests__/team-auth.test.mjs). It
+// rejects absolute URLs, "//host", "/\\host" and control characters, which
+// would otherwise make the post-login redirect an open redirect.
 
 /**
  * `x-forwarded-host` is client-supplied at the edge of many proxy setups, so
@@ -52,7 +50,7 @@ function resolveRedirectBase(request: Request, origin: string): string {
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = safeNextPath(searchParams.get('next'))
+  const next = safeNextPath(searchParams.get('next'), '/dashboard')
 
   // Google can bounce the user back with an error and no code at all (consent
   // denied, redirect_uri mismatch, provider misconfiguration). That previously
@@ -92,8 +90,17 @@ export async function GET(request: Request) {
           // OAuth cannot carry user_metadata, so the signup page stashes the
           // chosen role in a short-lived cookie. Fall back to user_metadata for
           // the email/password flow, which can set it directly.
+          //
+          // The hint is ignored when the user is heading to a candidate room
+          // (/join/...) or a team invite: a candidate following their
+          // interview link used to pick up the recruiter login page's
+          // `iv_pending_role=manager`, get promoted to manager and be sent to
+          // /onboarding instead of their interview.
+          const isJoinFlow = isCandidateJoinPath(next);
+          const isInviteFlow = isTeamInvitePath(next);
           const cookieStore = await cookies();
-          const pendingRole = cookieStore.get('iv_pending_role')?.value;
+          const rawPendingRole = cookieStore.get('iv_pending_role')?.value;
+          const pendingRole = isJoinFlow || isInviteFlow ? undefined : rawPendingRole;
 
           // Check if user already exists in DB
           const existingUsers = await db
@@ -103,21 +110,31 @@ export async function GET(request: Request) {
             .limit(1);
           const existingUser = existingUsers[0];
 
-          // Legacy role compatibility mapping
-          let candidateClaim = user.user_metadata?.role || pendingRole || (existingUser?.role ?? 'manager');
-          if (candidateClaim === "owner") candidateClaim = "admin";
-          if (candidateClaim === "recruiter") candidateClaim = "manager";
-          if (candidateClaim === "viewer") candidateClaim = "candidate";
-
-          let userRole = candidateClaim;
+          const normalizeRole = (r: unknown): string | undefined => {
+            if (typeof r !== 'string') return undefined;
+            if (r === 'owner') return 'admin';
+            if (r === 'recruiter') return 'manager';
+            if (r === 'viewer') return 'candidate';
+            return r;
+          };
           const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
-          if (!allowedSelfAssignedRoles.has(userRole)) userRole = 'manager';
 
-          // If user was previously saved as 'candidate' but has no organization and is logging in with pendingRole === 'manager', upgrade them to 'manager'
-          if (existingUser && existingUser.role === 'candidate' && pendingRole === 'manager' && !existingUser.organizationId) {
-            userRole = 'manager';
-          } else if (existingUser && (existingUser.role === 'admin' || existingUser.role === 'manager')) {
+          let userRole: string;
+          if (existingUser) {
+            // The persisted role is authoritative. user_metadata is
+            // client-writable and must not re-role an existing account.
             userRole = existingUser.role;
+            // Deliberate recruiter sign-in (login/signup page, not a room link)
+            // by a candidate account that has no workspace yet.
+            if (existingUser.role === 'candidate' && pendingRole === 'manager' && !existingUser.organizationId) {
+              userRole = 'manager';
+            }
+          } else {
+            const claim =
+              normalizeRole(user.user_metadata?.role) ??
+              normalizeRole(pendingRole) ??
+              (isJoinFlow ? 'candidate' : 'manager');
+            userRole = allowedSelfAssignedRoles.has(claim) ? claim : (isJoinFlow ? 'candidate' : 'manager');
           }
 
           const fullName = user.user_metadata?.full_name || user.user_metadata?.name || existingUser?.fullName || '';
@@ -156,22 +173,25 @@ export async function GET(request: Request) {
             ? await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.ownerId, user.id)).limit(1)
             : [];
           const hasWorkspace = memberships.length > 0 || ownedOrgs.length > 0;
-          if (memberships.length > 0) {
-            await db.update(users).set({ organizationId: memberships[0].organizationId }).where(eq(users.id, user.id));
+          // Keep the user's chosen active org; only repair it when it no
+          // longer points at one of their memberships (same rule as RBAC).
+          const active = pickActiveMembership(memberships, existingUser?.organizationId);
+          if (active && active.organizationId !== existingUser?.organizationId) {
+            await db.update(users).set({ organizationId: active.organizationId }).where(eq(users.id, user.id));
           }
 
+          // An explicit destination (password reset's /update-password, a
+          // /join room link, a team invite, a deep link) is honoured as is.
+          // Only the generic landings are replaced by a role-specific one.
+          const explicitTarget = !isDefaultLanding(redirectUrl);
           if (userRole === 'manager' || userRole === 'admin') {
-            if (!hasWorkspace) {
-              redirectUrl = '/onboarding';
-            } else if (redirectUrl === '/' || redirectUrl === '/login' || redirectUrl === '/dashboard') {
-              redirectUrl = '/enterprise/dashboard';
-            }
-          } else if (userRole === 'candidate' && (redirectUrl === '/dashboard' || redirectUrl === '/enterprise/dashboard')) {
-            if (hasWorkspace) {
-              redirectUrl = '/enterprise/dashboard';
+            if (explicitTarget) {
+              if (!hasWorkspace && redirectUrl.startsWith('/enterprise')) redirectUrl = '/onboarding';
             } else {
-              redirectUrl = '/';
+              redirectUrl = hasWorkspace ? '/enterprise/dashboard' : '/onboarding';
             }
+          } else if (!explicitTarget) {
+            redirectUrl = hasWorkspace ? '/enterprise/dashboard' : '/';
           }
         } catch (syncErr: any) {
           console.error("[Auth Callback] Profile sync failed:", syncErr?.message || syncErr);
@@ -196,7 +216,7 @@ export async function GET(request: Request) {
     const supabase = await createClient()
     const { data: { user: existing } } = await supabase.auth.getUser()
     if (existing) {
-      const target = next === '/' || next === '/login' || next === '/dashboard' ? '/enterprise/dashboard' : next
+      const target = isDefaultLanding(next) ? '/enterprise/dashboard' : next
       return NextResponse.redirect(`${resolveRedirectBase(request, origin)}${target}`)
     }
   } catch {

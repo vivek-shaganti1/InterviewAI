@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Mail, CheckCircle2, AlertTriangle, Clock, Server, ArrowRight } from "lucide-react";
 import { isFailedDelivery, isPendingDelivery, isSuccessfulDelivery } from "@/lib/email/delivery-status";
+import EmailDomainHealth from "@/components/enterprise/EmailDomainHealth";
 
 export default function EmailDiagnosticsDashboard() {
   const [data, setData] = useState<any>(null);
@@ -60,6 +61,8 @@ export default function EmailDiagnosticsDashboard() {
             </div>
         </div>
       </div>
+
+      <EmailDomainHealth />
 
       <div className="glass-panel rounded-3xl border border-white/5 overflow-hidden mt-8">
           <div className="p-4 border-b border-white/5 bg-black/20 font-bold flex items-center gap-2">

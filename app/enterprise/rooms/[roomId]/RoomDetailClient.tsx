@@ -47,13 +47,22 @@ const STATUS_COLORS: Record<string, { label: string; color: string; bg: string; 
   ranked: { label: "RANKED", color: "text-violet-400", bg: "bg-violet-500/10", border: "border-violet-500/20" },
   shortlisted: { label: "SHORTLISTED", color: "text-fuchsia-400", bg: "bg-fuchsia-500/10", border: "border-fuchsia-500/20" },
   hired: { label: "HIRED", color: "text-accent-green", bg: "bg-accent-green/10", border: "border-accent-green/20" },
+  offered: { label: "OFFER", color: "text-accent-green", bg: "bg-accent-green/10", border: "border-accent-green/20" },
+  on_hold: { label: "ON HOLD", color: "text-yellow-400", bg: "bg-yellow-500/10", border: "border-yellow-500/20" },
+  rejected: { label: "REJECTED", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
+  withdrawn: { label: "WITHDRAWN", color: "text-brand-fg/50", bg: "bg-brand-fg/5", border: "border-brand-fg/10" },
   expired: { label: "EXPIRED", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
   bounced: { label: "DELIVERY FAILED", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
   failed: { label: "DELIVERY FAILED", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" },
 };
 
 function getCandidateLifecycle(c: any): string {
+  // Recruiter decisions (see lib/hiring/pipeline.ts STORED_VALUE).
   if (c.pipelineStatus === 'hired') return 'hired';
+  if (c.pipelineStatus === 'offered') return 'offered';
+  if (c.pipelineStatus === 'on_hold') return 'on_hold';
+  if (c.pipelineStatus === 'rejected') return 'rejected';
+  if (c.pipelineStatus === 'archived' && c.status === 'completed') return 'withdrawn';
   if (c.pipelineStatus === 'shortlisted') return 'shortlisted';
   if (c.pipelineStatus === 'ranked' || c.pipelineStatus === 'team_review') return 'ranked';
   if (c.status === 'completed' && c.overallScore !== null && c.overallScore !== undefined && c.overallScore > 0) return 'ai_evaluated';
@@ -735,8 +744,9 @@ const CandidateRow = React.memo(function CandidateRow({
           <div 
             className="h-full bg-gradient-to-r from-accent-green to-accent-emerald transition-all duration-500"
             style={{
-              width: lifecycle === 'hired' ? '100%' :
-                     lifecycle === 'shortlisted' ? '90%' :
+              width: lifecycle === 'hired' || lifecycle === 'rejected' || lifecycle === 'withdrawn' ? '100%' :
+                     lifecycle === 'offered' ? '95%' :
+                     lifecycle === 'shortlisted' || lifecycle === 'on_hold' ? '90%' :
                      lifecycle === 'ranked' ? '80%' :
                      lifecycle === 'ai_evaluated' ? '70%' :
                      lifecycle === 'completed' ? '60%' :

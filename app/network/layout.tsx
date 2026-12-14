@@ -3,20 +3,15 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Trophy,
-  User,
-  Swords,
-  Flame,
-  ChevronLeft,
-} from "lucide-react";
+import { LayoutDashboard, Trophy, LogIn, ChevronLeft } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 
+// "/interview" is the room-code lobby for invited candidates, not a practice
+// mode, so it is labelled for what it is rather than as a "Daily Challenge".
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/network/dashboard", icon: LayoutDashboard },
   { label: "Leaderboard", href: "/network/leaderboard", icon: Trophy },
-  { label: "Daily Challenge", href: "/interview", icon: Swords },
+  { label: "Join with room code", href: "/interview", icon: LogIn },
 ];
 
 export default function NetworkLayout({
@@ -57,6 +52,7 @@ export default function NetworkLayout({
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold tracking-wide transition-all duration-300 ${
                       isActive
                         ? "bg-accent-green/10 text-accent-green"

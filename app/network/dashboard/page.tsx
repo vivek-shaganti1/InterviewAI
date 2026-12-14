@@ -1,357 +1,267 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
-  Flame,
-  Zap,
-  Target,
-  Trophy,
-  TrendingUp,
-  Calendar,
-  Star,
+  Activity,
   ArrowRight,
-  Swords,
-  Clock,
   Award,
+  Briefcase,
+  CalendarCheck,
+  Flame,
+  Gauge,
+  Settings2,
+  Zap,
 } from "lucide-react";
-import { generateSeedData } from "@/lib/db/seed-local";
-import { getTierForElo, getEloProgressInTier, getNextTier } from "@/lib/gamification/engine";
-import type { TierName } from "@/lib/gamification/engine";
+import {
+  computeParticipationStats,
+  getCompletedInterviews,
+  getOrCreateProfile,
+  getViewer,
+  syncProfileStats,
+} from "@/lib/network/data";
+import { XP_RULES } from "@/lib/gamification/engine";
+import { ProgressBar, Reveal } from "../_components/Reveal";
+import { ProfileSettings } from "../_components/ProfileSettings";
+import { AchievementGrid, StatCard, formatDay, panel } from "../_components/StatBlocks";
 
-// Use seed data for demo mode
-const seedData = generateSeedData();
-const currentUser = seedData.profiles[3]; // Pick a mid-tier user for demo
-const userAchievements = seedData.achievements.filter(a => a.userId === currentUser.id);
+// Per-user page: reads the session cookie, so it is rendered on every request
+// and never cached or shared between users.
+export const dynamic = "force-dynamic";
 
-const tier = getTierForElo(currentUser.eloRank);
-const eloProgress = getEloProgressInTier(currentUser.eloRank);
-const nextTier = getNextTier(tier.name as TierName);
+export const metadata = { title: "Your network dashboard" };
 
-export default function NetworkDashboard() {
-  const [animatedXP, setAnimatedXP] = useState(0);
-  const [animatedElo, setAnimatedElo] = useState(0);
+const LOGIN_URL = `/login?next=${encodeURIComponent("/network/dashboard")}`;
 
-  useEffect(() => {
-    const xpInterval = setInterval(() => {
-      setAnimatedXP((prev) => {
-        if (prev >= currentUser.xp) return currentUser.xp;
-        return prev + Math.ceil(currentUser.xp / 60);
-      });
-    }, 16);
+function Notice({ title, body }: { title: string; body: string }) {
+  return (
+    <div className={`${panel} p-10 text-center max-w-xl mx-auto`}>
+      <h1 className="text-2xl font-black tracking-tight">{title}</h1>
+      <p className="mt-2 text-sm text-brand-fg/50">{body}</p>
+    </div>
+  );
+}
 
-    const eloInterval = setInterval(() => {
-      setAnimatedElo((prev) => {
-        if (prev >= currentUser.eloRank) return currentUser.eloRank;
-        return prev + Math.ceil(currentUser.eloRank / 60);
-      });
-    }, 16);
+export default async function NetworkDashboard() {
+  const viewer = await getViewer();
+  if (!viewer) redirect(LOGIN_URL);
 
-    return () => {
-      clearInterval(xpInterval);
-      clearInterval(eloInterval);
-    };
-  }, []);
+  if (!viewer.emailConfirmed) {
+    return (
+      <Notice
+        title="Confirm your email first"
+        body="Your interviews are linked to your account by email address, so we need it verified before showing your activity. Check your inbox for the confirmation link, then come back."
+      />
+    );
+  }
 
-  const recentInterviews = [
-    { role: "Senior AI Engineer", score: 92, date: "2 hours ago", status: "passed" },
-    { role: "ML Platform Lead", score: 78, date: "Yesterday", status: "review" },
-    { role: "Backend Engineer", score: 95, date: "3 days ago", status: "passed" },
-    { role: "System Design", score: 64, date: "5 days ago", status: "failed" },
-  ];
+  const profile = await getOrCreateProfile(viewer);
+  if (!profile) {
+    return (
+      <Notice
+        title="Your account is still being set up"
+        body="Sign out and sign in again to finish setting up your account, then return to this page."
+      />
+    );
+  }
+
+  const interviews = await getCompletedInterviews(viewer.email);
+  const stats = computeParticipationStats(interviews.map(i => i.completedAt));
+  try {
+    await syncProfileStats(profile.id, stats);
+  } catch (err) {
+    // The page is computed from source records; a failed cache write is not fatal.
+    console.error("[network] failed to sync profile stats", err);
+  }
+
+  const recent = interviews.slice(0, 10);
+  const hasActivity = interviews.length > 0;
 
   return (
     <div className="space-y-8">
-      {/* Welcome Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-      >
+      <Reveal>
         <h1 className="text-3xl font-black tracking-tight">
-          Welcome back, <span className="text-accent-green">{currentUser.username}</span>
+          Welcome, <span className="text-accent-green">{profile.username}</span>
         </h1>
         <p className="mt-1 text-sm text-brand-fg/50">
-          Keep your streak alive — you&apos;re on day <span className="font-bold text-accent-green">{currentUser.currentStreak}</span>
+          {!hasActivity
+            ? "Your activity will show up here once you complete an interview."
+            : stats.currentStreak > 0
+              ? `You're on a ${stats.currentStreak}-day streak. Complete an interview today to keep it going.`
+              : `Last active ${stats.lastActiveDay ? formatDay(stats.lastActiveDay) : "—"}.`}
         </p>
-      </motion.div>
+      </Reveal>
 
-      {/* Stats Grid */}
+      {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* ELO Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="glass-panel rounded-3xl p-6 border border-brand-fg/5 dark:border-white/5"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/40">ELO Rating</span>
-            <span className="text-2xl">{tier.emoji}</span>
-          </div>
-          <div className="text-4xl font-black tracking-tight">{animatedElo.toLocaleString()}</div>
-          <div className={`mt-1 text-xs font-black uppercase tracking-widest bg-gradient-to-r ${tier.gradient} bg-clip-text text-transparent`}>
-            {tier.name}
-          </div>
-          {nextTier && (
+        <Reveal delay={0.05}>
+          <StatCard
+            label="Level"
+            icon={<Zap size={16} className="text-yellow-500" />}
+            value={stats.level.level}
+            caption={`${stats.xp.toLocaleString()} XP total`}
+          >
             <div className="mt-4 space-y-1.5">
               <div className="flex justify-between text-[10px] font-bold text-brand-fg/40">
-                <span>{eloProgress.current} / {eloProgress.max}</span>
-                <span>→ {nextTier.name}</span>
+                <span>
+                  {stats.level.current} / {stats.level.needed} XP
+                </span>
+                <span>→ Level {stats.level.level + 1}</span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-brand-fg/5 dark:bg-white/5 overflow-hidden">
-                <motion.div
-                  initial={{ width: 0 }}
-                  animate={{ width: `${eloProgress.percent}%` }}
-                  transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-                  className={`h-full rounded-full bg-gradient-to-r ${tier.gradient}`}
-                />
-              </div>
+              <ProgressBar percent={stats.level.percent} />
             </div>
-          )}
-        </motion.div>
+          </StatCard>
+        </Reveal>
 
-        {/* XP Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="glass-panel rounded-3xl p-6 border border-brand-fg/5 dark:border-white/5"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/40">Total XP</span>
-            <Zap size={16} className="text-yellow-500" />
-          </div>
-          <div className="text-4xl font-black tracking-tight">{animatedXP.toLocaleString()}</div>
-          <div className="mt-1 text-xs font-medium text-brand-fg/40">Experience Points</div>
-          <div className="mt-4 text-[10px] font-bold text-green-500 bg-green-500/10 px-2 py-1 rounded-full w-fit">
-            +{Math.round(currentUser.xp * 0.08)} this week
-          </div>
-        </motion.div>
+        <Reveal delay={0.1}>
+          <StatCard
+            label="Interviews completed"
+            icon={<CalendarCheck size={16} className="text-accent-green" />}
+            value={stats.interviewsCompleted}
+            caption={`Across ${stats.activeDays} active ${stats.activeDays === 1 ? "day" : "days"}`}
+          />
+        </Reveal>
 
-        {/* Streak Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="glass-panel rounded-3xl p-6 border border-brand-fg/5 dark:border-white/5"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/40">Streak</span>
-            <Flame size={16} className="text-orange-500" />
-          </div>
-          <div className="text-4xl font-black tracking-tight">{currentUser.currentStreak}</div>
-          <div className="mt-1 text-xs font-medium text-brand-fg/40">Days in a row</div>
-          <div className="mt-4 flex gap-1">
-            {Array.from({ length: 7 }, (_, i) => (
-              <div
-                key={i}
-                className={`h-2 flex-1 rounded-full ${
-                  i < Math.min(currentUser.currentStreak, 7)
-                    ? "bg-gradient-to-r from-orange-500 to-amber-400"
-                    : "bg-brand-fg/5 dark:bg-white/5"
-                }`}
-              />
-            ))}
-          </div>
-          <div className="mt-2 text-[10px] font-bold text-brand-fg/30">
-            Best: {currentUser.longestStreak} days
-          </div>
-        </motion.div>
+        <Reveal delay={0.15}>
+          <StatCard
+            label="Streak"
+            icon={<Flame size={16} className="text-orange-500" />}
+            value={stats.currentStreak}
+            caption="Days in a row"
+          >
+            <div className="mt-4 flex gap-1" aria-hidden>
+              {Array.from({ length: 7 }, (_, i) => (
+                <div
+                  key={i}
+                  className={`h-2 flex-1 rounded-full ${
+                    i < Math.min(stats.currentStreak, 7)
+                      ? "bg-gradient-to-r from-orange-500 to-amber-400"
+                      : "bg-brand-fg/5 dark:bg-white/5"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="mt-2 text-[10px] font-bold text-brand-fg/30">
+              Best: {stats.longestStreak} {stats.longestStreak === 1 ? "day" : "days"}
+            </div>
+          </StatCard>
+        </Reveal>
 
-        {/* Rank Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="glass-panel rounded-3xl p-6 border border-brand-fg/5 dark:border-white/5"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/40">Percentile</span>
-            <TrendingUp size={16} className="text-accent-green" />
-          </div>
-          <div className="text-4xl font-black tracking-tight">
-            Top {100 - currentUser.percentileRank}%
-          </div>
-          <div className="mt-1 text-xs font-medium text-brand-fg/40">Global Ranking</div>
-          <div className="mt-4 text-[10px] font-bold text-brand-fg/30">
-            {currentUser.totalInterviews} interviews completed
-          </div>
-        </motion.div>
+        <Reveal delay={0.2}>
+          <StatCard
+            label="Skill rating"
+            icon={<Gauge size={16} className="text-brand-fg/30" />}
+            value={<span className="text-brand-fg/30">—</span>}
+            caption="Coming soon"
+          >
+            <p className="mt-4 text-[11px] leading-relaxed text-brand-fg/40">
+              A skill rating needs practice rounds. Employer interview results stay with the employer,
+              so they are never used here.
+            </p>
+          </StatCard>
+        </Reveal>
       </div>
 
-      {/* Two-Column Layout */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Daily Challenge CTA */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="lg:col-span-2"
-        >
-          <div className="relative overflow-hidden rounded-3xl glass-panel border border-brand-fg/5 dark:border-white/5 p-8">
-            {/* Glow */}
-            <div className="absolute -top-20 -right-20 h-40 w-40 rounded-full bg-accent-green/20 blur-[60px]" />
-
-            <div className="relative z-10">
-              <div className="flex items-center gap-2 mb-3">
-                <Swords size={18} className="text-accent-green" />
-                <span className="text-xs font-black uppercase tracking-widest text-accent-green">
-                  Daily Challenge
-                </span>
-              </div>
-
-              <h2 className="text-2xl font-black tracking-tight mb-2">
-                System Design: Distributed Cache
+        {/* Recent activity */}
+        <Reveal delay={0.25} className="lg:col-span-2">
+          <div className={`${panel} p-6`}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="flex items-center gap-2 text-lg font-black tracking-tight">
+                <Activity size={18} className="text-accent-green" /> Recent activity
               </h2>
-              <p className="text-sm text-brand-fg/50 mb-6 max-w-lg">
-                Design a globally distributed caching system that handles 1M+ requests per second with sub-10ms
-                latency. Includes live coding and architecture diagram.
-              </p>
+              {interviews.length > recent.length && (
+                <span className="text-xs text-brand-fg/40">
+                  Showing {recent.length} of {interviews.length}
+                </span>
+              )}
+            </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+            {hasActivity ? (
+              <ul className="space-y-3">
+                {recent.map(i => (
+                  <li
+                    key={i.sessionId}
+                    className="rounded-2xl p-4 border border-brand-fg/5 dark:border-white/5 flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="h-10 w-10 shrink-0 rounded-xl flex items-center justify-center bg-accent-green/10 text-accent-green">
+                        <Briefcase size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold truncate">{i.role}</div>
+                        <div className="text-xs text-brand-fg/40 truncate">
+                          {i.roomName ? `${i.roomName} · ` : ""}
+                          {formatDay(i.completedAt)}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-brand-fg/10 text-brand-fg/50">
+                      Completed
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-brand-fg/10 p-8 text-center">
+                <p className="text-sm font-bold">No completed interviews yet</p>
+                <p className="mt-1 text-xs text-brand-fg/50">
+                  When an employer invites you, you&apos;ll get a link or a room code. Each interview you complete
+                  earns {XP_RULES.perCompletedInterview} XP.
+                </p>
                 <Link
                   href="/interview"
-                  className="inline-flex items-center gap-2 rounded-2xl bg-accent-green px-6 py-3 text-sm font-black text-brand-bg hover:brightness-110 transition-all duration-300"
+                  className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-accent-green px-5 py-2.5 text-sm font-black text-brand-bg hover:brightness-110 transition-all"
                 >
-                  Start Challenge <ArrowRight size={16} />
+                  Join with a room code <ArrowRight size={14} />
                 </Link>
-
-                <div className="flex items-center gap-4 text-xs text-brand-fg/40">
-                  <span className="flex items-center gap-1">
-                    <Clock size={12} /> 45 min
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Star size={12} /> +150 XP
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Target size={12} /> Hard
-                  </span>
-                </div>
               </div>
-            </div>
+            )}
+            <p className="mt-4 text-[11px] text-brand-fg/40">
+              Scores and hiring outcomes belong to the employer and aren&apos;t shown here.
+            </p>
           </div>
-        </motion.div>
+        </Reveal>
 
-        {/* Achievement Showcase */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
-          className="glass-panel rounded-3xl p-6 border border-brand-fg/5 dark:border-white/5"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/40">Badges</span>
-            <Award size={16} className="text-purple-400" />
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
-            {userAchievements.slice(0, 8).map((ach) => (
-              <div
-                key={ach.id}
-                className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-fg/5 dark:bg-white/5 text-xl hover:scale-110 transition-transform cursor-default"
-                title={`${ach.badgeLabel}: ${ach.description}`}
+        {/* Profile settings */}
+        <Reveal delay={0.3}>
+          <div className={`${panel} p-6 h-full`}>
+            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight mb-4">
+              <Settings2 size={18} className="text-accent-green" /> Profile
+            </h2>
+            <ProfileSettings username={profile.username} isPublic={profile.public} />
+            {profile.public && (
+              <Link
+                href={`/u/${profile.username}`}
+                className="mt-6 inline-flex items-center gap-1 text-xs font-bold text-accent-green hover:underline"
               >
-                {ach.iconEmoji}
-              </div>
-            ))}
-            {Array.from({ length: Math.max(0, 8 - userAchievements.length) }, (_, i) => (
-              <div
-                key={`empty-${i}`}
-                className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-fg/5 dark:bg-white/5 text-xl opacity-20"
-              >
-                🔒
-              </div>
-            ))}
+                View your public profile <ArrowRight size={12} />
+              </Link>
+            )}
           </div>
-
-          <Link
-            href={`/u/${currentUser.username}`}
-            className="mt-4 flex items-center justify-center gap-1 text-xs font-bold text-accent-green hover:underline"
-          >
-            View all badges <ArrowRight size={12} />
-          </Link>
-        </motion.div>
+        </Reveal>
       </div>
 
-      {/* Recent Interviews */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4 }}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-black tracking-tight">Recent Interviews</h2>
-          <Link
-            href={`/u/${currentUser.username}`}
-            className="text-xs font-bold text-accent-green hover:underline"
-          >
-            View all
-          </Link>
+      {/* Achievements */}
+      <Reveal delay={0.35}>
+        <div className={`${panel} p-6`}>
+          <h2 className="flex items-center gap-2 text-lg font-black tracking-tight mb-4">
+            <Award size={18} className="text-purple-400" /> Badges
+            <span className="text-xs font-bold text-brand-fg/40">({stats.achievements.length})</span>
+          </h2>
+          <AchievementGrid earned={stats.achievements} />
         </div>
+      </Reveal>
 
-        <div className="space-y-3">
-          {recentInterviews.map((interview, idx) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.45 + idx * 0.05 }}
-              className="glass-panel rounded-2xl p-4 border border-brand-fg/5 dark:border-white/5 flex items-center justify-between hover:border-accent-green/20 transition-colors duration-300"
-            >
-              <div className="flex items-center gap-4">
-                <div
-                  className={`h-10 w-10 rounded-xl flex items-center justify-center text-sm font-black ${
-                    interview.status === "passed"
-                      ? "bg-green-500/10 text-green-500"
-                      : interview.status === "failed"
-                      ? "bg-red-500/10 text-red-500"
-                      : "bg-yellow-500/10 text-yellow-500"
-                  }`}
-                >
-                  {interview.score}
-                </div>
-                <div>
-                  <div className="text-sm font-bold">{interview.role}</div>
-                  <div className="text-xs text-brand-fg/40">{interview.date}</div>
-                </div>
-              </div>
-
-              <div
-                className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border ${
-                  interview.status === "passed"
-                    ? "border-green-500/20 bg-green-500/5 text-green-500"
-                    : interview.status === "failed"
-                    ? "border-red-500/20 bg-red-500/5 text-red-500"
-                    : "border-yellow-500/20 bg-yellow-500/5 text-yellow-500"
-                }`}
-              >
-                {interview.status}
-              </div>
-            </motion.div>
-          ))}
+      {/* How XP works */}
+      <Reveal delay={0.4}>
+        <div className="text-xs text-brand-fg/40 space-y-1">
+          <p className="font-bold uppercase tracking-wider">How XP works</p>
+          <p>
+            {XP_RULES.perCompletedInterview} XP per completed interview · {XP_RULES.perActiveDay} XP per active day ·
+            streak bonuses at {XP_RULES.streakMilestones.map(m => `${m.days} days (+${m.xp})`).join(", ")}. XP
+            reflects participation only, never how an interview was scored.
+          </p>
         </div>
-      </motion.div>
-
-      {/* Strongest Domains */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.5 }}
-      >
-        <h2 className="text-lg font-black tracking-tight mb-4">Strongest Domains</h2>
-        <div className="flex flex-wrap gap-2">
-          {currentUser.strongestDomains.map((domain) => (
-            <span
-              key={domain}
-              className="rounded-xl bg-accent-green/10 border border-accent-green/20 px-4 py-2 text-xs font-bold text-accent-green"
-            >
-              {domain}
-            </span>
-          ))}
-        </div>
-      </motion.div>
+      </Reveal>
     </div>
   );
 }

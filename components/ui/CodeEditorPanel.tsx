@@ -2,15 +2,11 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Editor, { useMonaco } from "@monaco-editor/react";
-import { Play, Terminal, AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
+import { Play, Terminal, AlertTriangle, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
+import type { PublicCodingProblem, TestCaseResult } from "@/lib/coding/types";
 
-export interface CodingProblem {
-    title?: string;
-    description?: string;
-    difficulty?: string;
-    category?: string;
-    visibleTestCases?: Array<{ input: string; output: string }>;
-}
+/** Candidate-safe problem view (no hidden tests). */
+export type CodingProblem = PublicCodingProblem;
 
 interface CodeEditorPanelProps {
     onTelemetryUpdate: (data: { pasteCount: number; keystrokes: number }) => void;
@@ -37,11 +33,46 @@ const LANGUAGES = [
     { id: "cpp", name: "C++", defaultCode: "#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write your code here\n    return 0;\n}" }
 ];
 
+interface TestRun {
+    tests: TestCaseResult[];
+    passed: number;
+    total: number;
+    compileError: string;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+    passed: "Passed",
+    wrong_answer: "Wrong answer",
+    runtime_error: "Runtime error",
+    time_limit: "Time limit exceeded",
+    compile_error: "Compile error",
+    not_run: "Not run",
+};
+
 const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate, onSubmit, initialCode, isEvaluating, problemStatement, questionText }: CodeEditorPanelProps) {
+    const starterFor = useCallback((lang: string) => {
+        const fromProblem = problemStatement?.starterCode?.[lang as keyof NonNullable<CodingProblem["starterCode"]>];
+        return fromProblem || LANGUAGES.find(l => l.id === lang)?.defaultCode || "";
+    }, [problemStatement]);
+
     const [language, setLanguage] = useState(LANGUAGES[0].id);
-    const [code, setCode] = useState(initialCode || LANGUAGES[0].defaultCode);
+    const [code, setCode] = useState(initialCode || starterFor(LANGUAGES[0].id));
     const [isRunning, setIsRunning] = useState(false);
     const [output, setOutput] = useState<ExecutionResult | null>(null);
+    const [testRun, setTestRun] = useState<TestRun | null>(null);
+
+    // A new problem gets its own starter code (the panel stays mounted across
+    // consecutive coding questions).
+    const problemId = problemStatement?.problemId;
+    const lastProblemRef = useRef(problemId);
+    useEffect(() => {
+        if (lastProblemRef.current === problemId) return;
+        lastProblemRef.current = problemId;
+        setCode(starterFor(language));
+        setOutput(null);
+        setTestRun(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [problemId]);
     
     // Telemetry State
     const pasteCountRef = useRef(0);
@@ -72,11 +103,12 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
     const handleLanguageChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
         const newLang = e.target.value;
         setLanguage(newLang);
-        const langObj = LANGUAGES.find(l => l.id === newLang);
-        if (langObj && code === LANGUAGES.find(l => l.id === language)?.defaultCode) {
-            setCode(langObj.defaultCode);
-        }
-    }, [code, language]);
+        // Swap in the new language's starter only if the code is still untouched.
+        const untouched = code === starterFor(language) || code === LANGUAGES.find(l => l.id === language)?.defaultCode;
+        if (untouched) setCode(starterFor(newLang));
+        setTestRun(null);
+        setOutput(null);
+    }, [code, language, starterFor]);
 
     const handleEditorChange = (value: string | undefined, ev: any) => {
         setCode(value || "");
@@ -101,11 +133,13 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
     const runCode = async () => {
         setIsRunning(true);
         setOutput(null);
+        setTestRun(null);
         try {
             const res = await fetch("/api/execute-code", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ language, code })
+                // With a problemId the server runs the visible tests through the harness.
+                body: JSON.stringify({ language, code, problemId: problemStatement?.problemId })
             });
             
             let data;
@@ -119,7 +153,15 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
                  throw new Error(data?.error || data?.message || "Unknown API Error");
             }
 
-            if (data.success) {
+            if (data.success && data.mode === "tests") {
+                setTestRun({ tests: data.tests || [], passed: data.passed ?? 0, total: data.total ?? 0, compileError: data.compileError || "" });
+                setOutput({
+                    stdout: data.execution?.stdout || "",
+                    stderr: data.execution?.stderr || "",
+                    compileError: data.execution?.compileError || "",
+                    exitCode: data.execution?.exitCode ?? 1,
+                });
+            } else if (data.success) {
                 setOutput({
                     ...data.execution,
                     compileError: typeof data.execution.compileError === 'object' ? JSON.stringify(data.execution.compileError) : data.execution.compileError,
@@ -161,9 +203,9 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
 
                     <button 
                         onClick={() => {
-                            const langObj = LANGUAGES.find(l => l.id === language);
-                            if (langObj) setCode(langObj.defaultCode);
+                            setCode(starterFor(language));
                             setOutput(null);
+                            setTestRun(null);
                         }}
                         className="text-brand-fg/50 hover:text-brand-fg transition-colors"
                         title="Reset Code"
@@ -223,6 +265,11 @@ Output: ${tc.output}`}
                             ))}
                         </div>
                     )}
+                    {!!problemStatement?.hiddenTestCount && (
+                        <p className="text-[11px] text-brand-fg/50">
+                            Run checks the examples above. Submit also runs {problemStatement.hiddenTestCount} hidden test cases and measures how your solution scales.
+                        </p>
+                    )}
                 </div>
             )}
 
@@ -262,7 +309,36 @@ Output: ${tc.output}`}
                     {isRunning && (
                         <p className="text-accent-green animate-pulse">Executing in sandbox...</p>
                     )}
-                    {output && (
+                    {testRun && (
+                        <div className="space-y-3">
+                            <p className={`font-bold ${testRun.passed === testRun.total && testRun.total > 0 ? "text-accent-green" : "text-yellow-400"}`}>
+                                {testRun.passed} / {testRun.total} example tests passed
+                            </p>
+                            {testRun.compileError && (
+                                <div>
+                                    <p className="flex items-center gap-2 text-red-400 font-bold mb-1">
+                                        <AlertTriangle size={14} /> Build Error
+                                    </p>
+                                    <pre className="text-red-400/80 whitespace-pre-wrap">{testRun.compileError}</pre>
+                                </div>
+                            )}
+                            {!testRun.compileError && testRun.tests.map((t) => (
+                                <div key={t.index} className="rounded-lg border border-white/5 bg-white/[0.02] p-2 space-y-1">
+                                    <p className={`flex items-center gap-2 font-bold ${t.passed ? "text-accent-green" : "text-red-400"}`}>
+                                        {t.passed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                                        Test {t.index + 1}: {STATUS_LABEL[t.status] || t.status}
+                                        {typeof t.timeMs === "number" && <span className="text-[10px] font-normal text-brand-fg/40">{t.timeMs} ms</span>}
+                                    </p>
+                                    <pre className="text-xs text-brand-fg/70 whitespace-pre-wrap">{`Input:    ${t.input ?? ""}
+Expected: ${t.expected ?? ""}${t.actual !== undefined ? `
+Output:   ${t.actual}` : ""}`}</pre>
+                                    {t.error && <pre className="text-xs text-red-400/80 whitespace-pre-wrap">{t.error}</pre>}
+                                    {t.stdout && <pre className="text-xs text-brand-fg/50 whitespace-pre-wrap">{`stdout: ${t.stdout}`}</pre>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {output && !testRun && (
                         <div className="space-y-4">
                             {output.compileError && (
                                 <div>

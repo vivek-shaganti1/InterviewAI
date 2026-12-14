@@ -5,8 +5,10 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import { db } from "@/lib/db/adapters/postgres";
 import { organizationMembers, users, organizations } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { createAuditLog } from "@/lib/auth/audit";
+import { pickActiveMembership } from "@/lib/enterprise/active-org";
+import { isCandidateAllowedTarget, isDefaultLanding, safeNextPath } from "@/lib/enterprise/safe-next";
 export async function login(formData: FormData) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || url.includes('placeholder')) {
@@ -19,12 +21,17 @@ export async function login(formData: FormData) {
     email: formData.get('email') as string,
     password: formData.get('password') as string,
   }
+  // Same-origin relative path only (open-redirect safe); null when absent.
+  const next = safeNextPath(formData.get('next'), null);
+  const explicitNext = next && !isDefaultLanding(next) ? next : null;
 
   const { error } = await supabase.auth.signInWithPassword(data)
 
   if (error) {
     return { error: error.message }
   }
+
+  let destination = explicitNext ?? '/enterprise/dashboard';
 
   // Check if user has an organization
   const { data: { user } } = await supabase.auth.getUser();
@@ -48,43 +55,53 @@ export async function login(formData: FormData) {
     });
 
     // Authoritative role: whatever is persisted server-side, not the JWT claim.
-    const persisted = await db.select({ role: users.role }).from(users).where(eq(users.id, user.id)).limit(1);
+    const persisted = await db.select({ role: users.role, organizationId: users.organizationId }).from(users).where(eq(users.id, user.id)).limit(1);
     const userRole = persisted[0]?.role ?? seedRole;
 
     if (userRole === 'candidate') {
       revalidatePath('/', 'layout')
+      // A candidate following their room link (/join/<code>?token=...) or a
+      // team invite signs in and goes straight back to it. Only the recruiter
+      // dashboard is off limits.
+      if (isCandidateAllowedTarget(explicitNext)) {
+        return { redirect: explicitNext! }
+      }
       return { redirect: '/login?error=candidate-login-restricted' }
     }
 
-    if (userRole === 'manager') {
-      let memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
-      if (memberships.length === 0) {
-        // Auto-create default organization
-        const orgName = `${user.user_metadata?.full_name || 'My'} Organization`;
-        await db.transaction(async (tx) => {
-          const [org] = await tx.insert(organizations).values({
-            name: orgName,
-            slug: orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Math.random().toString(36).substring(2, 6),
-            ownerId: user.id,
-          }).returning();
+    if (userRole === 'manager' || userRole === 'admin') {
+      const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+      let orgId: string | null = pickActiveMembership(memberships, persisted[0]?.organizationId)?.organizationId ?? null;
 
-          await tx.update(users)
-            .set({ organizationId: org.id })
-            .where(eq(users.id, user.id));
-
-          await tx.insert(organizationMembers).values({
-            organizationId: org.id,
+      if (!orgId) {
+        // An owner whose membership row went missing still owns their
+        // workspace. Previously this branch created a brand-new
+        // "<name> Organization" on every such login, without looking at
+        // organizations.owner_id, leaving the user with duplicate orgs.
+        const owned = await db.select({ id: organizations.id }).from(organizations)
+          .where(eq(organizations.ownerId, user.id))
+          .orderBy(asc(organizations.createdAt))
+          .limit(1);
+        if (owned[0]) {
+          orgId = owned[0].id;
+          await db.insert(organizationMembers).values({
+            organizationId: orgId,
             userId: user.id,
             role: 'admin',
             permissions: ["manage_team", "view_reports", "create_rooms"],
-          });
-        });
-        
-        memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id));
+          }).onConflictDoNothing();
+          await db.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
+        }
       }
 
-      // Log successful login
-      const orgId = memberships.length > 0 ? memberships[0].organizationId : null;
+      if (!orgId && !explicitNext) {
+        // No workspace yet: same path as Google sign-in. Onboarding creates
+        // the organization with a real name instead of a silent placeholder.
+        destination = '/onboarding';
+      } else if (!orgId && explicitNext?.startsWith('/enterprise')) {
+        destination = '/onboarding';
+      }
+
       await createAuditLog({
         userId: user.id,
         userEmail: user.email,
@@ -93,13 +110,13 @@ export async function login(formData: FormData) {
         targetType: "user",
         targetId: user.id,
         severity: "info",
-        metadata: { email: user.email }
+        metadata: { method: "password" }
       });
     }
   }
 
   revalidatePath('/', 'layout')
-  return { redirect: '/enterprise/dashboard' }
+  return { redirect: destination }
 }
 
 export async function signup(formData: FormData) {

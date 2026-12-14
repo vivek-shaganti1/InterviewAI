@@ -25,6 +25,17 @@ export async function completeOnboardingAction(formData: FormData) {
     throw new Error("Missing required fields");
   }
 
+  // A user who already owns or belongs to an organization goes to it instead
+  // of creating a second one (a double submit or revisiting /onboarding used
+  // to create duplicates).
+  const [owned, member] = await Promise.all([
+    db.select({ id: organizations.id }).from(organizations).where(eq(organizations.ownerId, user.id)).limit(1),
+    db.select({ id: organizationMembers.id }).from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1),
+  ]);
+  if (owned.length > 0 || member.length > 0) {
+    redirect("/enterprise/dashboard");
+  }
+
   // The whole transaction is retried on a unique violation, because two of its
   // inserts hit UNIQUE columns whose values are generated (organizations.slug
   // and interview_rooms.room_code). Without this, the second company named
