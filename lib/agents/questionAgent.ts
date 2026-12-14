@@ -70,8 +70,39 @@ export async function runQuestionGeneratorAgent(
   codingMetadata?: any,
   resumeData?: any,
   jobDescription?: string,
-  evaluations?: any[]
+  evaluations?: any[],
+  candidateMemory?: any
 ): Promise<NextQuestion> {
+  // Memory agent output: what the candidate has proven, failed, or claimed
+  // suspiciously so far, plus its suggested next strategy. Raw resume text and
+  // long transcripts are not repeated here; the compressed profile is enough.
+  const memoryForPrompt = candidateMemory
+    ? {
+        strong_domains: candidateMemory.strong_domains,
+        weak_domains: candidateMemory.weak_domains,
+        suspicious_domains: candidateMemory.suspicious_domains,
+        verified_expertise: candidateMemory.verified_expertise,
+        contradiction_history: candidateMemory.contradiction_history,
+        next_best_strategy: candidateMemory.next_best_strategy,
+        compressed_context: candidateMemory.compressed_context,
+      }
+    : null;
+  // The model only saw the last three turns, so it could re-ask an earlier
+  // question. Give it every question asked so far (questions only, short).
+  // Compact views of the evaluations and plan. Full evaluation rows carry the
+  // whole answer, rubric and evidence; sending them made this single prompt
+  // ~5K tokens, most of the free tier's per-minute budget on its own.
+  const compactEvaluations = (evaluations ?? []).slice(-3).map((e: any) => ({
+    question: typeof e?.question === "string" ? e.question.slice(0, 160) : undefined,
+    technical: e?.technicalScore ?? e?.technical_score,
+    communication: e?.communicationScore ?? e?.communication_score,
+    weaknesses: Array.isArray(e?.weaknesses) ? e.weaknesses.slice(0, 3) : undefined,
+  }));
+  const blueprintForPrompt = JSON.stringify(blueprint || {}).slice(0, 1800);
+  const askedQuestions = history
+    .map((h: any) => (typeof h?.question === "string" ? h.question.slice(0, 220) : null))
+    .filter(Boolean);
+
   return await AgentRegistry.runControlledTask("QuestionGenerator", async () => {
     const messages = [
       {
@@ -88,11 +119,13 @@ export async function runQuestionGeneratorAgent(
         2. You MUST explicitly tie the question to the specific skills and responsibilities in the JOB DESCRIPTION.
         3. NEVER use generic fallback questions (e.g., "Describe a challenging problem") unless the Resume and JD are completely empty.
         4. Do NOT repeat previous questions. Use the HISTORY to create a logical progression or follow-up.
-        5. For RESUME phase: "I saw on your resume that you built [Specific Project]. Given that we need [Skill from JD], how would you..."
+        5. For RESUME phase, tie a specific resume project to a JD skill (for example: "Your work on [Specific Project] is close to our need for [Skill from JD]. How would you..."). Vary the opening: never start two questions with the same words as any question in ALREADY ASKED, and do not open with "I saw on your resume".
         6. For TECHNICAL phase: Create a technical scenario bridging their past experience with the company's needs.
         7. For SYSTEM_DESIGN phase: Ask them to architect a system relevant to the company's domain, referencing a scale problem they solved before.
         8. For BEHAVIORAL phase: Ask a STAR methodology question contextualized to the role.
         9. Consider PREVIOUS EVALUATIONS. If the candidate was weak in a previous answer, probe deeper into that area. If they were strong, move to advanced topics.
+        10. Follow CANDIDATE MEMORY: target weak_domains and suspicious_domains to verify them, do not re-test verified_expertise, and apply next_best_strategy when it fits the current phase.
+        11. The new question must not repeat or closely paraphrase anything in ALREADY ASKED.
 
         Output strictly JSON matching this schema:
         {
@@ -105,7 +138,7 @@ export async function runQuestionGeneratorAgent(
       },
       {
         role: "user",
-        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME DATA (structured, PII removed):\n${JSON.stringify(sanitizeResumeForPrompt(resumeData))} \n\nPREVIOUS EVALUATIONS:\n${JSON.stringify(evaluations?.slice(-3) || [])} \n\nBLUEPRINT:\n${JSON.stringify(blueprint || {})}\n\nHISTORY:\n${JSON.stringify(history.slice(-3))}`
+        content: `JOB DESCRIPTION:\n${jobDescription || "Not provided."}\n\nCANDIDATE RESUME DATA (structured, PII removed):\n${JSON.stringify(sanitizeResumeForPrompt(resumeData))} \n\nPREVIOUS EVALUATIONS:\n${JSON.stringify(compactEvaluations)} \n\nBLUEPRINT:\n${blueprintForPrompt}\n\nCANDIDATE MEMORY:\n${JSON.stringify(memoryForPrompt)}\n\nALREADY ASKED:\n${JSON.stringify(askedQuestions)}\n\nHISTORY:\n${JSON.stringify(history.slice(-3).map((h: any) => ({ question: String(h?.question ?? "").slice(0, 200), answer: String(h?.answer ?? "").slice(0, 600), score: h?.score })))}`
       }
     ];
 
@@ -115,7 +148,9 @@ export async function runQuestionGeneratorAgent(
     // and silently dropped the interview onto the generic fallback below.
     const runOnce = () => ModelAbstractionLayer.executeCompletion(messages, {
       responseFormat: "json_object",
-      maxTokens: 2000
+      // With low reasoning effort (set in groqClient) the JSON fits easily;
+      // 2000 reserved a quarter of the per-minute budget per call.
+      maxTokens: 1200
     });
 
     let responseText = "";

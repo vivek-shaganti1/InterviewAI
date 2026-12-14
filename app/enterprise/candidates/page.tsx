@@ -1,14 +1,13 @@
 import React from "react";
 import { db } from "@/lib/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray, and, or } from "drizzle-orm";
 import { 
   candidates, 
   candidateResumes, 
   interviewSessions, 
   evaluationReports, 
   hiringDecisions, 
-  behavioralTelemetry, 
-  organizations 
+  behavioralTelemetry,
 } from "@/lib/db/schema";
 import { Filter, Code2, Plus, ArrowUpRight, TrendingUp, AlertTriangle, UserPlus, DoorOpen } from "lucide-react";
 import Link from "next/link";
@@ -24,9 +23,8 @@ const STAGES = [
   { id: "rejected", label: "Rejected", color: "bg-red-500/10 text-red-500" },
 ];
 
-import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
-import { users } from "@/lib/db/schema";
+import { getOrgContext } from "@/lib/enterprise/org-context";
 
 export default async function CandidatesPipelinePage({ 
   searchParams 
@@ -36,87 +34,97 @@ export default async function CandidatesPipelinePage({
   const { q = "" } = await searchParams;
   const dbClient = db!;
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
+  const ctx = await getOrgContext();
+  if (!ctx.ok) {
+    redirect(ctx.reason === "unauthorized" ? "/login" : "/onboarding");
   }
-
-  const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-  let userRec = userRecs[0];
-  let orgId = userRec?.organizationId;
-
-  if (!orgId) {
-    const { organizationMembers } = await import("@/lib/db/schema");
-    const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
-    if (memberships.length > 0) {
-      orgId = memberships[0].organizationId;
-      await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
-    }
-  }
-
-  if (!orgId) {
-    redirect("/onboarding");
-  }
-
-  const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-  const org = orgs[0];
-
-  if (!org) {
-    redirect("/onboarding");
-  }
+  const orgId = ctx.org.id;
 
   // 2. Fetch candidates for this organization
   const candidatesList = await dbClient.select()
     .from(candidates)
     .where(eq(candidates.organizationId, orgId));
 
-  // 3. Gather statistics, telemetry, and evaluations for each candidate
-  const data = await Promise.all(candidatesList.map(async (c) => {
-    // Check if resume is uploaded
-    const resumes = await dbClient.select({ id: candidateResumes.id })
-      .from(candidateResumes)
-      .where(eq(candidateResumes.candidateId, c.id))
-      .limit(1);
-    const hasResume = resumes.length > 0;
+  // 3. Gather resumes, sessions, evaluations, decisions and telemetry for all
+  // candidates in batched queries. This used to run five queries per
+  // candidate through a 5-connection pool, so the page slowed linearly with
+  // the size of the pipeline.
+  const candidateIds = candidatesList.map((c) => c.id);
+  const [resumeRows, sessionRows] = candidateIds.length
+    ? await Promise.all([
+        dbClient.select({ candidateId: candidateResumes.candidateId })
+          .from(candidateResumes)
+          .where(inArray(candidateResumes.candidateId, candidateIds)),
+        dbClient.select()
+          .from(interviewSessions)
+          .where(inArray(interviewSessions.candidateId, candidateIds))
+          .orderBy(desc(interviewSessions.startedAt)),
+      ])
+    : [[], []];
 
-    // Fetch latest session
-    const sessions = await dbClient.select()
-      .from(interviewSessions)
-      .where(eq(interviewSessions.candidateId, c.id))
-      .orderBy(desc(interviewSessions.startedAt))
-      .limit(1);
-    const latestSession = sessions[0];
+  const withResume = new Set(resumeRows.map((r) => r.candidateId));
+  const latestSessionByCandidate = new Map<string, (typeof sessionRows)[number]>();
+  for (const s of sessionRows) {
+    if (s.candidateId && !latestSessionByCandidate.has(s.candidateId)) {
+      latestSessionByCandidate.set(s.candidateId, s);
+    }
+  }
+  const latestSessionIds = [...latestSessionByCandidate.values()].map((s) => s.id);
+
+  const [evalRows, decisionRows, telemetryRows] = latestSessionIds.length
+    ? await Promise.all([
+        dbClient.select({
+          sessionId: evaluationReports.sessionId,
+          technicalScore: evaluationReports.technicalScore,
+          communicationScore: evaluationReports.communicationScore,
+        })
+          .from(evaluationReports)
+          .where(inArray(evaluationReports.sessionId, latestSessionIds)),
+        dbClient.select({ sessionId: hiringDecisions.sessionId, decision: hiringDecisions.decision })
+          .from(hiringDecisions)
+          .where(inArray(hiringDecisions.sessionId, latestSessionIds)),
+        dbClient.select({ sessionId: behavioralTelemetry.sessionId })
+          .from(behavioralTelemetry)
+          .where(and(
+            inArray(behavioralTelemetry.sessionId, latestSessionIds),
+            or(eq(behavioralTelemetry.readingSuspicion, true), eq(behavioralTelemetry.stressLevel, "High")),
+          )),
+      ])
+    : [[], [], []];
+
+  const evalsBySession = new Map<string, { technicalScore: number; communicationScore: number }[]>();
+  for (const e of evalRows) {
+    const list = evalsBySession.get(e.sessionId) ?? [];
+    list.push(e);
+    evalsBySession.set(e.sessionId, list);
+  }
+  const decisionBySession = new Map<string, string>();
+  for (const d of decisionRows) {
+    if (d.sessionId && !decisionBySession.has(d.sessionId)) decisionBySession.set(d.sessionId, d.decision);
+  }
+  const suspicionBySession = new Map<string, number>();
+  for (const t of telemetryRows) {
+    suspicionBySession.set(t.sessionId, (suspicionBySession.get(t.sessionId) ?? 0) + 1);
+  }
+
+  const data = candidatesList.map((c) => {
+    const hasResume = withResume.has(c.id);
+    const latestSession = latestSessionByCandidate.get(c.id);
     const sessionId = latestSession ? latestSession.id : null;
 
     let avgTech = 0;
     let avgComm = 0;
-    let finalDecision = null;
+    let finalDecision: string | null = null;
     let suspicionCount = 0;
 
     if (sessionId) {
-      // Fetch evaluation reports
-      const evaluations = await dbClient.select()
-        .from(evaluationReports)
-        .where(eq(evaluationReports.sessionId, sessionId));
+      const evaluations = evalsBySession.get(sessionId) ?? [];
       if (evaluations.length > 0) {
         avgTech = Math.round(evaluations.reduce((sum, item) => sum + item.technicalScore, 0) / evaluations.length);
         avgComm = Math.round(evaluations.reduce((sum, item) => sum + item.communicationScore, 0) / evaluations.length);
       }
-
-      // Fetch hiring decision
-      const decisions = await dbClient.select()
-        .from(hiringDecisions)
-        .where(eq(hiringDecisions.sessionId, sessionId))
-        .limit(1);
-      finalDecision = decisions[0]?.decision || null;
-
-      // Fetch suspicion telemetry events
-      const telemetry = await dbClient.select()
-        .from(behavioralTelemetry)
-        .where(eq(behavioralTelemetry.sessionId, sessionId));
-      suspicionCount = telemetry.filter(t => t.readingSuspicion || t.stressLevel === 'High').length;
+      finalDecision = decisionBySession.get(sessionId) || null;
+      suspicionCount = suspicionBySession.get(sessionId) ?? 0;
     }
 
     // Determine pipeline status based on DB state
@@ -124,10 +132,13 @@ export default async function CandidatesPipelinePage({
     if (latestSession) {
       if (latestSession.status === "completed" || latestSession.status === "reviewed") {
         if (finalDecision) {
-          if (finalDecision.includes("Strong Hire") || finalDecision.includes("Hire")) {
-            pipelineStatus = "hired";
-          } else if (finalDecision.includes("No Hire")) {
+          // "No Hire" contains "Hire": test the rejection first, or every
+          // rejected candidate was shown in the Hired column.
+          const d = finalDecision.toLowerCase();
+          if (d.includes("no hire") || d.includes("reject")) {
             pipelineStatus = "rejected";
+          } else if (d.includes("hire")) {
+            pipelineStatus = "hired";
           } else {
             pipelineStatus = "completed";
           }
@@ -154,7 +165,7 @@ export default async function CandidatesPipelinePage({
       suspicionCount,
       sessionId
     };
-  }));
+  });
 
   // Filter based on search query
   const filteredCandidates = data.filter((c) =>

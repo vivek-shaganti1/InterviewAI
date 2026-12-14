@@ -74,7 +74,7 @@ export default function RecruiterReport({ evaluations, candidateName = "Candidat
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                 <div className="md:col-span-1 glass-panel p-6 rounded-2xl flex flex-col items-center justify-center border-accent-green/10">
                     <div className="text-sm uppercase tracking-wider text-brand-fg/50 mb-2">Final Decision</div>
-                    <div className={`text-3xl font-bold ${recommendation.includes("Hire") ? "text-accent-green" : "text-red-500"}`}>
+                    <div className={`text-3xl font-bold ${recommendation.includes("Hire") && !recommendation.includes("No Hire") ? "text-accent-green" : "text-red-500"}`}>
                         {recommendation}
                     </div>
                 </div>

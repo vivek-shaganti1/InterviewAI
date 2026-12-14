@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
 import { assessmentIntegritySummary } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
 
@@ -36,10 +36,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid integrity summary payload" }, { status: 400 });
     }
 
+    // The integrity score and risk level are computed server-side from each
+    // proctoring event (lib/orchestration/intelligenceBus.ts). Accepting them
+    // here let the candidate's own browser post a perfect score over the
+    // server's. Counters may only grow, never be reset by the client.
+    const { integrityScore: _ignoredScore, riskLevel: _ignoredRisk, ...counters } = parsed.data;
     const payload = {
       sessionId: auth.access.sessionId,
       userId: userId || null,
-      ...parsed.data,
+      ...counters,
       updatedAt: new Date(),
     };
 
@@ -51,9 +56,19 @@ export async function POST(req: Request) {
       .limit(1);
 
     if (existing.length > 0) {
+      const grow = (col: any, v: number | undefined) =>
+        v === undefined ? undefined : sql`GREATEST(${col}, ${v})`;
       const [updated] = await db
         .update(assessmentIntegritySummary)
-        .set(payload)
+        .set({
+          userId: payload.userId ?? undefined,
+          tabSwitches: grow(assessmentIntegritySummary.tabSwitches, counters.tabSwitches),
+          fullscreenExits: grow(assessmentIntegritySummary.fullscreenExits, counters.fullscreenExits),
+          copyAttempts: grow(assessmentIntegritySummary.copyAttempts, counters.copyAttempts),
+          pasteAttempts: grow(assessmentIntegritySummary.pasteAttempts, counters.pasteAttempts),
+          focusLossDuration: grow(assessmentIntegritySummary.focusLossDuration, counters.focusLossDuration),
+          updatedAt: payload.updatedAt,
+        })
         .where(eq(assessmentIntegritySummary.sessionId, auth.access.sessionId))
         .returning();
       return NextResponse.json({ success: true, summary: updated });

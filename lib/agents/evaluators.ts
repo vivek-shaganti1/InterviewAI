@@ -98,6 +98,20 @@ async function executeWithRetryAndFallback<T>(
             lastError = e;
             console.warn(`[${taskName}] Attempt ${attempt} failed:`, describeError(e));
 
+            // Rate limited: the prompt was fine, so a "repair" turn only adds
+            // tokens to a budget that is already exhausted. Wait for the window
+            // Groq names (capped) and resend the same prompt.
+            const msg = describeError(e);
+            if (/\[429\]/.test(msg)) {
+                const m = msg.match(/try again in ([\d.]+)(ms|s)/i);
+                const waitMs = m ? Math.ceil(Number(m[1]) * (m[2].toLowerCase() === "s" ? 1000 : 1)) : 2000;
+                if (attempt === 1 && waitMs <= 8000) {
+                    await new Promise((r) => setTimeout(r, waitMs + 150));
+                    continue;
+                }
+                break;
+            }
+
             if (attempt === 1) {
                 // Repair turn: show the model its own output and the exact error.
                 messages = [
@@ -235,34 +249,47 @@ export async function runRecruiterAgent(question: string, answer: string, bluepr
     );
 }
 
-export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity: unknown = 8) {
+export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity: unknown = 8): Promise<TelemetryAgentResponse> {
+    // Deterministic. This used to send three numbers to the LLM on every
+    // answer, which cost a full call against the per-minute token budget and
+    // added nothing a rule cannot do. Same output shape as before.
     const sensitivity = clampStrictness(cheatingSensitivity, 8);
-    const SYSTEM_PROMPT = `You are the TELEMETRY & BEHAVIOR ANALYST of a hiring panel.
-    Your ONLY focus is analyzing webcam telemetry, focus drift, and stress indicators to detect suspicious behavior or confidence trends.
-    Cheating Sensitivity: ${sensitivity}/10. (1 = relaxed, 10 = maximum strictness, mark as High risk for any gaze drift, page switching, or window blur.)
-    Output valid JSON matching: { "focus_score": number(0-100), "cheating_risk": "Low" | "Medium" | "High", "stress_level": "Low" | "Medium" | "High", "confidence_trend": "Rising" | "Stable" | "Falling", "behavioral_anomalies": ["string"] }`;
-
-    const userPrompt = `Live Telemetry Data: ${truncate(JSON.stringify(telemetryData ?? {}), 3000)}`;
-
-    return executeWithRetryAndFallback(
-        "TelemetryAgent",
-        [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: userPrompt }
-        ],
-        TelemetryAgentSchema,
-        {
+    const rawFocus = Number(telemetryData?.focus_score);
+    if (!Number.isFinite(rawFocus)) {
+        return {
             focus_score: 0,
-            // Never assert "Low" cheating risk on failure: an unchecked session
-            // is not a clean session.
-            cheating_risk: "Unknown" as const,
-            stress_level: "Unknown" as const,
-            confidence_trend: "Unknown" as const,
-            behavioral_anomalies: [AI_UNAVAILABLE],
-            degraded: true
-        } as TelemetryAgentResponse,
-        { maxTokens: 500 }
-    );
+            cheating_risk: "Unknown",
+            stress_level: "Unknown",
+            confidence_trend: "Unknown",
+            behavioral_anomalies: ["No camera telemetry for this answer."],
+            degraded: true,
+        } as TelemetryAgentResponse;
+    }
+    const focus = Math.max(0, Math.min(100, Math.round(rawFocus)));
+    const reportedRisk = String(telemetryData?.cheating_risk ?? "Low");
+    // Higher sensitivity raises the focus level below which drift is flagged.
+    const driftThreshold = 40 + sensitivity * 4; // 44..80
+    const anomalies: string[] = [];
+    let risk: "Low" | "Medium" | "High" = "Low";
+    if (reportedRisk === "High") {
+        risk = "High";
+        anomalies.push("Proctoring reported high cheating risk (reading pattern or paste).");
+    } else if (focus < driftThreshold - 20) {
+        risk = "High";
+        anomalies.push(`Sustained gaze drift: focus ${focus}%.`);
+    } else if (focus < driftThreshold) {
+        risk = "Medium";
+        anomalies.push(`Intermittent gaze drift: focus ${focus}%.`);
+    }
+    const stressRaw = String(telemetryData?.stress_level ?? "Low");
+    const stress = (["Low", "Medium", "High"].includes(stressRaw) ? stressRaw : "Low") as "Low" | "Medium" | "High";
+    return TelemetryAgentSchema.parse({
+        focus_score: focus,
+        cheating_risk: risk,
+        stress_level: stress,
+        confidence_trend: "Stable",
+        behavioral_anomalies: anomalies,
+    });
 }
 
 /** Validated shape of the grounding evaluator's JSON output (MAJOR 3). */

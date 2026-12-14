@@ -3,10 +3,8 @@ import { RoomsClient } from "./RoomsClient";
 
 export const dynamic = 'force-dynamic';
 import { db } from "@/lib/db";
-import { organizations, users } from "@/lib/db/schema";
-import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { getOrgContext } from "@/lib/enterprise/org-context";
 
 export default async function RoomsDashboardPage() {
     if (!db) {
@@ -14,35 +12,11 @@ export default async function RoomsDashboardPage() {
         return <RoomsClient rooms={[]} />;
     }
 
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-        redirect("/login");
+    const ctx = await getOrgContext();
+    if (!ctx.ok) {
+        redirect(ctx.reason === "unauthorized" ? "/login" : "/onboarding");
     }
 
-    const userRecs = await db.select().from(users).where(eq(users.id, user.id)).limit(1);
-    let userRec = userRecs[0];
-    let orgId = userRec?.organizationId;
-
-    if (!orgId) {
-        const { organizationMembers } = await import("@/lib/db/schema");
-        const memberships = await db.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
-        if (memberships.length > 0) {
-            orgId = memberships[0].organizationId;
-            await db.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
-        }
-    }
-
-    if (!orgId) {
-        redirect("/onboarding");
-    }
-
-    // Fetch rooms from PostgreSQL via repository
-    const [rooms, orgRecs] = await Promise.all([
-        roomRepository.findByOrganization(orgId),
-        db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)).limit(1),
-    ]);
-
-    return <RoomsClient rooms={rooms} orgName={orgRecs[0]?.name ?? null} />;
+    const rooms = await roomRepository.findByOrganization(ctx.org.id);
+    return <RoomsClient rooms={rooms} orgName={ctx.org.name ?? null} />;
 }

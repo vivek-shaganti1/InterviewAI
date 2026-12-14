@@ -11,7 +11,8 @@ export async function generateNextQuestion(
     roomConfig?: any,
     resumeData?: any,
     jobDescription?: string,
-    evaluations?: any[]
+    evaluations?: any[],
+    candidateMemory?: any
 ): Promise<NextQuestion> {
     return await AgentRegistry.runControlledTask("InterviewPlanner", async () => {
         const historyLength = session.history ? session.history.length : 0;
@@ -116,7 +117,8 @@ export async function generateNextQuestion(
             codingMetadata,
             resumeData,
             jobDescription,
-            evaluations
+            evaluations,
+            candidateMemory
         );
 
         return nextQ;

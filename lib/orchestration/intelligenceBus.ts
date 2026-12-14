@@ -76,12 +76,23 @@ export class InterviewIntelligenceBus {
         case "paste_attempt":
           penalty = 15;
           break;
+        // The client sends "right_click_attempt" and "focus_loss_duration";
+        // only "right_click"/"focus_loss" were scored, so right clicks cost
+        // nothing while every plain window blur cost 10 points (and a tab
+        // switch already fires its own event). Blur is now a small penalty and
+        // the time actually spent away is what is scored.
         case "right_click":
+        case "right_click_attempt":
           penalty = 5;
           break;
         case "focus_loss":
-          penalty = 10;
+          penalty = 2;
           break;
+        case "focus_loss_duration": {
+          const secs = Number((payload.metadata as any)?.durationSeconds) || 0;
+          penalty = secs >= 30 ? 10 : secs >= 10 ? 5 : 0;
+          break;
+        }
       }
 
       if (penalty > 0) {
@@ -89,7 +100,10 @@ export class InterviewIntelligenceBus {
         const incFullscreenExits = payload.eventType === "fullscreen_exit" ? 1 : 0;
         const incCopyAttempts = payload.eventType === "copy_attempt" ? 1 : 0;
         const incPasteAttempts = payload.eventType === "paste_attempt" ? 1 : 0;
-        const incFocusLoss = payload.eventType === "focus_loss" ? 10 : 0;
+        // Seconds away from the interview, as reported by the duration event.
+        const incFocusLoss = payload.eventType === "focus_loss_duration"
+          ? Math.max(0, Math.round(Number((payload.metadata as any)?.durationSeconds) || 0))
+          : 0;
 
         // Atomic upsert. This was previously SELECT -> compute -> UPDATE with no
         // transaction or row lock, so two proctoring events arriving together

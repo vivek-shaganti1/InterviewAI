@@ -3,7 +3,8 @@
 import { db } from "@/lib/db";
 import { organizations, interviewRooms, interviewSessions, candidates, hiringDecisions, savedReports, behavioralTelemetry, organizationMembers, evaluationReports, agentMemories, feedbackCalibrationLogs } from "@/lib/db/schema";
 import { eq, inArray, count, sql, desc } from "drizzle-orm";
-import { createClient } from "@/lib/supabase/server";
+import { after } from "next/server";
+import { getOrgContext } from "@/lib/enterprise/org-context";
 
 /**
  * Date-range options offered by the analytics page's range selector.
@@ -14,30 +15,11 @@ const ANALYTICS_RANGE_DAYS = [7, 30, 90] as const;
 
 export async function getDashboardDataAction(rangeDays?: number | null) {
     try {
-        const supabase = await createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return { success: false, error: "Unauthorized" };
-
+        const ctx = await getOrgContext();
+        if (!ctx.ok) return { success: false, error: ctx.reason === "unauthorized" ? "Unauthorized" : "No organization configured" };
         const dbClient = db!;
-        const { users, organizationMembers } = await import("@/lib/db/schema");
-        const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-        let userRec = userRecs[0];
-        let orgId = userRec?.organizationId;
-
-        if (!orgId) {
-            const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
-            if (memberships.length > 0) {
-                orgId = memberships[0].organizationId;
-                await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
-            }
-        }
-
-        if (!orgId) {
-            return { success: false, error: "No organization configured" };
-        }
-
-        const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-        const org = orgs[0];
+        const org = ctx.org;
+        const orgId = org.id;
         if (!org) return { success: false, error: "Organization not found" };
 
         // 1. Fetch all candidates, sessions, decisions, reports, members and telemetry in parallel
@@ -93,38 +75,51 @@ export async function getDashboardDataAction(rangeDays?: number | null) {
         const suspicionRateVal = totalScans ? Math.round((suspiciousScans / totalScans) * 100) : 0;
         const suspicionRateStr = `${suspicionRateVal}%`;
 
-        // Run hiring pattern learning dynamically to ensure organization memory is up-to-date
-        const { OrganizationMemory } = await import("@/lib/memory/organizationMemory");
-        await OrganizationMemory.learnHiringPatterns(orgId);
+        // Hiring-pattern learning writes to agent_memories and used to run
+        // before every dashboard response. It now runs after the response is
+        // sent, so the dashboard shows the patterns learned on the previous
+        // view instead of blocking on a write-heavy job.
+        after(async () => {
+            try {
+                const { OrganizationMemory } = await import("@/lib/memory/organizationMemory");
+                await OrganizationMemory.learnHiringPatterns(orgId);
+            } catch (err) {
+                console.error("[Dashboard] learnHiringPatterns failed:", err);
+            }
+        });
 
-        // Fetch agent memories and calibration logs
-        const memories = await dbClient.select().from(agentMemories).where(eq(agentMemories.organizationId, orgId));
-        const filteredCalibrationLogs = sessions.length > 0
-            ? await dbClient.select({
-                id: feedbackCalibrationLogs.id,
-                sessionId: feedbackCalibrationLogs.sessionId,
-                agentName: feedbackCalibrationLogs.agentName,
-                originalScore: feedbackCalibrationLogs.originalScore,
-                overrideScore: feedbackCalibrationLogs.overrideScore,
-                reasoning: feedbackCalibrationLogs.reasoning,
-                createdAt: feedbackCalibrationLogs.createdAt
-              })
-              .from(feedbackCalibrationLogs)
-              .innerJoin(interviewSessions, eq(feedbackCalibrationLogs.sessionId, interviewSessions.id))
-              .where(eq(interviewSessions.organizationId, orgId))
-            : [];
-
-        // Compute dynamic ranking and leaderboard data
         const aiConfig = (org.aiConfiguration as any) || {};
         const activeProfile = aiConfig.calibrationProfile || "FAANG";
         const customWeights = aiConfig.customWeights?.[activeProfile];
+        const sessionIdsList = sessions.map(s => s.id);
 
+        // These four reads are independent: run them in one round trip.
         const { CandidateRankingEngine } = await import("@/lib/evaluation/candidateRankingEngine");
-        const rankedCandidates = await CandidateRankingEngine.rankCandidates({
-            organizationId: orgId,
-            activeProfile,
-            customWeights
-        });
+        const [memories, filteredCalibrationLogs, rankedCandidates, evalReports] = await Promise.all([
+            dbClient.select().from(agentMemories).where(eq(agentMemories.organizationId, orgId)),
+            sessions.length > 0
+                ? dbClient.select({
+                    id: feedbackCalibrationLogs.id,
+                    sessionId: feedbackCalibrationLogs.sessionId,
+                    agentName: feedbackCalibrationLogs.agentName,
+                    originalScore: feedbackCalibrationLogs.originalScore,
+                    overrideScore: feedbackCalibrationLogs.overrideScore,
+                    reasoning: feedbackCalibrationLogs.reasoning,
+                    createdAt: feedbackCalibrationLogs.createdAt
+                  })
+                  .from(feedbackCalibrationLogs)
+                  .innerJoin(interviewSessions, eq(feedbackCalibrationLogs.sessionId, interviewSessions.id))
+                  .where(eq(interviewSessions.organizationId, orgId))
+                : Promise.resolve([]),
+            CandidateRankingEngine.rankCandidates({
+                organizationId: orgId,
+                activeProfile,
+                customWeights
+            }),
+            sessionIdsList.length > 0
+                ? dbClient.select().from(evaluationReports).where(inArray(evaluationReports.sessionId, sessionIdsList))
+                : Promise.resolve([] as (typeof evaluationReports.$inferSelect)[]),
+        ]);
 
         const rankedCandidatesMap = new Map(rankedCandidates.map(rc => [rc.candidateId, rc]));
 
@@ -276,9 +271,7 @@ export async function getDashboardDataAction(rangeDays?: number | null) {
         let avgArch = 0;
         let avgAuth = 0;
         let hasSkillData = false;
-        if (sessions.length > 0) {
-            const sessionIdsList = sessions.map(s => s.id);
-            const evalReports = await dbClient.select().from(evaluationReports).where(inArray(evaluationReports.sessionId, sessionIdsList));
+        {
             if (evalReports.length > 0) {
                 hasSkillData = true;
                 avgTech = Math.round(evalReports.reduce((sum, r) => sum + (r.technicalScore || 0), 0) / evalReports.length * 10);
@@ -365,27 +358,10 @@ export async function getDashboardDataAction(rangeDays?: number | null) {
 
 export async function getReportsAction() {
     try {
-        const supabase = await createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return { success: false, error: "Unauthorized" };
-
+        const ctx = await getOrgContext();
+        if (!ctx.ok) return { success: false, error: ctx.reason === "unauthorized" ? "Unauthorized" : "No organization configured" };
         const dbClient = db!;
-        const { users, organizationMembers } = await import("@/lib/db/schema");
-        const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-        let userRec = userRecs[0];
-        let orgId = userRec?.organizationId;
-
-        if (!orgId) {
-            const memberships = await dbClient.select().from(organizationMembers).where(eq(organizationMembers.userId, user.id)).limit(1);
-            if (memberships.length > 0) {
-                orgId = memberships[0].organizationId;
-                await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
-            }
-        }
-
-        if (!orgId) {
-            return { success: false, error: "No organization configured" };
-        }
+        const orgId = ctx.org.id;
 
         const reportsList = await dbClient
             .select({

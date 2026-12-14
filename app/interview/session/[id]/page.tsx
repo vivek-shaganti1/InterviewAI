@@ -348,17 +348,25 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         setEyeContactScore(typeof data.attentionScore === "number" ? data.attentionScore : null);
         setCheatingRisk(prev => prev === "High" ? "High" : (data.readingSuspicion ? "High" : "Low"));
 
-        // Post telemetry to backend in real time
-        if (session?.id) {
+        // Post telemetry to backend in real time. Values are mapped from what
+        // WebcamAnalyzer actually emits ("Excellent"/"Good"/..., "Centered"/
+        // "Slight Tilt"/...). The old checks for "High" and "Unstable" never
+        // matched, so eye contact was always LOW and stress always Low. A frame
+        // without an attention score is skipped instead of recorded as 100.
+        if (session?.id && typeof data.attentionScore === "number") {
+            const eyeContact =
+                data.eyeContact === "Excellent" ? "HIGH" : data.eyeContact === "Good" ? "MEDIUM" : "LOW";
+            const stressLevel =
+                data.headPosition === "Looking Sideways" || data.headPosition === "No Face" ? "Medium" : "Low";
             fetch("/api/integrity/telemetry", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     sessionId: session.id,
-                    focusScore: data.attentionScore ?? 100,
-                    stressLevel: data.headPosition === "Unstable" ? "Medium" : "Low",
+                    focusScore: Math.round(data.attentionScore),
+                    stressLevel,
                     cheatingRisk: data.readingSuspicion ? "High" : "Low",
-                    eyeContact: data.eyeContact === "High" ? "HIGH" : "LOW",
+                    eyeContact,
                     readingSuspicion: data.readingSuspicion ?? false
                 })
             }).catch(err => console.error("Telemetry post failed:", err));
@@ -395,41 +403,52 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
      * hiringDecisions row and sends the completion email.
      */
     const finalizeInterview = async (finalSession: InterviewSession) => {
-        setAiMood("Generating Recruiter Report...");
-        try {
-            // The reporting route reads `history[].evaluation`; without it the model
-            // is handed [null, null, ...] and reports on nothing.
-            const historyWithEvaluations = finalSession.history.map((h, idx) => ({
-                ...h,
-                evaluation: allEvaluations[idx] ?? null,
-            }));
+        setAiMood("Finalizing Unified Hiring Decision...");
 
-            const rResponse = await fetch("/api/reporting", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    session: { ...finalSession, history: historyWithEvaluations },
-                    scores: allEvaluations,
-                    telemetry: {
-                        focus_score: eyeContactScore ?? 0,
-                        cheating_risk: cheatingRisk === "High" ? 100 : 0,
-                        stress_level: 20,
-                    },
-                }),
-            });
-            const rData = await rResponse.json();
-            if (rData.success) {
-                setRecruiterReport(rData.report);
-            }
-        } catch (reportErr) {
-            console.error("Failed to generate recruiter report:", reportErr);
-        }
-
-        setInterviewFinished(true);
-
-        if (organizationId && candidateId) {
+        // The candidate-facing report and the hiring decision are independent,
+        // so they run together instead of one after the other.
+        const reportTask = (async () => {
             try {
-                setAiMood("Finalizing Unified Hiring Decision...");
+                // The reporting route reads `history[].evaluation`; without it the model
+                // is handed [null, null, ...] and reports on nothing.
+                const historyWithEvaluations = finalSession.history.map((h, idx) => ({
+                    ...h,
+                    evaluation: allEvaluations[idx] ?? null,
+                }));
+
+                const rResponse = await fetch("/api/reporting", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        session: { ...finalSession, history: historyWithEvaluations },
+                        scores: allEvaluations,
+                        telemetry: {
+                            focus_score: eyeContactScore ?? 0,
+                            cheating_risk: cheatingRisk === "High" ? 100 : 0,
+                            stress_level: 20,
+                        },
+                    }),
+                });
+                const rData = await rResponse.json();
+                if (rData.success) {
+                    setRecruiterReport(rData.report);
+                }
+            } catch (reportErr) {
+                console.error("Failed to generate recruiter report:", reportErr);
+            }
+        })();
+
+        // /api/evaluation/decision is the only code that marks the session
+        // completed, writes the hiring decision and sends the completion email.
+        const decisionTask = (async () => {
+            if (!organizationId || !candidateId) {
+                console.error(
+                    "[SESSION_NOT_COMPLETED] organizationId/candidateId missing - /api/evaluation/decision was skipped, so the session stays in_progress.",
+                    { organizationId, candidateId }
+                );
+                return;
+            }
+            try {
                 await fetch("/api/evaluation/decision", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -439,16 +458,14 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         candidateId,
                     }),
                 });
-                setAiMood("Interview completed successfully");
             } catch (decErr) {
                 console.error("Failed to generate unified decision:", decErr);
             }
-        } else {
-            console.error(
-                "[SESSION_NOT_COMPLETED] organizationId/candidateId missing - /api/evaluation/decision was skipped, so the session stays in_progress.",
-                { organizationId, candidateId }
-            );
-        }
+        })();
+
+        await Promise.all([reportTask, decisionTask]);
+        setInterviewFinished(true);
+        setAiMood("Interview completed successfully");
     };
 
     const evaluateAnswer = async (submittedAnswer?: string) => {
@@ -518,33 +535,40 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             
             const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: evaluation.technical_score }];
             
-            setAiMood("Compressing memory state...");
-            const memResponse = await fetch("/api/memory/compress", {
+            // Memory agent update runs in the background alongside the next
+            // question. The generator reads the stored memory snapshot plus the
+            // evaluation just saved, so it does not need to wait for this, and
+            // a memory failure no longer blocks the interview.
+            const memoryTask = fetch("/api/memory/compress", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ 
+                body: JSON.stringify({
                     previousState: session.candidate_memory,
                     latestQuestion: questions[currentQuestion],
                     latestAnswer: currentAnswer,
-                    latestEvaluation: evaluation
+                    latestEvaluation: evaluation,
+                    sessionId: session.id,
                 }),
-            });
-            const memData = await memResponse.json();
-            if (!memData.success) throw new Error(typeof memData.error === 'object' ? JSON.stringify(memData.error) : memData.error);
+            })
+                .then((r) => r.json())
+                .then((memData) => (memData?.success ? memData.memory : session.candidate_memory))
+                .catch((memErr) => {
+                    console.error("Memory compression failed:", memErr);
+                    return session.candidate_memory;
+                });
 
             const updatedSession: InterviewSession = {
                 ...session,
                 question_count: session.question_count + 1,
                 history: newHistory,
                 candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + (evaluation.technical_score - 5) * 4)),
-                candidate_memory: memData.memory
             };
 
             recordResponseTime();
 
             if (evaluation.verification_question) {
                 setAiMood("Verifying suspicious claim...");
-                setSession(updatedSession);
+                setSession({ ...updatedSession, candidate_memory: await memoryTask });
                 setPendingNextQuestion({
                     question_text: evaluation.verification_question!,
                     question_type: "text",
@@ -557,15 +581,17 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 setAiMood("Routing next question...");
 
                 // Phase 3: Adaptive Orchestration
-                const qResponse = await fetch("/api/orchestration/next-question", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session: updatedSession, blueprint }),
-                });
-                const qData = await qResponse.json();
+                const [qData, latestMemory] = await Promise.all([
+                    fetch("/api/orchestration/next-question", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ session: updatedSession, blueprint }),
+                    }).then((r) => r.json()),
+                    memoryTask,
+                ]);
                 if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
 
-                const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
+                const finalSession = { ...updatedSession, candidate_memory: latestMemory, state: qData.nextQuestion.current_state };
                 setSession(finalSession);
 
                 setPendingNextQuestion(qData.nextQuestion);
@@ -644,6 +670,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ 
                     previousState: session.candidate_memory,
+                    sessionId: session.id,
                     latestQuestion: questions[currentQuestion],
                     latestAnswer: `[Code Submission] Score: ${finalScoreVal}. Recommendations: ${evaluation.recommendations?.join(", ")}`,
                     latestEvaluation: evaluation

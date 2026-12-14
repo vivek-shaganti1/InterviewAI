@@ -67,7 +67,30 @@ export async function planInterview(input: PlannerInput): Promise<InterviewBluep
     Difficulty level: ${input.difficulty} (Strictness coefficient: ${input.strictness}/100)
     Evaluation weights: Technical ${input.weights.technical}%, Communication ${input.weights.communication}%, Architecture ${input.weights.architecture}%.
 
-    Output strictly a JSON object matching the target Zod schema. Do not wrap in markdown.
+    Output strictly one JSON object with EXACTLY these keys (the prompt used to
+    say "match the target schema" without giving it, so every plan failed
+    validation and fell back to a static template):
+    {
+      "warmup_questions": ["string", "string"],
+      "technical_questions": ["string", "string", "string"],
+      "system_design_questions": ["string"],
+      "behavioral_questions": ["string"],
+      "coding_questions": [
+        {
+          "title": "string",
+          "description": "string",
+          "difficulty": "Easy" | "Medium" | "Hard",
+          "category": "string",
+          "visibleTestCases": [{ "input": "string", "output": "string" }],
+          "hiddenTestCases": [{ "input": "string", "output": "string" }]
+        },
+        { "...": "second coding question, same shape" }
+      ],
+      "difficulty_progression": ["string"],
+      "target_skills": ["string"]
+    }
+    At least 2 warmup, 3 technical, 1 system design, 1 behavioral and 2 coding questions.
+    Keep each question under 60 words. Do not wrap in markdown.
     `;
 
     const userPrompt = `
@@ -85,9 +108,14 @@ export async function planInterview(input: PlannerInput): Promise<InterviewBluep
       const responseText = await ModelAbstractionLayer.executeCompletion([
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt }
-      ], { responseFormat: "json_object" });
+      ], { responseFormat: "json_object", maxTokens: 3000 });
 
-      const data = JSON.parse(responseText);
+      const parsedJson = JSON.parse(responseText);
+      // Accept a plan wrapped in a single top-level key ({"blueprint": {...}}).
+      const data = parsedJson && !parsedJson.warmup_questions && typeof parsedJson === "object"
+        && Object.keys(parsedJson).length === 1 && typeof Object.values(parsedJson)[0] === "object"
+        ? (Object.values(parsedJson)[0] as any)
+        : parsedJson;
       
       // Inject fallback system design questions if model omits it
       if (!data.system_design_questions) {

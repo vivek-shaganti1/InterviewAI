@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
-import { eq } from "drizzle-orm";
+import { eq, and, gt, desc } from "drizzle-orm";
 import { z } from "zod";
 import { 
     interviewSessions, 
@@ -14,8 +14,35 @@ import {
     organizations,
     assessmentIntegritySummary,
     interviewRooms,
-    roomCandidates
+    roomCandidates,
+    agentConsensusLogs,
+    candidateMemoryStates
 } from "@/lib/db/schema";
+
+function tallyVotes(votes: (string | null)[]): Record<string, number> {
+    const tally: Record<string, number> = {};
+    for (const v of votes) {
+        if (!v) continue;
+        tally[v] = (tally[v] ?? 0) + 1;
+    }
+    return tally;
+}
+
+function memoryProfile(raw: string | undefined) {
+    if (!raw) return null;
+    try {
+        const m = JSON.parse(raw);
+        return {
+            verified_expertise: m.verified_expertise,
+            strong_domains: m.strong_domains,
+            weak_domains: m.weak_domains,
+            suspicious_domains: m.suspicious_domains,
+            contradiction_history: m.contradiction_history,
+        };
+    } catch {
+        return null;
+    }
+}
 import { sendCandidateCompletionEmail, sendEvaluationReportEmail } from "@/lib/email/resend";
 import { getGroqClient } from "@/lib/groqClient";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
@@ -87,28 +114,35 @@ export async function POST(req: Request) {
 
         const dbClient = db!;
 
-        // 1. Fetch Session & Candidate details
-        const sessionRes = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1);
+        // 1 & 2. Every input to the decision, in one round of parallel queries
+        // (these were nine sequential round trips).
+        const [sessionRes, candidateRes, resumeRes, evaluations, coding, telemetry, integritySummaryRes, roomRes, orgRes, consensusLogs, memoryRows] = await Promise.all([
+            dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1),
+            dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1),
+            dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1),
+            dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId)),
+            dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId)),
+            dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId)),
+            dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1),
+            dbClient.select({ roomConfig: interviewRooms.roomConfig })
+                .from(roomCandidates)
+                .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+                .where(eq(roomCandidates.sessionId, sessionId))
+                .limit(1),
+            dbClient.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1),
+            dbClient.select({
+                recruiterAgentDecision: agentConsensusLogs.recruiterAgentDecision,
+                behavioralAgentNotes: agentConsensusLogs.behavioralAgentNotes,
+            }).from(agentConsensusLogs).where(eq(agentConsensusLogs.sessionId, sessionId)),
+            dbClient.select({ compressedState: candidateMemoryStates.compressedState })
+                .from(candidateMemoryStates)
+                .where(and(eq(candidateMemoryStates.sessionId, sessionId), gt(candidateMemoryStates.iteration, 0)))
+                .orderBy(desc(candidateMemoryStates.iteration))
+                .limit(1),
+        ]);
         if (sessionRes.length === 0) return NextResponse.json({ error: "Session not found" }, { status: 404 });
-
-        const candidateRes = await dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1);
         const candidate: any = candidateRes[0] || {};
-        
-        const resumeRes = await dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1);
         const resume: any = resumeRes[0] || {};
-
-        // 2. Fetch all telemetry & evaluations
-        const evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
-        const coding = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
-        const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
-        const integritySummaryRes = await dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1);
-        const roomRes = await dbClient.select({
-            roomConfig: interviewRooms.roomConfig
-        })
-        .from(roomCandidates)
-        .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
-        .where(eq(roomCandidates.sessionId, sessionId))
-        .limit(1);
         const roomConfig: any = roomRes.length > 0 ? roomRes[0].roomConfig : null;
 
         // An interview with no answers and no coding submissions carries NO signal.
@@ -173,7 +207,6 @@ export async function POST(req: Request) {
 
         // Load calibration profile
         let calibrationProfile = "FAANG";
-        const orgRes = await dbClient.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
         if (orgRes.length > 0 && orgRes[0].aiConfiguration) {
             const config = orgRes[0].aiConfiguration as any;
             if (config.calibrationProfile) calibrationProfile = config.calibrationProfile;
@@ -205,7 +238,21 @@ export async function POST(req: Request) {
                 focus: avgFocusScore,
                 professionalism: avgAuthenticityScore
             },
-            calibrationProfile
+            calibrationProfile,
+            // The panel's per-answer verdicts. The Recruiter agent's votes and
+            // the Memory agent's profile were computed during the interview but
+            // never reached the final decision; the consensus engine now sees
+            // all five agents.
+            agent_panel: {
+                recruiter_agent_votes: tallyVotes(consensusLogs.map(l => l.recruiterAgentDecision)),
+                behavioral_agent_notes: consensusLogs.map(l => l.behavioralAgentNotes).filter(Boolean).slice(-5),
+                memory_agent_profile: memoryProfile(memoryRows[0]?.compressedState),
+                integrity_agent: {
+                    integrity_score: integrityScore,
+                    high_risk_telemetry_frames: telemetry.filter(t => t.cheatingRisk === "High" || t.readingSuspicion).length,
+                    telemetry_frames: telemetry.length,
+                },
+            },
         };
 
         const prompt = `
@@ -215,6 +262,7 @@ ${JSON.stringify(contextData, null, 2)}
 
 CRITICAL REQUIREMENT:
 The candidate may have abandoned or completed only part of the interview. Do NOT evaluate, estimate, or hallucinate strengths, weaknesses, or recommendations for parts of the interview that the candidate did not perform. Base your summary, strengths, weaknesses, and decisions STRICTLY on the submitted_answers evidence list. If only one answer was submitted, evaluate only that single answer.
+Weigh agent_panel as corroborating evidence: the recruiter agent's per-answer votes, the memory agent's verified and weak domains and contradictions, and the integrity agent's signals. Mention in the executive summary where the agents agree or disagree with the weighted scores.
 
 Return strictly valid JSON matching this structure:
 {
@@ -314,47 +362,52 @@ Return strictly valid JSON matching this structure:
             await tx.update(interviewSessions)
                 .set({ 
                     status: 'completed',
+                    completedAt: new Date(),
                     overallScore: finalOverallScore,
                     hiringDecision: decisionLabel
                 })
                 .where(eq(interviewSessions.id, sessionId));
         });
 
-        // 6. Send emails — only once the decision is durably committed.
-        try {
-            const org = orgRes[0] || { name: "AI Interview Prep" };
+        // 6. Send emails after the response: the candidate's browser waits on
+        // this route before showing the finished screen, and email delivery
+        // does not need to hold it up. Runs only once the decision is committed.
+        after(async () => {
+            try {
+                const org = orgRes[0] || { name: "AI Interview Prep" };
 
-            const recruitersList = await dbClient.select({
-                email: users.email,
-                fullName: users.fullName
-            })
-            .from(users)
-            .where(eq(users.organizationId, organizationId));
+                const recruitersList = await dbClient.select({
+                    email: users.email,
+                    fullName: users.fullName
+                })
+                .from(users)
+                .where(eq(users.organizationId, organizationId));
 
-            const recruiterEmail = recruitersList[0]?.email || 'recruiter@example.com';
+                const recruiterEmail = recruitersList[0]?.email || 'recruiter@example.com';
 
-            if (candidate.email) {
-                await sendCandidateCompletionEmail(
-                    candidate.email,
+                if (candidate.email) {
+                    await sendCandidateCompletionEmail(
+                        candidate.email,
+                        candidate.fullName || "Candidate",
+                        org.name,
+                        organizationId,
+                        candidateId
+                    );
+                }
+
+                const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://interviewai.qzz.io";
+                await sendEvaluationReportEmail(
+                    recruiterEmail,
                     candidate.fullName || "Candidate",
                     org.name,
+                    `${baseUrl}/enterprise/candidates/${candidateId}`,
                     organizationId,
                     candidateId
                 );
+            } catch (emailErr) {
+                console.error("[Email Error] Failed to send completion emails:", emailErr);
             }
-
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://interviewai.qzz.io";
-            await sendEvaluationReportEmail(
-                recruiterEmail,
-                candidate.fullName || "Candidate",
-                org.name,
-                `${baseUrl}/enterprise/candidates/${candidateId}`,
-                organizationId,
-                candidateId
-            );
-        } catch (emailErr) {
-            console.error("[Email Error] Failed to send completion emails:", emailErr);
-        }
+        });
 
         return NextResponse.json({
             success: true,

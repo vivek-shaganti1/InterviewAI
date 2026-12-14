@@ -53,9 +53,12 @@ export async function updateSession(request: NextRequest) {
   // supabase.auth.getUser(). A simple mistake could make it very hard to debug
   // issues with users being randomly logged out.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // getClaims() refreshes the session like getUser() but verifies the JWT
+  // locally when the project uses asymmetric signing keys, so most requests no
+  // longer wait on a network call to Supabase Auth. With legacy symmetric
+  // keys it falls back to the same server check as before.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null
 
   const pathname = request.nextUrl.pathname;
 

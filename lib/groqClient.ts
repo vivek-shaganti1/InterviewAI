@@ -253,16 +253,42 @@ export function getGroqClient() {
                         params.model = modelMap[params.model];
                       }
 
+                      // Groq reserves max_tokens against the per-minute token
+                      // budget before the call runs. A 4096 default on every
+                      // uncapped call exhausted the on_demand tier (8K TPM) in
+                      // two requests, so agents were rate limited mid-interview.
                       if (params.max_tokens === undefined) {
-                        params.max_tokens = 4096;
+                        params.max_tokens = 1500;
+                      }
+                      // gpt-oss spends most of its output on hidden reasoning.
+                      // Low effort is enough for rubric scoring and JSON
+                      // extraction, and cuts both latency and token use.
+                      if (String(params.model).includes("gpt-oss") && params.reasoning_effort === undefined) {
+                        params.reasoning_effort = "low";
                       }
 
                       const model = params.model || "unknown";
                       const messagesCount = params.messages?.length || 0;
                       console.log(`[GROQ API REQUEST] Model: ${model}. Message segments: ${messagesCount}. Temperature: ${params.temperature || 0.7}`);
+                      // One automatic retry when Groq rate limits with a short
+                      // wait (common on the free tier at the end of a minute).
+                      // Longer waits fail fast so callers can fall back.
+                      const createWithShortRetry = async () => {
+                        try {
+                          return await realCompletions.create(params);
+                        } catch (err: any) {
+                          const m = String(err?.message ?? "").match(/try again in ([\d.]+)(ms|s)/i);
+                          const waitMs = m ? Number(m[1]) * (m[2].toLowerCase() === "s" ? 1000 : 1) : Infinity;
+                          if (err?.status === 429 && waitMs <= 3000) {
+                            await new Promise((r) => setTimeout(r, Math.ceil(waitMs) + 150));
+                            return await realCompletions.create(params);
+                          }
+                          throw err;
+                        }
+                      };
                       try {
                         const start = Date.now();
-                        const result = await realCompletions.create(params);
+                        const result = await createWithShortRetry();
                         const duration = Date.now() - start;
                         console.log(`[GROQ API SUCCESS] Call resolved in ${duration}ms.`);
                         return result;

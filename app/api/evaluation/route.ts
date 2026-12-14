@@ -2,9 +2,8 @@ import { NextResponse } from "next/server";
 import { runTechnicalAgent, runBehavioralAgent, runAuthenticityAgent, runRecruiterAgent, runTelemetryAgent, runGroundingEvaluator } from "@/lib/agents/evaluators";
 import { resolveAgentConsensus } from "@/lib/agents/consensus";
 import { interviewRepository } from "@/lib/db/repositories";
-import { getSessionDetails } from "@/app/enterprise/actions/telemetry";
 import { db } from "@/lib/db/adapters/postgres";
-import { evaluationReports } from "@/lib/db/schema";
+import { evaluationReports, interviewRooms, roomCandidates } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
 
@@ -22,22 +21,25 @@ export async function POST(req: Request) {
         const auth = await requireSessionAccess(sessionId);
         if (auth.response) return auth.response;
 
-        // Securely fetch room configuration from DB
+        // Room configuration, read directly. This used to go through the
+        // recruiter-only getSessionDetails action, which always refused the
+        // candidate, so room strictness/sensitivity and the pause switch were
+        // silently ignored during real interviews. requireSessionAccess above
+        // has already authorized this session.
         let roomConfig = null;
-        if (sessionId) {
-            try {
-                const sessionDetails = await getSessionDetails(sessionId);
-                if (sessionDetails.data) {
-                    if (sessionDetails.data.roomStatus === 'paused') {
-                        return NextResponse.json({ error: "ROOM_PAUSED" }, { status: 403 });
-                    }
-                    if (sessionDetails.data.roomConfig) {
-                        roomConfig = sessionDetails.data.roomConfig;
-                    }
-                }
-            } catch (dbErr) {
-                console.error("Error fetching room config in evaluation route:", dbErr);
+        try {
+            const roomRows = await db
+                .select({ roomConfig: interviewRooms.roomConfig, status: interviewRooms.status })
+                .from(roomCandidates)
+                .innerJoin(interviewRooms, eq(roomCandidates.roomId, interviewRooms.id))
+                .where(eq(roomCandidates.sessionId, sessionId))
+                .limit(1);
+            if (roomRows[0]?.status === 'paused') {
+                return NextResponse.json({ error: "ROOM_PAUSED" }, { status: 403 });
             }
+            roomConfig = roomRows[0]?.roomConfig ?? null;
+        } catch (dbErr) {
+            console.error("Error fetching room config in evaluation route:", dbErr);
         }
 
         const config = roomConfig as any;
@@ -50,13 +52,22 @@ export async function POST(req: Request) {
             optimizedHistory = [...history.slice(0, 5), { question: "...", answer: "[History Summarized for Token Optimization]" }, ...history.slice(-45)];
         }
 
-        // Parallel Agent Execution Phase 1
-        const [techResult, behavResult, authResult, telemetryResult, groundingResult] = await Promise.all([
-            runTechnicalAgent(question, answer, blueprint, gradingStrictness),
-            runBehavioralAgent(question, answer, blueprint, gradingStrictness),
+        // Agent execution. The recruiter agent only needs the technical and
+        // behavioral agents' scores, so it starts as soon as those two finish
+        // and runs alongside the two-step grounding evaluator. Before, it waited
+        // for grounding too: three LLM round trips in a row on every answer.
+        const techP = runTechnicalAgent(question, answer, blueprint, gradingStrictness);
+        const behavP = runBehavioralAgent(question, answer, blueprint, gradingStrictness);
+        const recruiterP = Promise.all([techP, behavP]).then(([t, b]) =>
+            runRecruiterAgent(question, answer, blueprint, t.technical_score, b.communication_score)
+        );
+        const [techResult, behavResult, authResult, telemetryResult, groundingResult, recruiterResult] = await Promise.all([
+            techP,
+            behavP,
             runAuthenticityAgent(question, answer, optimizedHistory, gradingStrictness),
             runTelemetryAgent(telemetry, cheatingSensitivity),
-            runGroundingEvaluator(question, answer, blueprint)
+            runGroundingEvaluator(question, answer, blueprint),
+            recruiterP,
         ]);
 
         // Enforce grounding on the raw technical score.
@@ -69,15 +80,6 @@ export async function POST(req: Request) {
             techResult.technical_score = groundedTechnicalScore;
         }
 
-        // Sequential Agent Execution Phase 2 (Recruiter needs previous scores)
-        const recruiterResult = await runRecruiterAgent(
-            question, 
-            answer, 
-            blueprint, 
-            techResult.technical_score, 
-            behavResult.communication_score
-        );
-
         // Final Orchestration Consensus
         const finalEvaluation = resolveAgentConsensus(techResult, behavResult, authResult, recruiterResult, telemetryResult);
 
@@ -89,10 +91,14 @@ export async function POST(req: Request) {
                     sessionId: body.sessionId,
                     question,
                     answer,
-                    technicalScore: finalEvaluation.technical_score,
-                    communicationScore: finalEvaluation.communication_score,
-                    architectureScore: finalEvaluation.architecture_score,
-                    authenticityScore: finalEvaluation.authenticity_score ?? 100,
+                    // The score columns are integers. A fractional score
+                    // (e.g. 7.5) made Postgres reject the row, the error was
+                    // swallowed below, and the answer vanished from the final
+                    // decision.
+                    technicalScore: Math.round(finalEvaluation.technical_score),
+                    communicationScore: Math.round(finalEvaluation.communication_score),
+                    architectureScore: Math.round(finalEvaluation.architecture_score),
+                    authenticityScore: Math.round(finalEvaluation.authenticity_score ?? 100),
                     suspiciousClaims: finalEvaluation.suspicious_claims ?? [],
                     strengths: finalEvaluation.strengths ?? [],
                     weaknesses: finalEvaluation.weaknesses ?? [],
@@ -103,26 +109,30 @@ export async function POST(req: Request) {
                     }
                 });
 
-                // 2. Insert Telemetry if provided
-                if (telemetry && Object.keys(telemetry).length > 0) {
-                    await interviewRepository.createTelemetry({
+                // 2 & 3. Telemetry and the agent consensus log are independent
+                // writes: do them in one round trip. Telemetry is only stored
+                // when the camera actually produced a focus score; a missing
+                // camera is no longer recorded as perfect focus.
+                const writes: Promise<unknown>[] = [
+                    interviewRepository.createConsensus({
                         sessionId: body.sessionId,
-                        focusScore: telemetry.focus_score ?? 100,
+                        evaluationReportId: evalReport.id,
+                        techAgentNotes: techResult.feedback,
+                        behavioralAgentNotes: behavResult.feedback,
+                        authAgentNotes: JSON.stringify(authResult.suspicious_claims),
+                        recruiterAgentDecision: recruiterResult.recruiter_recommendation,
+                    }),
+                ];
+                if (telemetry && Number.isFinite(Number(telemetry.focus_score))) {
+                    writes.push(interviewRepository.createTelemetry({
+                        sessionId: body.sessionId,
+                        focusScore: Math.round(Number(telemetry.focus_score)),
                         stressLevel: typeof telemetry.stress_level === 'string' ? telemetry.stress_level : 'Normal',
                         cheatingRisk: telemetry.cheating_risk === "High" ? "High" : "Low",
                         readingSuspicion: telemetry.cheating_risk === "High",
-                    });
+                    }));
                 }
-
-                // 3. Insert Agent Consensus Logs
-                await interviewRepository.createConsensus({
-                    sessionId: body.sessionId,
-                    evaluationReportId: evalReport.id,
-                    techAgentNotes: techResult.feedback,
-                    behavioralAgentNotes: behavResult.feedback,
-                    authAgentNotes: JSON.stringify(authResult.suspicious_claims),
-                    recruiterAgentDecision: recruiterResult.recruiter_recommendation,
-                });
+                await Promise.all(writes);
 
             } catch (dbError) {
                 console.error("Enterprise Persistence Error:", dbError);

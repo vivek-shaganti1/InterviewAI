@@ -6,6 +6,7 @@ import { eq, and, or, inArray, sql } from "drizzle-orm";
 import { sendOrganizationInviteEmail } from "@/lib/email/resend";
 import { createClient } from "@/utils/supabase/server";
 import { teamInvitations } from "@/lib/enterprise/team-invitations";
+import { getOrgContext } from "@/lib/enterprise/org-context";
 
 export async function getTeamData() {
   try {
@@ -337,83 +338,39 @@ export async function removeTeamMemberAction(memberId: string) {
 
 export async function getEnterpriseUser() {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    let ctx = await getOrgContext();
+    if (!ctx.ok && ctx.reason === "unauthorized") {
       return { data: null, error: "Unauthorized" };
     }
 
-    const dbClient = db!;
-    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    let userRec = userRecs[0];
-    
-    if (!userRec) {
-      const [newUser] = await dbClient.insert(users).values({
-        id: user.id,
-        email: user.email!,
-        fullName: user.user_metadata?.full_name || user.user_metadata?.name || '',
-        avatarUrl: user.user_metadata?.avatar_url || user.user_metadata?.picture || null,
+    // First visit after sign-up: the users row may not exist yet.
+    if (!ctx.ok && ctx.authUser && !ctx.user) {
+      const authUser = ctx.authUser;
+      await db!.insert(users).values({
+        id: authUser.id,
+        email: authUser.email!,
+        fullName: authUser.user_metadata?.full_name || authUser.user_metadata?.name || '',
+        avatarUrl: authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null,
         role: 'manager',
       }).onConflictDoUpdate({
         target: users.id,
-        set: { email: user.email! }
-      }).returning();
-      userRec = newUser || (await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1))[0];
-    }
-
-    if (!userRec) {
-      return { data: null, error: "User record not found" };
-    }
-
-    // Resolve the workspace from membership, not from users.organizationId
-    // alone. That column was trusted first before, so a stale value (an org
-    // the user was removed from, or one deleted by cleanup) won over the
-    // user's real membership and the workspace failed to load. An owner whose
-    // membership row is missing is also repaired here, not sent to onboarding.
-    let memberRole = userRec.role || "manager";
-    const memberships = await dbClient.select().from(organizationMembers)
-      .where(eq(organizationMembers.userId, user.id));
-
-    const membership =
-      memberships.find((m) => m.organizationId === userRec.organizationId) ?? memberships[0];
-    let orgId: string | null = membership?.organizationId ?? null;
-
-    if (!orgId) {
-      const owned = await dbClient.select({ id: organizations.id }).from(organizations)
-        .where(eq(organizations.ownerId, user.id))
-        .limit(1);
-      if (owned[0]) {
-        orgId = owned[0].id;
-        await dbClient.insert(organizationMembers).values({
-          organizationId: orgId,
-          userId: user.id,
-          role: 'admin',
-          permissions: ["manage_team", "view_reports", "create_rooms"],
-        }).onConflictDoNothing();
-        memberRole = 'admin';
-      }
-    } else if (membership) {
-      memberRole = membership.role;
-    }
-
-    if (!orgId) {
+        set: { email: authUser.email! }
+      });
       return { data: null, error: "No organization configured" };
     }
 
-    if (userRec.organizationId !== orgId) {
-      await dbClient.update(users).set({ organizationId: orgId }).where(eq(users.id, user.id));
-    }
-
-    // Get organization details
-    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
-    const org = orgs[0];
-    if (!org) {
+    if (!ctx.ok) {
       return { data: null, error: "No organization configured" };
     }
 
-    if (org.ownerId === user.id) {
-      memberRole = "admin";
-    }
+    const user = ctx.authUser;
+    const org = ctx.org;
+    const memberRole = ctx.role;
+    const userRec = ctx.user ?? {
+      id: user.id, email: user.email ?? "", fullName: null, jobTitle: null, bio: null, linkedIn: null,
+      phoneNumber: null, avatarUrl: null, timeZone: null, notificationPreferences: null, createdAt: null,
+    } as any;
+
 
     const joinedDateStr = userRec.createdAt 
       ? (typeof userRec.createdAt === 'string' ? new Date(userRec.createdAt).toLocaleDateString() : userRec.createdAt.toLocaleDateString())

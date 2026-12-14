@@ -1,10 +1,9 @@
 import React from "react";
 import { db } from "@/lib/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray } from "drizzle-orm";
 import { 
     candidates, 
     interviewSessions, 
-    organizations, 
     candidateResumes,
     evaluationReports,
     codingReviews,
@@ -12,17 +11,25 @@ import {
     hiringDecisions,
     savedReports,
     assessmentIntegritySummary,
-    assessmentIntegrityEvents,
     auditTrail,
-    emailLogs
+    emailLogs,
+    replayEvents
 } from "@/lib/db/schema";
+import { getOrgContext } from "@/lib/enterprise/org-context";
 import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, XCircle, AlertTriangle, Download, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { and } from "drizzle-orm";
 import { BackButton } from "@/components/ui/BackButton";
 import { isConfirmedDelivered } from "@/lib/email/delivery-status";
+
+const PROCTORING_EVENT_TYPES = [
+    "fullscreen_exit", "returned_fullscreen", "entered_fullscreen", "tab_switch", "returned_tab",
+    "focus_loss", "focus_regained", "focus_loss_duration", "copy_attempt", "paste_attempt",
+    "cut_attempt", "right_click_attempt",
+];
 
 export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
     const { candidateId } = await params;
@@ -34,41 +41,50 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
     }
 
     const dbClient = db!;
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const ctx = await getOrgContext();
+    if (!ctx.ok) {
         notFound();
     }
-
-    const { users } = await import("@/lib/db/schema");
-    const userRecs = await dbClient.select().from(users).where(eq(users.id, user.id)).limit(1);
-    const userRec = userRecs[0];
-    if (!userRec || !userRec.organizationId) {
-        notFound();
-    }
+    const orgId = ctx.org.id;
 
     // Fetch Candidate and verify organization bounds
     const candidateRecs = await dbClient.select()
         .from(candidates)
         .where(and(
             eq(candidates.id, candidateId),
-            eq(candidates.organizationId, userRec.organizationId)
+            eq(candidates.organizationId, orgId)
         ))
         .limit(1);
     if (!candidateRecs.length) notFound();
     const candidate = candidateRecs[0];
 
-    // Fetch Organization
-    const orgs = await dbClient.select().from(organizations).where(eq(organizations.id, userRec.organizationId)).limit(1);
-    const org = orgs[0];
+    const org = ctx.org;
 
-    // Fetch Session
-    const sessions = await dbClient.select().from(interviewSessions).where(eq(interviewSessions.candidateId, candidateId)).orderBy(desc(interviewSessions.startedAt)).limit(1);
+    // Session and resume in one round, then every session-scoped read in a
+    // second round (this page used to make ten sequential queries).
+    const timelineTask = Promise.all([
+        dbClient.select()
+            .from(auditTrail)
+            .where(and(
+                eq(auditTrail.candidateEmail, candidate.email),
+                eq(auditTrail.organizationId, orgId)
+            ))
+            .orderBy(desc(auditTrail.createdAt)),
+        dbClient.select()
+            .from(emailLogs)
+            .where(and(
+                eq(emailLogs.recipient, candidate.email),
+                eq(emailLogs.organizationId, orgId)
+            ))
+            .orderBy(desc(emailLogs.createdAt)),
+    ]);
+
+    const [sessions, resumes] = await Promise.all([
+        dbClient.select().from(interviewSessions).where(eq(interviewSessions.candidateId, candidateId)).orderBy(desc(interviewSessions.startedAt)).limit(1),
+        dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1),
+    ]);
     const session = sessions[0];
     const sessionId = session ? session.id : null;
-
-    // Fetch Resume
-    const resumes = await dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1);
     const resume = resumes[0];
 
     let evaluations: any[] = [];
@@ -83,20 +99,28 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
     let integrityEvents: any[] = [];
 
     if (sessionId) {
-        evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId));
-        codings = await dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId));
-        telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
-        
-        const decisions = await dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.sessionId, sessionId)).limit(1);
+        const [evalRows, codingRows, telemetryRows, decisions, reports, summaries, proctoringEvents] = await Promise.all([
+            dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId)),
+            dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId)),
+            dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId)),
+            dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.sessionId, sessionId)).limit(1),
+            dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).orderBy(desc(savedReports.generatedAt)).limit(1),
+            dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1),
+            // Proctoring events are written to replay_events by the integrity
+            // bus. This list used to read assessment_integrity_events, which
+            // nothing writes to, so it was always empty.
+            dbClient.select().from(replayEvents)
+                .where(and(eq(replayEvents.sessionId, sessionId), inArray(replayEvents.eventType, PROCTORING_EVENT_TYPES)))
+                .orderBy(desc(replayEvents.createdAt))
+                .limit(200),
+        ]);
+        evaluations = evalRows;
+        codings = codingRows;
+        telemetry = telemetryRows;
         decision = decisions[0];
-
-        const reports = await dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).orderBy(desc(savedReports.generatedAt)).limit(1);
         report = reports[0];
-
-        const summaries = await dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1);
         integritySummary = summaries[0] || null;
-
-        integrityEvents = await dbClient.select().from(assessmentIntegrityEvents).where(eq(assessmentIntegrityEvents.sessionId, sessionId)).orderBy(desc(assessmentIntegrityEvents.createdAt));
+        integrityEvents = proctoringEvents.map((e) => ({ ...e, eventData: e.metadata as any }));
 
         if (report && report.reportPath) {
             // Generate Signed URL for secure access
@@ -113,37 +137,25 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         }
     }
 
-    // Write recruiter viewed activity to audit log
-    try {
-        await dbClient.insert(auditTrail).values({
-            candidateId,
-            candidateEmail: candidate.email,
-            organizationId: userRec.organizationId,
-            action: 'recruiter_viewed',
-            metadata: { message: "Recruiter viewed candidate dossier", recruiterEmail: userRec.email }
-        });
-    } catch (auditErr) {
-        console.error("Failed to write view audit log:", auditErr);
-    }
+    // Record the view after the response; it does not affect this page.
+    after(async () => {
+        try {
+            await dbClient.insert(auditTrail).values({
+                candidateId,
+                candidateEmail: candidate.email,
+                organizationId: orgId,
+                action: 'recruiter_viewed',
+                metadata: { message: "Recruiter viewed candidate dossier", recruiterEmail: ctx.user?.email ?? ctx.authUser.email }
+            });
+        } catch (auditErr) {
+            console.error("Failed to write view audit log:", auditErr);
+        }
+    });
 
-    // Fetch Timeline events — scoped to this organization. An email address can
+    // Timeline events — scoped to this organization. An email address can
     // exist as a candidate in several tenants, so matching on the address alone
     // leaked another org's invite and delivery history onto this page.
-    const candidateAudit = await dbClient.select()
-        .from(auditTrail)
-        .where(and(
-            eq(auditTrail.candidateEmail, candidate.email),
-            eq(auditTrail.organizationId, userRec.organizationId)
-        ))
-        .orderBy(desc(auditTrail.createdAt));
-
-    const candidateEmails = await dbClient.select()
-        .from(emailLogs)
-        .where(and(
-            eq(emailLogs.recipient, candidate.email),
-            eq(emailLogs.organizationId, userRec.organizationId)
-        ))
-        .orderBy(desc(emailLogs.createdAt));
+    const [candidateAudit, candidateEmails] = await timelineTask;
 
     // Synthesize Timeline Events Chronologically
     const timelineEvents: Array<{
@@ -303,7 +315,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                 {decision && (
                     <div className="text-right">
                         <div className="text-xs text-brand-fg/40 uppercase tracking-widest font-semibold mb-1">Final Decision</div>
-                        <div className={`text-2xl font-black uppercase ${decision.decision.includes('No Hire') ? 'text-red-400' : 'text-accent-green'}`}>
+                        <div className={`text-2xl font-black uppercase ${/no hire|reject/i.test(decision.decision) ? 'text-red-400' : /hire/i.test(decision.decision) ? 'text-accent-green' : 'text-amber-400'}`}>
                             {decision.decision}
                         </div>
                     </div>

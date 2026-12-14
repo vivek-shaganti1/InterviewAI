@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/adapters/postgres";
-import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms, evaluationReports } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { interviewSessions, candidates, candidateResumes, roomCandidates, interviewRooms, evaluationReports, candidateMemoryStates } from "@/lib/db/schema";
+import { eq, desc, and, gt } from "drizzle-orm";
 import { generateNextQuestion } from "@/lib/orchestration/questionGraph";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
 
@@ -26,9 +26,10 @@ export async function POST(req: Request) {
         let resumeData: any = null;
         let jobDescription = "";
         let evaluations: any[] = [];
+        let candidateMemory: any = null;
         
         try {
-            const [sessionRes, roomRes, evalRes] = await Promise.all([
+            const [sessionRes, roomRes, evalRes, memoryRes] = await Promise.all([
                 db.select({
                     resume: candidateResumes
                 })
@@ -50,7 +51,13 @@ export async function POST(req: Request) {
                 db.select()
                 .from(evaluationReports)
                 .where(eq(evaluationReports.sessionId, session.id))
-                .orderBy(desc(evaluationReports.createdAt))
+                .orderBy(desc(evaluationReports.createdAt)),
+
+                db.select({ compressedState: candidateMemoryStates.compressedState })
+                .from(candidateMemoryStates)
+                .where(and(eq(candidateMemoryStates.sessionId, session.id), gt(candidateMemoryStates.iteration, 0)))
+                .orderBy(desc(candidateMemoryStates.iteration))
+                .limit(1),
             ]);
 
             if (sessionRes.length > 0 && sessionRes[0].resume) {
@@ -66,7 +73,13 @@ export async function POST(req: Request) {
                 }
             }
             if (evalRes) {
-                evaluations = evalRes;
+                // Loaded newest-first; the generator reads the tail of this
+                // list as "most recent", so it must be oldest-first. It was
+                // previously handed the three OLDEST answers.
+                evaluations = [...evalRes].reverse();
+            }
+            if (memoryRes[0]) {
+                try { candidateMemory = JSON.parse(memoryRes[0].compressedState); } catch { /* ignore corrupt snapshot */ }
             }
         } catch (dbErr) {
             console.error("Error fetching context from DB in next-question:", dbErr);
@@ -82,7 +95,7 @@ export async function POST(req: Request) {
             console.warn(`[CONTEXT_WARNING] Next question generated with missing context: ${missingContext.join(", ")}`);
         }
 
-        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeData, jobDescription, evaluations);
+        const nextQuestion = await generateNextQuestion(session, blueprint || null, roomConfig, resumeData, jobDescription, evaluations, candidateMemory);
 
         return NextResponse.json({
             success: true,

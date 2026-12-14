@@ -53,7 +53,10 @@ export class CognitiveGovernorAgent {
   ): Promise<T> {
     const overallStart = Date.now();
     let attempts = 0;
-    const maxAttempts = 3;
+    // Governed tasks nest (question graph -> question generator, each with
+    // its own inner retries), so 3 attempts here multiplied into as many as 18
+    // LLM calls for one question. Two is enough to regenerate a bad output.
+    const maxAttempts = 2;
 
     // Default verification: hiring DECISIONS always require traceability.
     // Score-bearing results are only evidence-checked when the caller opts in.
@@ -140,6 +143,9 @@ export class CognitiveGovernorAgent {
           meta.totalErrors++;
           meta.status = "failing";
         }
+        // Rate limited: retrying immediately only burns more of the budget
+        // and makes the candidate wait. Go straight to the fallback.
+        if (/\[429\]|rate limit/i.test(String(err?.message ?? err))) break;
       }
     }
 

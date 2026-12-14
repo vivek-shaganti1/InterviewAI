@@ -65,8 +65,12 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(url);
     }
 
-    // 1. Refresh Supabase session & enforce role guards
-    const authResponse = await updateSession(request);
+    // 1. Refresh Supabase session & enforce role guards. API routes do their
+    // own auth checks (and can refresh cookies themselves), so skip the extra
+    // Supabase Auth round trip for them; they only need rate limiting below.
+    const authResponse = pathname.startsWith('/api/')
+        ? NextResponse.next({ request })
+        : await updateSession(request);
     if (authResponse.status === 307 || authResponse.status === 302) {
         return authResponse;
     }
