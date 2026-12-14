@@ -12,14 +12,23 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
       redis: new Redis({
         url: process.env.UPSTASH_REDIS_REST_URL,
         token: process.env.UPSTASH_REDIS_REST_TOKEN,
+        // The default (5 retries, exponential backoff) added ~4.3 s to every
+        // protected request whenever Redis was unreachable.
+        retry: { retries: 1, backoff: () => 100 },
       }),
       limiter: Ratelimit.slidingWindow(10, "10 s"),
-      analytics: true,
+      // On timeout the library allows the request; keep that wait short.
+      timeout: 1000,
+      analytics: false,
     });
   } catch (e) {
     console.error("Failed to initialize Upstash Redis Ratelimit client:", e);
   }
 }
+
+// After a Redis failure, skip Redis for a minute instead of paying the
+// failed round trip on every request.
+let redisDownUntil = 0;
 
 // Fallback limiter used when Upstash is not configured. Per server instance
 // only, so it is weaker than Redis (each instance counts on its own), but it
@@ -135,7 +144,7 @@ export async function middleware(request: NextRequest) {
     // costs real money. The previous list covered '/api/ai/', which does not
     // exist, and missed the entire /api/evaluation/* agent fan-out.
     const protectedRoutes = [
-        '/api/evaluate',           // covers /api/evaluate and /api/evaluation/*
+        '/api/evaluat',            // /api/evaluate and /api/evaluation/* ("/api/evaluate" did not match "/api/evaluation")
         '/api/generate',           // covers /api/generate and /api/generate/*
         '/api/resume',             // covers /api/resume and /api/resume-intelligence
         '/api/orchestration',
@@ -153,8 +162,8 @@ export async function middleware(request: NextRequest) {
     if (isProtected) {
         const identifier = rateLimitKey(request);
 
-        if (!ratelimit) {
-            if (process.env.NODE_ENV === 'production') {
+        if (!ratelimit || Date.now() < redisDownUntil) {
+            if (!ratelimit && process.env.NODE_ENV === 'production') {
                 console.warn("Upstash rate limiter not configured; using per-instance fallback limiter.");
             }
             if (!localRateLimit(identifier)) {
@@ -164,7 +173,14 @@ export async function middleware(request: NextRequest) {
         }
 
         try {
-            const { success, limit, reset, remaining } = await ratelimit.limit(identifier);
+            const { success, limit, reset, remaining, reason } = await ratelimit.limit(identifier);
+            if (reason === "timeout") {
+                redisDownUntil = Date.now() + 60_000;
+                if (!localRateLimit(identifier)) {
+                    return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
+                }
+                return authResponse;
+            }
             
             if (!success) {
                 return new NextResponse("Too Many Requests. Rate limit exceeded.", {
@@ -179,7 +195,8 @@ export async function middleware(request: NextRequest) {
         } catch (error) {
             // Redis unreachable: degrade to the local limiter rather than
             // taking every interview offline.
-            console.error("Rate limit error, using fallback limiter:", error);
+            console.error("Rate limit error, using fallback limiter for 60s:", error);
+            redisDownUntil = Date.now() + 60_000;
             if (!localRateLimit(identifier)) {
                 return new NextResponse("Too Many Requests. Rate limit exceeded.", { status: 429, headers: { "retry-after": "10" } });
             }
