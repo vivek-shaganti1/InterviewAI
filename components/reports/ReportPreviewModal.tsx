@@ -13,15 +13,14 @@ interface ReportPreviewModalProps {
 
 export default function ReportPreviewModal({ isOpen, onClose, reportId, candidateName }: ReportPreviewModalProps) {
     const [isRegenerating, setIsRegenerating] = useState(false);
-    const [notes, setNotes] = useState("");
+    // 0 shows the saved report; each click rebuilds it and reloads the preview.
+    const [refreshCount, setRefreshCount] = useState(0);
 
     if (!isOpen) return null;
 
-    const handleRegenerate = async () => {
+    const handleRegenerate = () => {
         setIsRegenerating(true);
-        // Mock regeneration delay
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        setIsRegenerating(false);
+        setRefreshCount((n) => n + 1);
     };
 
     const handleDownload = () => {
@@ -90,36 +89,18 @@ export default function ReportPreviewModal({ isOpen, onClose, reportId, candidat
                             {isRegenerating ? (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-brand-bg/50 backdrop-blur-md z-10">
                                     <RefreshCw size={32} className="text-accent-green animate-spin mb-4" />
-                                    <p className="text-brand-fg font-medium animate-pulse">Recompiling LaTeX Report...</p>
+                                    <p className="text-brand-fg font-medium animate-pulse">Rebuilding the report...</p>
                                 </div>
                             ) : null}
                             <iframe 
-                                src={`/api/reports/generate?reportId=${reportId}`}
+                                key={refreshCount}
+                                src={`/api/reports/generate?reportId=${reportId}${refreshCount > 0 ? "&refresh=true" : ""}`}
+                                onLoad={() => setIsRegenerating(false)}
                                 className="w-full h-full rounded-xl border border-white/5 bg-white shadow-inner"
                                 title="Report PDF Preview"
                             />
                         </div>
 
-                        {/* Recruiter Notes (Right) */}
-                        <div className="w-full md:w-80 border-t md:border-t-0 md:border-l border-white/10 bg-white/5 flex flex-col">
-                            <div className="p-4 border-b border-white/10">
-                                <h3 className="font-semibold text-brand-fg">Recruiter Notes</h3>
-                                <p className="text-xs text-brand-fg/50 mt-1">These notes are saved internally and not visible to the candidate.</p>
-                            </div>
-                            <div className="flex-1 p-4">
-                                <textarea
-                                    value={notes}
-                                    onChange={(e) => setNotes(e.target.value)}
-                                    placeholder="Add your evaluation notes here..."
-                                    className="w-full h-full bg-black/20 border border-white/10 rounded-xl p-3 text-sm text-brand-fg resize-none outline-none focus:border-accent-green/50 transition-colors"
-                                />
-                            </div>
-                            <div className="p-4 border-t border-white/10 bg-black/20">
-                                <button className="w-full py-2 bg-white/10 hover:bg-white/20 text-sm font-medium rounded-lg transition-colors">
-                                    Save Notes
-                                </button>
-                            </div>
-                        </div>
                     </div>
                 </motion.div>
             </div>

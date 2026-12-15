@@ -208,7 +208,7 @@ export default function LoginPage() {
 
         <div className="mt-8 relative flex items-center justify-center">
           <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-brand-fg/10 dark:border-white/10"></div></div>
-          <span className="relative bg-brand-bg/80 dark:bg-[#0a0a0a]/80 backdrop-blur-sm px-4 text-[10px] font-bold uppercase tracking-widest text-brand-fg/40">Secure SSO</span>
+          <span className="relative bg-brand-bg/80 dark:bg-[#0a0a0a]/80 backdrop-blur-sm px-4 text-[10px] font-bold uppercase tracking-widest text-brand-fg/40">Or sign in with</span>
         </div>
 
         <div className="mt-6 flex flex-col gap-3">

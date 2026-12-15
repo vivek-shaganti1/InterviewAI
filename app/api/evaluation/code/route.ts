@@ -1,16 +1,19 @@
 import { db } from "@/lib/db/adapters/postgres";
 import { codingReviews, codingQuestions, codingAttempts } from "@/lib/db/schema";
+import { checkAnswer, isTimeUp } from "@/lib/orchestration/sessionState";
+import { loadProgress, loadSessionContext, withSessionLock } from "@/lib/orchestration/sessionStore";
 import { NextResponse } from "next/server";
 import { runCodeReviewAgent } from "@/lib/agents/codeReviewAgent";
 import { and, eq } from "drizzle-orm";
 import { requireSessionAccess } from "@/lib/auth/api-guard";
-import { resolveSessionProblem } from "@/lib/coding/resolveProblem";
+import { resolveIssuedProblem } from "@/lib/coding/resolveProblem";
 import { runHarness, isHarnessLanguage } from "@/lib/coding/harness";
 import type { CandidateTestSummary, HarnessRunResult } from "@/lib/coding/types";
 
 export const runtime = "nodejs";
 // One Judge0 run with every test + the complexity benchmark, then the AI review.
 export const maxDuration = 60;
+const MAX_CODE_BYTES = 64 * 1024;
 
 /**
  * What a candidate may see about their own submission: per-test results on the
@@ -41,19 +44,13 @@ function candidateSummary(h: HarnessRunResult | null): CandidateTestSummary {
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const {
-            question,
-            source_code,
-            language,
-            execution,
-            attemptId,
-            sessionId,
-            explanation,
-            problemId,
-        } = body ?? {};
+        const { source_code, language, sessionId, explanation, questionIndex } = body ?? {};
 
-        if (!source_code || !language) {
+        if (typeof source_code !== "string" || !source_code.trim() || !language) {
             return NextResponse.json({ success: false, error: "Missing source_code or language" }, { status: 400 });
+        }
+        if (new TextEncoder().encode(source_code).length > MAX_CODE_BYTES) {
+            return NextResponse.json({ success: false, error: "Code is too large (64KB limit)" }, { status: 413 });
         }
 
         // AuthZ: coding reviews are written against a session; derive the session
@@ -62,13 +59,25 @@ export async function POST(req: Request) {
         if (auth.response) return auth.response;
         const authorizedSessionId = auth.access.sessionId;
         const authorizedCandidateId = auth.access.candidateId;
-        const isCandidate = auth.access.via === "candidate";
+        if (auth.access.via !== "candidate") {
+            return NextResponse.json({ success: false, error: "Only the candidate can submit code." }, { status: 403 });
+        }
+
+        const [context, progress] = await Promise.all([loadSessionContext(authorizedSessionId), loadProgress(authorizedSessionId)]);
+        if (!context || context.status === "completed") return NextResponse.json({ success: false, error: "INTERVIEW_COMPLETED" }, { status: 409 });
+        if (context.roomStatus === "paused") return NextResponse.json({ success: false, error: "ROOM_PAUSED" }, { status: 403 });
+        if (isTimeUp(context.startedAt, context.roomConfig?.interviewDuration)) return NextResponse.json({ success: false, error: "TIME_UP" }, { status: 409 });
+        const check = checkAnswer(progress, questionIndex, "coding");
+        if (!check.ok) {
+            if (check.code === "ALREADY_ANSWERED") return NextResponse.json({ success: true, alreadyAnswered: true, testSummary: candidateSummary(null) });
+            return NextResponse.json({ success: false, error: check.code }, { status: check.status });
+        }
 
         const normalizedLanguage = String(language).toLowerCase();
 
         // ---- Real tests, run on the server against the problem the session was
         // issued. Test results sent by the browser are ignored entirely.
-        const resolved = await resolveSessionProblem(authorizedSessionId, typeof problemId === "string" ? problemId : null);
+        const resolved = resolveIssuedProblem(check.question);
         let harness: HarnessRunResult | null = null;
         if (resolved.problem && isHarnessLanguage(normalizedLanguage)) {
             harness = await runHarness({ problem: resolved.problem, language: normalizedLanguage, code: String(source_code), mode: "submit" });
@@ -83,7 +92,7 @@ export async function POST(req: Request) {
 
         const problemText = resolved.problem
             ? `${resolved.problem.title}\n\n${resolved.problem.description}`
-            : (question || "Coding Question");
+            : check.question.questionText;
 
         const evaluation = await runCodeReviewAgent({
             question: problemText,
@@ -97,8 +106,8 @@ export async function POST(req: Request) {
                     compileError: harness!.compileError,
                     exitCode: harness!.compileError || harness!.passed < harness!.total ? 1 : 0,
                 }
-                : (execution || null),
-            explanation: explanation || "",
+                : null,
+            explanation: typeof explanation === "string" ? explanation.slice(0, 5000) : "",
             testCasesPassed: testsRan ? harness!.passed : 0,
             testCasesTotal: testsRan ? harness!.total : 0,
             complexity: testsRan ? harness!.complexity : null,
@@ -110,6 +119,7 @@ export async function POST(req: Request) {
         // Recruiter-facing record of exactly what was graded.
         const storedReview = {
             ...evaluation,
+            questionIndex,
             problem: resolved.problem
                 ? { id: resolved.problem.id, title: resolved.problem.title, difficulty: resolved.problem.difficulty, category: resolved.problem.category, resolvedFrom: resolved.source }
                 : null,
@@ -128,67 +138,40 @@ export async function POST(req: Request) {
                 : { unavailable: true, reason: !resolved.problem ? "No structured problem found for this session" : (harness?.error || "Unsupported language") },
         };
 
-        let finalAttemptId = attemptId;
-        if (!finalAttemptId) {
-            try {
-                const questionText = resolved.problem ? `${resolved.problem.title}: ${resolved.problem.description}` : (question || "Coding Question");
-                let qId;
-                const existingQ = await db.select({ id: codingQuestions.id }).from(codingQuestions)
-                    .where(and(eq(codingQuestions.sessionId, authorizedSessionId), eq(codingQuestions.questionText, questionText))).limit(1);
-                if (existingQ.length > 0) {
-                    qId = existingQ[0].id;
-                } else {
-                    const [newQ] = await db.insert(codingQuestions).values({
-                        sessionId: authorizedSessionId,
-                        questionText,
-                        category: resolved.problem?.category || "Coding",
-                        difficulty: resolved.problem?.difficulty || "Medium",
-                    }).returning({ id: codingQuestions.id });
-                    qId = newQ.id;
-                }
-
-                const [newAttempt] = await db.insert(codingAttempts).values({
-                    questionId: qId,
-                    sessionId: authorizedSessionId,
-                    candidateId: authorizedCandidateId,
-                    sourceCode: source_code,
-                    language,
-                    executionResult: testsRan
-                        ? { source: "server_harness", judge0Status: harness!.judge0Status, passed: harness!.passed, total: harness!.total, compileError: harness!.compileError }
-                        : (execution ? execution : null),
-                }).returning({ id: codingAttempts.id });
-
-                finalAttemptId = newAttempt.id;
-            } catch (dbErr) {
-                console.error("Failed to dynamically insert coding attempt:", dbErr);
-            }
-        }
-
-        if (finalAttemptId) {
-            try {
-                await db.insert(codingReviews).values({
-                    attemptId: finalAttemptId,
-                    sessionId: authorizedSessionId,
-                    candidateId: authorizedCandidateId,
-                    aiReview: storedReview,
-                    overallScore: evaluation.overall_score
-                });
-            } catch (dbErr) {
-                console.error("Failed to insert coding review:", dbErr);
-            }
-        }
+        // One submission per question: the first one saved counts.
+        await withSessionLock(authorizedSessionId, async (tx) => {
+            const now = await loadProgress(authorizedSessionId, tx);
+            if (!checkAnswer(now, questionIndex, "coding").ok) return;
+            const questionText = resolved.problem ? `${resolved.problem.title}: ${resolved.problem.description}` : check.question.questionText;
+            const [existingQ] = await tx.select({ id: codingQuestions.id }).from(codingQuestions)
+                .where(and(eq(codingQuestions.sessionId, authorizedSessionId), eq(codingQuestions.questionText, questionText))).limit(1);
+            const qId = existingQ?.id ?? (await tx.insert(codingQuestions).values({
+                sessionId: authorizedSessionId,
+                questionText,
+                category: resolved.problem?.category || "Coding",
+                difficulty: resolved.problem?.difficulty || "Medium",
+            }).returning({ id: codingQuestions.id }))[0].id;
+            const [attempt] = await tx.insert(codingAttempts).values({
+                questionId: qId,
+                sessionId: authorizedSessionId,
+                candidateId: authorizedCandidateId,
+                sourceCode: source_code,
+                language,
+                executionResult: testsRan
+                    ? { source: "server_harness", judge0Status: harness!.judge0Status, passed: harness!.passed, total: harness!.total, compileError: harness!.compileError }
+                    : null,
+            }).returning({ id: codingAttempts.id });
+            await tx.insert(codingReviews).values({
+                attemptId: attempt.id,
+                sessionId: authorizedSessionId,
+                candidateId: authorizedCandidateId,
+                aiReview: storedReview,
+                overallScore: evaluation.overall_score,
+            });
+        });
 
         const testSummary = candidateSummary(harness);
-        // Drives the adaptive interview flow (0-10). Derived only from the test
-        // pass rate the candidate already sees in testSummary, so it reveals
-        // no score beyond that. Neutral 5 when the tests could not run, so an
-        // execution-service outage does not push the difficulty down.
-        const historyScore = testsRan ? Math.round((harness!.passed / harness!.total) * 10) : 5;
-
-        if (isCandidate) {
-            return NextResponse.json({ success: true, testSummary, historyScore });
-        }
-        return NextResponse.json({ success: true, evaluation: storedReview, testSummary, historyScore });
+        return NextResponse.json({ success: true, testSummary });
 
     } catch (e) {
         console.error("Code Evaluation Error:", e);

@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Camera, Mic, ShieldCheck, PlayCircle, Loader2, Video, CheckCircle2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { joinRoomAction } from "./actions";
+import { CONSENT_TEXT, CONSENT_VERSION } from "@/lib/interviewConsent";
 import { useTransition, use } from "react";
 
 export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: string }> }) {
@@ -152,7 +153,7 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
         playBeep(300, "square", 0.5, 0.1);
         
         startTransition(async () => {
-            const res = await joinRoomAction(roomCode, token);
+            const res = await joinRoomAction(roomCode, token, CONSENT_VERSION);
             if (res.success && res.sessionId) {
                 router.push(`/interview/session/${res.sessionId}`);
             } else if (res.error === "auth_required") {
@@ -266,11 +267,14 @@ export default function JoinRoomPage({ params }: { params: Promise<{ roomCode: s
                         className="mt-0.5 h-4 w-4 accent-[color:var(--accent-green,#22c55e)] cursor-pointer"
                     />
                     <span className="text-xs text-brand-fg/70 leading-relaxed">
-                        I understand this interview is recorded and AI-proctored: my camera, microphone,
-                        answers and on-screen activity (tab switches, copy/paste, fullscreen exits) are
-                        captured and analysed, and shared with the hiring team. I consent to this processing.
+                        {CONSENT_TEXT}
                     </span>
                 </label>
+                <p className="px-4 text-xs text-brand-fg/60 leading-relaxed">
+                    Read the <a href="/privacy" target="_blank" rel="noopener" className="underline">privacy notice</a>. If you need
+                    an adjustment, for example because you use assistive technology or cannot use a camera, contact the
+                    hiring team that invited you before you start.
+                </p>
 
                 <motion.div
                     initial={{ opacity: 0, y: 10 }}

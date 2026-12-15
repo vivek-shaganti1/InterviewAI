@@ -112,12 +112,12 @@ export async function GET(request: Request) {
 
           const normalizeRole = (r: unknown): string | undefined => {
             if (typeof r !== 'string') return undefined;
-            if (r === 'owner') return 'admin';
-            if (r === 'recruiter') return 'manager';
+            // Admin is only ever given by creating a workspace or by a team invite.
+            if (r === 'owner' || r === 'admin' || r === 'recruiter') return 'manager';
             if (r === 'viewer') return 'candidate';
             return r;
           };
-          const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
+          const allowedSelfAssignedRoles = new Set(['candidate', 'manager']);
 
           let userRole: string;
           if (existingUser) {

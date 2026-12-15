@@ -3,42 +3,15 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
-    Play, Pause, SkipBack, SkipForward, Activity, ShieldAlert, 
-    Code, BrainCircuit, Mic, User, Sparkles, Terminal, FileCode, CheckCircle2, AlertTriangle, AlertOctagon
+    Play, Pause, SkipBack, SkipForward, Activity, BrainCircuit, User, FileCode
 } from "lucide-react";
-import { getReplaySessionAction } from "@/app/actions/replay";
-import toast from "react-hot-toast";
 import { MOCK_SCENARIOS } from "./mock-data";
 
 export default function ReplayEnginePage() {
-    const [loading, setLoading] = useState(true);
-    const [sessionData, setSessionData] = useState<any>(null);
     const [playing, setPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0); // in seconds
     const [selectedScenario, setSelectedScenario] = useState<keyof typeof MOCK_SCENARIOS>("backend");
     const maxTime = 600; // 10 minutes
-
-    useEffect(() => {
-        async function loadData() {
-            setLoading(true);
-            try {
-                const res = await getReplaySessionAction();
-                if (res.success && res.session) {
-                    setSessionData(res);
-                } else {
-                    // Fallback to local mock data
-                    console.log("Database empty or failed, loading mock data");
-                    setSessionData(MOCK_SCENARIOS[selectedScenario]);
-                }
-            } catch (err) {
-                console.error("Failed to fetch replay data, falling back to mock", err);
-                setSessionData(MOCK_SCENARIOS[selectedScenario]);
-            } finally {
-                setLoading(false);
-            }
-        }
-        loadData();
-    }, [selectedScenario]);
 
     // Playback loop
     useEffect(() => {
@@ -57,32 +30,7 @@ export default function ReplayEnginePage() {
         return () => clearInterval(interval);
     }, [playing]);
 
-    if (loading) {
-        return (
-            <div className="min-h-screen bg-brand-bg text-brand-fg flex flex-col items-center justify-center p-6">
-                <div className="relative">
-                    <div className="absolute inset-0 bg-accent-green/20 blur-[50px] rounded-full pointer-events-none animate-pulse" />
-                    <Loader2 className="h-12 w-12 animate-spin text-accent-green mb-4" />
-                </div>
-                <h2 className="text-xl font-bold tracking-widest uppercase font-mono text-white">Loading Interactive Demo...</h2>
-                <p className="text-sm text-brand-fg/50 font-mono mt-2 animate-pulse">Initializing simulation matrix...</p>
-            </div>
-        );
-    }
-
-    if (!sessionData) {
-        return (
-            <div className="min-h-screen bg-brand-bg text-brand-fg flex flex-col items-center justify-center p-6">
-                <div className="relative">
-                    <div className="absolute inset-0 bg-accent-green/20 blur-[50px] rounded-full pointer-events-none animate-pulse" />
-                    <Loader2 className="h-12 w-12 animate-spin text-accent-green mb-4" />
-                </div>
-                <h2 className="text-xl font-bold tracking-widest uppercase font-mono text-white">Loading Interactive Demo...</h2>
-            </div>
-        );
-    }
-
-    const { candidate, session, telemetry, evaluations, events, coding, consensus, decision } = sessionData;
+    const { candidate, session, telemetry, evaluations, events, coding, consensus, decision }: any = MOCK_SCENARIOS[selectedScenario];
 
     // Filter events visible at current playback scrub time
     // Convert current event timestamp relative mapping
@@ -95,14 +43,12 @@ export default function ReplayEnginePage() {
         currentCode = coding[step]?.sourceCode || currentCode;
     }
 
-    // Telemetry mathematical jitters
+    // Small variation so the sample focus figure moves with the timeline
     const baseFocus = telemetry[0]?.focusScore || 95;
     const jitter = (t: number) => (Math.sin(t * 0.5) * 2) + (Math.cos(t * 1.2) * 1) + (Math.sin(t * 0.1) * 3);
     
-    // Simulate telemetry curves dynamically
     const currentFocus = Math.max(10, Math.min(100, baseFocus - (currentTime > 240 && currentTime < 360 ? 15 : 0) + jitter(currentTime)));
-    const currentStress = currentTime > 400 && currentTime < 540 ? "MODERATE" : "LOW";
-    const currentGaze = currentTime > 300 && currentTime < 340 ? "OFF-SCREEN" : "LOCKED";
+    const currentGaze = currentTime > 300 && currentTime < 340 ? "OFF-SCREEN" : "ON-SCREEN";
 
     return (
         <div className="min-h-screen bg-brand-bg text-brand-fg p-6 font-sans flex flex-col">
@@ -113,7 +59,7 @@ export default function ReplayEnginePage() {
                     <div>
                         <div className="flex items-center gap-3">
                             <span className="px-3 py-1 rounded-full bg-accent-green/20 text-accent-green text-[10px] font-mono tracking-widest uppercase border border-accent-green/30">
-                                Simulated Replay
+                                Sample data, not a real candidate
                             </span>
                             <span className="text-xs text-brand-fg/40 font-mono">ID: {session.id}</span>
                             
@@ -135,12 +81,12 @@ export default function ReplayEnginePage() {
 
                     <div className="flex items-center gap-4 bg-white/[0.02] border border-white/5 px-6 py-3 rounded-2xl">
                         <div className="text-right">
-                            <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Consensus Score</div>
+                            <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Overall score</div>
                             <div className="font-mono text-2xl font-extrabold text-accent-green">{session.overallScore}%</div>
                         </div>
                         <div className="h-8 w-[1px] bg-white/10" />
                         <div className="text-right">
-                            <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Decision</div>
+                            <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">AI label</div>
                             <div className="font-mono text-sm font-extrabold px-3 py-1 bg-accent-green/20 text-accent-green rounded-full mt-1 border border-accent-green/30">
                                 {decision?.decision || "STRONG HIRE"}
                             </div>
@@ -160,7 +106,7 @@ export default function ReplayEnginePage() {
                             <div className="w-1/2 border-r border-white/10 flex flex-col bg-black/40 relative">
                                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
                                     <span className="h-2.5 w-2.5 bg-red-500 rounded-full animate-pulse" />
-                                    <span className="text-[10px] font-mono uppercase tracking-widest text-red-500 bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">Webcam Feed</span>
+                                    <span className="text-[10px] font-mono uppercase tracking-widest text-red-500 bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">Illustration, no video</span>
                                 </div>
 
                                 {/* Dynamic Avatar visualization */}
@@ -189,11 +135,11 @@ export default function ReplayEnginePage() {
                                             />
                                         ))}
                                     </div>
-                                    <span className="text-[10px] font-mono text-brand-fg/40 mt-3 uppercase tracking-wider">[Audio Feed Syncing]</span>
+                                    <span className="text-[10px] font-mono text-brand-fg/40 mt-3 uppercase tracking-wider">Full video and audio are not recorded</span>
                                 </div>
 
                                 {/* Active Telemetry HUD overlay */}
-                                <div className="absolute bottom-4 left-4 right-4 bg-black/80 backdrop-blur-md border border-white/5 p-4 rounded-2xl grid grid-cols-3 gap-2">
+                                <div className="absolute bottom-4 left-4 right-4 bg-black/80 backdrop-blur-md border border-white/5 p-4 rounded-2xl grid grid-cols-2 gap-2">
                                     <div>
                                         <div className="text-[8px] uppercase tracking-wider text-brand-fg/40 mb-1">Gaze direction</div>
                                         <div className={`text-xs font-mono font-bold ${currentGaze === "OFF-SCREEN" ? "text-amber-400" : "text-white"}`}>
@@ -201,13 +147,7 @@ export default function ReplayEnginePage() {
                                         </div>
                                     </div>
                                     <div>
-                                        <div className="text-[8px] uppercase tracking-wider text-brand-fg/40 mb-1">Stress Levels</div>
-                                        <div className={`text-xs font-mono font-bold ${currentStress === "MODERATE" ? "text-amber-400" : "text-accent-green"}`}>
-                                            {currentStress}
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <div className="text-[8px] uppercase tracking-wider text-brand-fg/40 mb-1">Cheating Risk</div>
+                                        <div className="text-[8px] uppercase tracking-wider text-brand-fg/40 mb-1">Risk flag</div>
                                         <div className="text-xs font-mono font-bold text-accent-green">LOW</div>
                                     </div>
                                 </div>
@@ -217,7 +157,7 @@ export default function ReplayEnginePage() {
                             <div className="w-1/2 bg-[#10131e] flex flex-col relative">
                                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
                                     <FileCode size={14} className="text-purple-400" />
-                                    <span className="text-[10px] font-mono uppercase tracking-widest text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">Code sandbox replay</span>
+                                    <span className="text-[10px] font-mono uppercase tracking-widest text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">Submitted code</span>
                                 </div>
 
                                 <div className="flex-1 p-6 pt-16 font-mono text-xs text-gray-300 overflow-y-auto overflow-x-hidden leading-relaxed">
@@ -292,13 +232,8 @@ export default function ReplayEnginePage() {
 
                                 <div className="flex gap-6">
                                     <div className="text-right">
-                                        <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Biometrics Focus</div>
+                                        <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Focus</div>
                                         <div className="font-mono text-lg font-bold text-white">{currentFocus.toFixed(0)}%</div>
-                                    </div>
-                                    <div className="h-10 w-[1px] bg-white/10" />
-                                    <div className="text-right">
-                                        <div className="text-[10px] uppercase text-brand-fg/40 tracking-widest mb-0.5">Confidence Metrics</div>
-                                        <div className="font-mono text-lg font-bold text-accent-green">HIGH</div>
                                     </div>
                                 </div>
                             </div>
@@ -370,12 +305,12 @@ export default function ReplayEnginePage() {
                                     <div className="bg-white/[0.02] border border-white/5 p-4 rounded-2xl space-y-3 mt-2">
                                         <div className="flex items-center gap-2 text-xs font-bold text-white">
                                             <BrainCircuit size={14} className="text-accent-green animate-pulse" />
-                                            <span>Evaluator Panel consensus</span>
+                                            <span>Evaluator notes</span>
                                         </div>
                                         <div className="text-[10px] leading-relaxed text-brand-fg/60 space-y-2 font-serif">
                                             <p><b>Tech Expert:</b> {consensus[0].techAgentNotes}</p>
                                             <p><b>Behavioral Expert:</b> {consensus[0].behavioralAgentNotes}</p>
-                                            <p><b>Authenticity Shield:</b> {consensus[0].authAgentNotes}</p>
+                                            <p><b>Authenticity:</b> {consensus[0].authAgentNotes}</p>
                                         </div>
                                     </div>
                                 )}
@@ -387,25 +322,5 @@ export default function ReplayEnginePage() {
                 </div>
             </div>
         </div>
-    );
-}
-
-// Simple loader helper since lucide doesn't export Loader2 under next compile sometimes or let's use Loader2
-function Loader2(props: any) {
-    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            {...props}
-        >
-            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-        </svg>
     );
 }

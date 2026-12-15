@@ -46,15 +46,14 @@ function AnimatedNumber({ value, suffix = "", duration = 2, decimals = 0 }: { va
 
 export default function ImpactMetrics() {
   const metrics = [
-    { label: "Evaluation Consistency", value: 98.2, suffix: "%", decimals: 1, color: "text-[#00ff87]" },
-    { label: "Bias Reduction", value: 63, suffix: "%", decimals: 0, color: "text-emerald-400" },
-    { label: "Consensus Time", value: 12, suffix: "ms", decimals: 0, color: "text-teal-400" },
-    { label: "Concurrent Interviews", value: 10000, suffix: "+", decimals: 0, color: "text-blue-400" },
-    { label: "Specialized AI Agents", value: 5, suffix: "", decimals: 0, color: "text-purple-400" }
+    { label: "Scoring agents", value: 5, suffix: "", decimals: 0, color: "text-[#00ff87]" },
+    { label: "Parts in the overall score", value: 6, suffix: "", decimals: 0, color: "text-emerald-400" },
+    { label: "Coding languages", value: 4, suffix: "", decimals: 0, color: "text-teal-400" },
+    { label: "Built-in coding problems", value: 16, suffix: "", decimals: 0, color: "text-blue-400" }
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 py-12 border-y dark:border-white/5 border-black/5 relative bg-gradient-to-b from-transparent via-white/[0.02] to-transparent">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-8 py-12 border-y dark:border-white/5 border-black/5 relative bg-gradient-to-b from-transparent via-white/[0.02] to-transparent">
       {metrics.map((metric, i) => (
         <motion.div 
           key={i}

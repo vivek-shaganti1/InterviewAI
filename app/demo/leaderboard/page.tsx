@@ -23,17 +23,13 @@ export default function DemoLeaderboardPage() {
             <div className="max-w-5xl mx-auto">
                 <header className="mb-12 flex items-center justify-between">
                     <div>
-                        <h1 className="text-4xl font-black tracking-tight mb-2">Global Leaderboard</h1>
-                        <p className="text-brand-fg/50 font-medium">Enterprise Candidate Rankings — Q3 Hiring Sprint</p>
+                        <h1 className="text-4xl font-black tracking-tight mb-2">Example candidate comparison</h1>
+                        <p className="text-brand-fg/50 font-medium">Sample data. These are not real candidates.</p>
                     </div>
                     <div className="flex gap-4">
                         <div className="px-6 py-3 glass-panel rounded-2xl border border-white/5 flex flex-col items-center justify-center">
-                            <span className="text-2xl font-black text-accent-green">142</span>
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-brand-fg/40">Total Evaluated</span>
-                        </div>
-                        <div className="px-6 py-3 glass-panel rounded-2xl border border-white/5 flex flex-col items-center justify-center">
-                            <span className="text-2xl font-black text-white">14</span>
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-brand-fg/40">Offers Extended</span>
+                            <span className="text-2xl font-black text-accent-green">5</span>
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-brand-fg/40">Sample candidates</span>
                         </div>
                     </div>
                 </header>
@@ -46,7 +42,7 @@ export default function DemoLeaderboardPage() {
                                 <th className="p-6">Candidate</th>
                                 <th className="p-6">Target Role</th>
                                 <th className="p-6 text-center">AI Score</th>
-                                <th className="p-6 text-right">Verdict</th>
+                                <th className="p-6 text-right">AI label</th>
                                 <th className="p-6"></th>
                             </tr>
                         </thead>

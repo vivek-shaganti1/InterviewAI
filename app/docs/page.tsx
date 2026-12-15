@@ -4,29 +4,28 @@ export default function IntroductionPage() {
       <header>
         <h1 className="text-4xl font-bold tracking-tight text-[#00ff87]">Introduction</h1>
         <p className="mt-4 text-lg text-gray-400">
-          InterviewAI runs structured, AI-led technical interviews end to end — from resume
-          ingestion through adaptive questioning, live code execution, and a scored hiring report.
+          InterviewAI runs structured, AI-led technical interviews: adaptive questions, live code
+          execution, and a scored report for the hiring team to review.
         </p>
       </header>
 
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold text-white">What the platform does</h2>
         <p className="text-gray-400 leading-relaxed">
-          A recruiter creates a room and invites a candidate by email. The candidate joins with a
-          room code, uploads a resume, and is interviewed by a panel of agents that adapt to the
-          answers given. Every response is evaluated across seven dimensions, and the session ends
-          with a report a hiring manager can act on.
+          A recruiter creates a room and invites a candidate by email. The candidate signs in
+          with the invited email address and is interviewed by AI agents that adapt to the answers
+          given. Each response is scored, and the session ends with a report and a recommendation.
+          A person on the hiring team makes the decision.
         </p>
       </section>
 
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold text-white">How questions are generated</h2>
         <p className="text-gray-400 leading-relaxed">
-          Questions are not drawn from a fixed bank. The question agent receives the structured
-          resume, the job description, the interview phase, a difficulty derived from prior answers,
-          and the last three evaluations — then writes a question that cites the candidate&apos;s own
-          projects and ties them to the role&apos;s requirements. Personally identifying fields are
-          stripped before anything reaches the model.
+          The question agent receives the job description, the interview phase, a difficulty derived
+          from earlier answers, recent evaluations, and the skills and experience read from the
+          resume when there is one. It then writes a question tied to the role. Coding problems are
+          different: they come from a fixed bank with test cases.
         </p>
       </section>
 
@@ -35,9 +34,11 @@ export default function IntroductionPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {[
             ["Application", "Next.js 16 · React 19 · Tailwind CSS 4"],
-            ["Data", "Supabase Postgres · Drizzle ORM · Row Level Security"],
+            ["Data", "Supabase Postgres · Drizzle ORM"],
             ["Inference", "Groq · openai/gpt-oss-120b"],
-            ["Email", "Resend, with DKIM and SPF on the sending domain"],
+            ["Code execution", "Judge0"],
+            ["Sign-in", "Supabase Auth"],
+            ["Email", "Resend"],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-white/10 bg-white/[0.03] p-5">
               <div className="text-xs font-semibold uppercase tracking-widest text-gray-500">{label}</div>

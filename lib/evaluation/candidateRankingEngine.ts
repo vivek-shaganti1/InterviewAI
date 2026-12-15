@@ -237,30 +237,34 @@ export class CandidateRankingEngine {
           focus: Math.max(0, Math.min(100, rawMetrics.focus + (offsets.focus ?? 0)))
         };
 
-        // Compute weighted rankScore
-        const totalWeight = Object.values(profileWeights).reduce((a, b) => a + b, 0);
-        const weightedSum = 
-          (calibratedMetrics.technical * profileWeights.technical) +
-          (calibratedMetrics.coding * profileWeights.coding) +
-          (calibratedMetrics.communication * profileWeights.communication) +
-          (calibratedMetrics.integrity * profileWeights.integrity) +
-          (calibratedMetrics.authenticity * profileWeights.authenticity) +
-          (calibratedMetrics.focus * profileWeights.focus);
-        
-        const rankScore = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 70;
+        // Only measured components count. A missing one is left out and its
+        // weight shared by the rest, instead of scoring as a made-up value.
+        const measured: Record<keyof ScoreWeights, boolean> = {
+          technical: bd.technical != null,
+          coding: bd.coding != null,
+          communication: bd.communication != null,
+          integrity: (bd.integrity ?? bd.integrityScore) != null,
+          authenticity: (rec.authenticityScore ?? bd.authenticity) != null,
+          focus: (bd.focus ?? bd.focusScore) != null,
+        };
+        const keys = (Object.keys(profileWeights) as Array<keyof ScoreWeights>).filter(k => measured[k]);
+        const totalWeight = keys.reduce((sum, k) => sum + profileWeights[k], 0);
+        const weightedSum = keys.reduce((sum, k) => sum + calibratedMetrics[k] * profileWeights[k], 0);
+
+        const rankScore = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
 
         // Deterministic strengths & weaknesses based on actual evidence
         const strengths: string[] = [];
-        if (calibratedMetrics.coding >= 85) strengths.push("Excellent coding proficiency");
-        if (calibratedMetrics.technical >= 85) strengths.push("Strong technical depth");
-        if (calibratedMetrics.authenticity >= 85) strengths.push("Consistent and authentic communication");
-        if (calibratedMetrics.integrity >= 95) strengths.push("Perfect assessment integrity");
+        if (measured.coding && calibratedMetrics.coding >= 85) strengths.push("Excellent coding proficiency");
+        if (measured.technical && calibratedMetrics.technical >= 85) strengths.push("Strong technical depth");
+        if (measured.authenticity && calibratedMetrics.authenticity >= 85) strengths.push("Consistent and authentic communication");
+        if (measured.integrity && calibratedMetrics.integrity >= 95) strengths.push("Perfect assessment integrity");
 
         const weaknesses: string[] = [];
-        if (calibratedMetrics.coding < 60) weaknesses.push("Coding implementation gaps");
-        if (calibratedMetrics.technical < 60) weaknesses.push("Technical explanation deficits");
-        if (calibratedMetrics.authenticity < 60) weaknesses.push("Suspicious or contradictory statements");
-        if (calibratedMetrics.integrity < 70) weaknesses.push("High proctoring flags / tab switches");
+        if (measured.coding && calibratedMetrics.coding < 60) weaknesses.push("Coding implementation gaps");
+        if (measured.technical && calibratedMetrics.technical < 60) weaknesses.push("Technical explanation deficits");
+        if (measured.authenticity && calibratedMetrics.authenticity < 60) weaknesses.push("Suspicious or contradictory statements");
+        if (measured.integrity && calibratedMetrics.integrity < 70) weaknesses.push("High proctoring flags / tab switches");
 
         return {
           candidateId: rec.candidateId,
@@ -295,7 +299,7 @@ export class CandidateRankingEngine {
         if (t.calibratedMetrics.coding >= 85) topMetrics.push(`${t.calibratedMetrics.coding}% Coding`);
         if (t.calibratedMetrics.technical >= 85) topMetrics.push(`${t.calibratedMetrics.technical}% Tech`);
         if (t.calibratedMetrics.authenticity >= 85) topMetrics.push(`${t.calibratedMetrics.authenticity}% Authenticity`);
-        if (t.calibratedMetrics.integrity >= 95) topMetrics.push("zero proctoring flags");
+        if (t.strengths.includes("Perfect assessment integrity")) topMetrics.push("zero proctoring flags");
 
         const highlightsStr = topMetrics.length > 0 
           ? `highlighted by ${topMetrics.join(", ")}` 

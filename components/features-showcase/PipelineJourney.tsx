@@ -5,12 +5,12 @@ import { motion } from "framer-motion";
 import { Upload, Video, Activity, Brain, Gavel, FileCheck } from "lucide-react";
 
 const steps = [
-  { id: "resume", title: "Resume Ingestion", icon: <Upload size={20} /> },
-  { id: "interview", title: "Dynamic AI Interview", icon: <Video size={20} /> },
-  { id: "telemetry", title: "Telemetry Analysis", icon: <Activity size={20} /> },
-  { id: "consensus", title: "Agent Consensus", icon: <Brain size={20} /> },
-  { id: "decision", title: "Decision Engine", icon: <Gavel size={20} /> },
-  { id: "recommendation", title: "Hiring Recommendation", icon: <FileCheck size={20} /> },
+  { id: "invite", title: "Invitation", icon: <Upload size={20} /> },
+  { id: "interview", title: "AI Interview", icon: <Video size={20} /> },
+  { id: "telemetry", title: "Integrity Signals", icon: <Activity size={20} /> },
+  { id: "consensus", title: "Agent Scoring", icon: <Brain size={20} /> },
+  { id: "recommendation", title: "AI Recommendation", icon: <FileCheck size={20} /> },
+  { id: "decision", title: "Human Decision", icon: <Gavel size={20} /> },
 ];
 
 export default function PipelineJourney() {
@@ -66,15 +66,6 @@ export default function PipelineJourney() {
                 }`}>
                   {step.title}
                 </div>
-                {isActive && (
-                  <motion.div 
-                    initial={{ opacity: 0, y: 5 }} 
-                    animate={{ opacity: 1, y: 0 }} 
-                    className="text-[10px] text-accent-green mt-1 font-mono uppercase tracking-wider"
-                  >
-                    Processing...
-                  </motion.div>
-                )}
               </div>
             </div>
           );

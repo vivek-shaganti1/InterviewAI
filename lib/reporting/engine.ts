@@ -3,6 +3,17 @@ import { RecruiterReportSchema, RecruiterReport } from "./types";
 import { describeAiFailure, DEGRADED_NOTICE } from "@/lib/evaluation/degradation";
 
 
+/** Stress and confidence fields come from head position only, so they are not evidence. */
+export function withoutHeadPositionGuesses(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(withoutHeadPositionGuesses);
+    if (!value || typeof value !== "object" || value instanceof Date) return value;
+    return Object.fromEntries(
+        Object.entries(value)
+            .filter(([key]) => !/stress|confidence/i.test(key))
+            .map(([key, v]) => [key, withoutHeadPositionGuesses(v)])
+    );
+}
+
 export async function generateRecruiterReport(
     interviewTranscript: any[],
     evaluationScores: any[],
@@ -13,7 +24,7 @@ const SYSTEM_PROMPT = `You are a Principal Tech Recruiter generating a final hir
 You will be provided with:
 1. The full interview transcript
 2. Semantic Evaluation Scores per question
-3. Behavioral Telemetry (focus, stress, cheating risks)
+3. Behavioral Telemetry (webcam focus estimate, integrity events). It says nothing about stress, confidence or emotion: do not infer them.
 
 Your job is to aggregate this into a Recruiter-ready executive report.
 
@@ -23,6 +34,8 @@ Rules for Recommendation:
 - Borderline: Struggled technically but good communication, or vice versa.
 - Weak Hire: Poor performance but maybe some potential.
 - Reject: High cheating risk OR very poor technical performance OR massive contradictions.
+
+Answers listed as unscored could not be evaluated. Do not treat them as weak answers.
 
 OUTPUT FORMAT:
 Return valid JSON exactly matching this schema:
@@ -44,10 +57,10 @@ INTERVIEW TRANSCRIPT:
 ${JSON.stringify(interviewTranscript)}
 
 EVALUATION SCORES:
-${JSON.stringify(evaluationScores)}
+${JSON.stringify(evaluationScores.map((e) => (e?.degraded === true ? { unscored: true } : e)))}
 
 BEHAVIORAL TELEMETRY:
-${JSON.stringify(behavioralTelemetry)}
+${JSON.stringify(withoutHeadPositionGuesses(behavioralTelemetry))}
 
 Generate the final Recruiter Report.`;
 
@@ -82,7 +95,7 @@ Generate the final Recruiter Report.`;
             risk_assessment: `${DEGRADED_NOTICE} Integrity and cheating risk were NOT assessed.`,
             candidate_strengths: [],
             weakness_areas: [],
-            hiring_confidence: 0,
+            hiring_confidence: null,
             role_fit: "Unavailable",
             recommendation: "Unavailable",
             degraded: true,

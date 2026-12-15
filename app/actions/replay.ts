@@ -73,7 +73,7 @@ export async function getReplaySessionAction(customSessionId?: string) {
 
         // 2. Fetch Candidate
         const candidateRecs = await dbClient.select().from(candidates).where(eq(candidates.id, sessionRec.candidateId)).limit(1);
-        const candidate = candidateRecs[0] || { fullName: "Sarah Connor", email: "sarah.connor@example.com" };
+        const candidate = candidateRecs[0] || { fullName: "Unknown candidate", email: "" };
 
         // 3. Fetch Telemetry
         const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId));
@@ -110,7 +110,6 @@ export async function getReplaySessionAction(customSessionId?: string) {
             },
             telemetry: telemetry.map(t => ({
                 focusScore: t.focusScore,
-                stressLevel: t.stressLevel,
                 cheatingRisk: t.cheatingRisk,
                 eyeContact: t.eyeContact,
                 readingSuspicion: t.readingSuspicion,
@@ -126,6 +125,7 @@ export async function getReplaySessionAction(customSessionId?: string) {
                 strengths: e.strengths,
                 weaknesses: e.weaknesses,
                 suspiciousClaims: e.suspiciousClaims,
+                createdAt: e.createdAt,
             })),
             events: events.map(ev => ({
                 eventType: ev.eventType,

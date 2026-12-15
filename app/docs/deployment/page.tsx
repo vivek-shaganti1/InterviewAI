@@ -1,4 +1,4 @@
-const REQUIRED = [
+const VARIABLES = [
   ["NEXT_PUBLIC_SUPABASE_URL", "Supabase project URL."],
   ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "Publishable key (sb_publishable_… on new projects). Safe to expose."],
   ["SUPABASE_SERVICE_ROLE_KEY", "Server-only. Never expose to the browser."],
@@ -6,7 +6,7 @@ const REQUIRED = [
   ["GROQ_API_KEY", "Inference. Absent in production, the app refuses to serve AI results rather than faking them."],
   ["RESEND_API_KEY", "Transactional email. Absent, sends fail loudly instead of silently."],
   ["NEXT_PUBLIC_APP_URL", "Canonical origin. Used to validate post-login redirects."],
-  ["UPSTASH_REDIS_REST_URL", "Rate limiting. Absent in production, every LLM endpoint returns 503 by design."],
+  ["UPSTASH_REDIS_REST_URL", "Shared rate limiting. Without it, each server instance uses its own in-memory limiter."],
   ["UPSTASH_REDIS_REST_TOKEN", "Paired with the URL above."],
 ];
 
@@ -21,7 +21,7 @@ export default function DeploymentPage() {
       </header>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-semibold text-white">Required environment variables</h2>
+        <h2 className="text-2xl font-semibold text-white">Environment variables</h2>
         <div className="overflow-x-auto rounded-xl border border-white/10">
           <table className="w-full text-left text-sm">
             <thead className="bg-white/[0.04] text-xs uppercase tracking-widest text-gray-500">
@@ -31,7 +31,7 @@ export default function DeploymentPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {REQUIRED.map(([key, purpose]) => (
+              {VARIABLES.map(([key, purpose]) => (
                 <tr key={key}>
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#00ff87]">{key}</td>
                   <td className="px-4 py-3 text-gray-400">{purpose}</td>
@@ -43,12 +43,11 @@ export default function DeploymentPage() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-semibold text-white">Fail-closed behaviour</h2>
+        <h2 className="text-2xl font-semibold text-white">When configuration is missing</h2>
         <p className="text-gray-400 leading-relaxed">
-          Missing configuration degrades loudly, not silently. Without a rate-limit backend the
-          protected endpoints return 503 rather than running uncapped LLM spend. Without an
-          inference key production refuses to start a session rather than returning fabricated
-          evaluations. A resume that cannot be parsed returns 502 rather than inventing a profile.
+          Without an inference key, production returns an error instead of made-up evaluations. Without
+          an email key, sends are logged as failed. A resume that cannot be parsed returns an error
+          instead of an invented profile.
         </p>
       </section>
 

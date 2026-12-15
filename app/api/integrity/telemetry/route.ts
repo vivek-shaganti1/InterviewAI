@@ -4,7 +4,7 @@ import { requireSessionAccess } from "@/lib/auth/api-guard";
 
 export async function POST(req: Request) {
   try {
-    const { sessionId, focusScore, stressLevel, cheatingRisk, eyeContact, readingSuspicion } = await req.json();
+    const { sessionId, focusScore, cheatingRisk, eyeContact, readingSuspicion } = await req.json();
 
     if (!sessionId) {
       return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
@@ -18,7 +18,6 @@ export async function POST(req: Request) {
     await InterviewIntelligenceBus.publishTelemetry({
       sessionId: auth.access.sessionId,
       focusScore,
-      stressLevel,
       cheatingRisk,
       eyeContact,
       readingSuspicion

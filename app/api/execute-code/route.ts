@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth/api-guard";
+import { requireSessionAccess } from "@/lib/auth/api-guard";
+import { loadSessionContext } from "@/lib/orchestration/sessionStore";
+import { isTimeUp } from "@/lib/orchestration/sessionState";
 import { getBankProblem } from "@/lib/coding/problemBank";
 import { runHarness, isHarnessLanguage } from "@/lib/coding/harness";
 import { runOnJudge0, Judge0Error } from "@/lib/coding/judge0";
@@ -27,12 +29,17 @@ const truncate = (str: string | null) => (str && str.length > MAX_OUTPUT ? str.s
  */
 export async function POST(req: Request) {
     try {
-        // AuthN: this endpoint executes arbitrary code via a third-party service.
-        const auth = await requireUser();
-        if (auth.response) return auth.response;
-
         const body = await req.json();
-        const { language, code, problemId } = body ?? {};
+        const { sessionId, language, code, problemId } = body ?? {};
+
+        // Only the candidate of an interview that is running now may run code.
+        const auth = await requireSessionAccess(sessionId);
+        if (auth.response) return auth.response;
+        const context = await loadSessionContext(auth.access.sessionId);
+        if (auth.access.via !== "candidate" || !context || context.status !== "in_progress" || context.roomStatus === "paused"
+            || isTimeUp(context.startedAt, context.roomConfig?.interviewDuration)) {
+            return NextResponse.json({ success: false, error: "Code can only be run during an active interview." }, { status: 403 });
+        }
 
         if (!language || !code) {
             return NextResponse.json({ success: false, error: "Missing language or code" }, { status: 400 });

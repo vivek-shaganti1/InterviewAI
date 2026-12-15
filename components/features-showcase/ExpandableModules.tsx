@@ -8,104 +8,82 @@ type ModuleData = {
   id: string;
   title: string;
   icon: React.ReactNode;
-  status: string;
-  agentsOnline: number;
-  avgResponse: string;
   color: string;
-  details: { label: string; score: number }[];
-  finalConsensus: number;
+  summary: string;
+  details: { label: string; text: string }[];
 };
 
 const modulesData: ModuleData[] = [
   {
-    id: "consensus",
-    title: "AI Consensus Engine",
+    id: "panel",
+    title: "Evaluator Agents",
     icon: <Brain size={24} />,
-    status: "ACTIVE",
-    agentsOnline: 5,
-    avgResponse: "112ms",
     color: "#00ff87",
+    summary: "Separate agents score each answer from different angles.",
     details: [
-      { label: "Technical Agent", score: 8.4 },
-      { label: "Behavioral Agent", score: 8.7 },
-      { label: "Integrity Agent", score: 9.2 },
-      { label: "Recruiter Agent", score: 8.9 }
+      { label: "Technical", text: "Accuracy, architecture and reasoning." },
+      { label: "Behavioral", text: "Communication, leadership and ownership." },
+      { label: "Authenticity", text: "Contradictions and overstated experience." },
+      { label: "Recruiter", text: "Fit with the role." },
     ],
-    finalConsensus: 8.8
   },
   {
     id: "telemetry",
-    title: "Real-Time Telemetry",
+    title: "Integrity Signals",
     icon: <Activity size={24} />,
-    status: "TRACKING",
-    agentsOnline: 2,
-    avgResponse: "45ms",
     color: "#34d399",
+    summary: "Browser signals that a reviewer can check after the interview.",
     details: [
-      { label: "Eye Tracking", score: 9.5 },
-      { label: "Tab Switching", score: 10.0 },
-      { label: "Micro Expressions", score: 8.1 }
+      { label: "Gaze", text: "An estimate of whether the candidate is looking at the screen." },
+      { label: "Tabs and fullscreen", text: "When the candidate leaves the tab or fullscreen." },
+      { label: "Clips", text: "Short silent clips around flagged events, not a full recording." },
     ],
-    finalConsensus: 9.2
   },
   {
-    id: "explainable",
-    title: "Explainable AI",
+    id: "reasons",
+    title: "Written Reasons",
     icon: <Shield size={24} />,
-    status: "LOGGING",
-    agentsOnline: 1,
-    avgResponse: "20ms",
     color: "#2dd4bf",
+    summary: "Scores come with comments, and decisions are logged.",
     details: [
-      { label: "Audit Trace", score: 9.9 },
-      { label: "Reasoning Depth", score: 8.5 }
+      { label: "Comments", text: "Agents explain the scores they give." },
+      { label: "Audit trail", text: "Who recorded a hiring decision, and when." },
     ],
-    finalConsensus: 9.2
   },
   {
     id: "memory",
-    title: "Persistent Memory",
+    title: "Interview Memory",
     icon: <Layers size={24} />,
-    status: "SYNCED",
-    agentsOnline: 3,
-    avgResponse: "230ms",
     color: "#10b981",
+    summary: "Later questions take earlier answers into account.",
     details: [
-      { label: "Resume Parsing", score: 9.1 },
-      { label: "Consistency Check", score: 8.8 },
-      { label: "Fact Recall", score: 9.4 }
+      { label: "Strong and weak areas", text: "Kept as a short summary during the interview." },
+      { label: "Follow-ups", text: "Contradictions can be asked about again." },
     ],
-    finalConsensus: 9.1
   },
   {
-    id: "sandbox",
-    title: "Sandboxed Code",
+    id: "coding",
+    title: "Coding Round",
     icon: <FileCheck size={24} />,
-    status: "ISOLATED",
-    agentsOnline: 2,
-    avgResponse: "85ms",
     color: "#4ade80",
+    summary: "Code runs against visible and hidden tests on Judge0.",
     details: [
-      { label: "Execution Speed", score: 8.2 },
-      { label: "Space Complexity", score: 7.9 },
-      { label: "Security", score: 10.0 }
+      { label: "Languages", text: "Python, JavaScript, Java and C++." },
+      { label: "Problems", text: "From a built-in bank with test cases." },
+      { label: "Review", text: "An AI review is added to the test results." },
     ],
-    finalConsensus: 8.7
   },
   {
     id: "async",
-    title: "Async Workflows",
+    title: "No Scheduling",
     icon: <Clock size={24} />,
-    status: "READY",
-    agentsOnline: 1,
-    avgResponse: "N/A",
     color: "#00ff87",
+    summary: "Candidates take the interview without an interviewer on the call.",
     details: [
-      { label: "Scheduling Efficiency", score: 9.8 },
-      { label: "Candidate Satisfaction", score: 9.5 }
+      { label: "Invitations", text: "Sent by email to each candidate." },
+      { label: "Length", text: "Set by the recruiter for each room." },
     ],
-    finalConsensus: 9.6
-  }
+  },
 ];
 
 function ModuleCard({ item, onClick }: { item: ModuleData; onClick: () => void }) {
@@ -150,62 +128,13 @@ function ModuleCard({ item, onClick }: { item: ModuleData; onClick: () => void }
         {item.title}
       </motion.h3>
 
-      <div className="space-y-4">
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
-          <span>Status</span>
-          <span className="dark:text-white text-black dark:bg-white/10 bg-black/10 px-2 py-0.5 rounded">{item.status}</span>
-        </div>
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
-          <span>Agents Online</span>
-          <span className="dark:text-white text-black">{item.agentsOnline}</span>
-        </div>
-        <div className="flex justify-between items-center text-xs font-mono uppercase tracking-widest text-brand-fg/60 border-b dark:border-white/5 border-black/5 pb-2">
-          <span>Avg Response</span>
-          <span className="dark:text-white text-black">{item.avgResponse}</span>
-        </div>
-      </div>
+      <p className="text-sm leading-relaxed text-brand-fg/60">{item.summary}</p>
 
       <div className="mt-8 text-center text-[10px] font-mono tracking-[0.2em] text-brand-fg/40 group-hover:dark:text-white/80 text-black/80 transition-colors uppercase">
-        [ Explore Module ]
+        [ Read more ]
       </div>
     </motion.div>
   );
-}
-
-// Separate component to handle the number animation for scores
-function AnimatedScore({ score }: { score: number }) {
-  const [current, setCurrent] = useState(0);
-
-  React.useEffect(() => {
-    // Same defect as ImpactMetrics: the frame id was discarded, so switching
-    // modules stacked a fresh rAF loop on top of every previous one and each
-    // survivor kept calling setState every frame.
-    let frame = 0;
-    let startTime: number | undefined;
-    const duration = 1000;
-
-    const animate = (timestamp: number) => {
-      if (startTime === undefined) startTime = timestamp;
-      const progress = timestamp - startTime;
-      const percentage = Math.min(progress / duration, 1);
-
-      // Easing function for smooth deceleration
-      const easeOutQuart = 1 - Math.pow(1 - percentage, 4);
-
-      setCurrent(score * easeOutQuart);
-
-      if (percentage < 1) {
-        frame = requestAnimationFrame(animate);
-      } else {
-        setCurrent(score);
-      }
-    };
-
-    frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
-  }, [score]);
-
-  return <span>{current.toFixed(1)}</span>;
 }
 
 export default function ExpandableModules() {
@@ -251,41 +180,26 @@ export default function ExpandableModules() {
                   {selectedItem.icon}
                 </motion.div>
                 <div>
-                  <div className="text-xs font-mono uppercase tracking-widest text-brand-fg/50 mb-1">Module Details</div>
+                  <div className="text-xs font-mono uppercase tracking-widest text-brand-fg/50 mb-1">Details</div>
                   <motion.h3 layoutId={`module-title-${selectedItem.id}`} className="text-3xl font-black dark:text-white text-black">
                     {selectedItem.title}
                   </motion.h3>
                 </div>
               </div>
 
-              <div className="space-y-6 mb-10">
+              <div className="space-y-6">
                 {selectedItem.details.map((detail, idx) => (
                   <motion.div 
                     key={idx}
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.1 + idx * 0.1 }}
-                    className="flex items-center justify-between"
                   >
-                    <span className="text-lg text-brand-fg/80">{detail.label}</span>
-                    <span className="font-mono text-xl dark:text-white text-black font-bold">
-                      <AnimatedScore score={detail.score} />
-                    </span>
+                    <div className="text-lg font-bold dark:text-white text-black">{detail.label}</div>
+                    <div className="text-brand-fg/70">{detail.text}</div>
                   </motion.div>
                 ))}
               </div>
-
-              <motion.div 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.5 }}
-                className="dark:bg-white/5 bg-black/5 border dark:border-white/10 border-black/10 rounded-2xl p-6 flex items-center justify-between"
-              >
-                <span className="text-sm font-mono uppercase tracking-widest text-brand-fg/60">Final Consensus Score</span>
-                <span className="text-4xl font-black" style={{ color: selectedItem.color }}>
-                  <AnimatedScore score={selectedItem.finalConsensus} />
-                </span>
-              </motion.div>
 
             </motion.div>
           </div>

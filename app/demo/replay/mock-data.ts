@@ -16,13 +16,13 @@ export const MOCK_SCENARIOS = {
       github: "github.com/sconnor",
     },
     telemetry: [
-      { focusScore: 95, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 0 },
-      { focusScore: 96, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 100 },
-      { focusScore: 92, stressLevel: "MODERATE", cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 200 },
-      { focusScore: 98, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 300 },
-      { focusScore: 95, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 400 },
-      { focusScore: 90, stressLevel: "MODERATE", cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 500 },
-      { focusScore: 97, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 600 },
+      { focusScore: 95, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 0 },
+      { focusScore: 96, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 100 },
+      { focusScore: 92, cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 200 },
+      { focusScore: 98, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 300 },
+      { focusScore: 95, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 400 },
+      { focusScore: 90, cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 500 },
+      { focusScore: 97, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 600 },
     ],
     evaluations: [
       {
@@ -84,10 +84,10 @@ export const MOCK_SCENARIOS = {
     events: [
       { eventType: "system", eventTimestamp: 0, metadata: { message: "Interview session started." } },
       { eventType: "ai", eventTimestamp: 10, metadata: { message: "AI Agent: Asked about database indexing." } },
-      { eventType: "telemetry", eventTimestamp: 45, metadata: { message: "Candidate maintained strong eye contact." } },
+      { eventType: "telemetry", eventTimestamp: 45, metadata: { message: "Candidate is looking at the screen." } },
       { eventType: "ai", eventTimestamp: 120, metadata: { message: "AI Agent: Probed on scalable notification systems." } },
       { eventType: "code", eventTimestamp: 180, metadata: { message: "Candidate started system design sketch." } },
-      { eventType: "telemetry", eventTimestamp: 210, metadata: { message: "Stress level slightly elevated during system design." } },
+      { eventType: "telemetry", eventTimestamp: 210, metadata: { message: "Candidate looked away from the screen briefly." } },
       { eventType: "ai", eventTimestamp: 300, metadata: { message: "AI Agent: Shifted to CAP theorem discussion." } },
       { eventType: "ai", eventTimestamp: 450, metadata: { message: "AI Agent: Asked for API optimization strategies." } },
       { eventType: "code", eventTimestamp: 500, metadata: { message: "Candidate wrote pseudo-code for Redis caching." } },
@@ -102,7 +102,7 @@ export const MOCK_SCENARIOS = {
       {
         techAgentNotes: "Sarah demonstrated deep backend knowledge. Her system design for the notification service was solid and she quickly identified caching as a primary API optimization.",
         behavioralAgentNotes: "Communicates clearly and methodically. Handled follow-up questions confidently.",
-        authAgentNotes: "No suspicious behavior detected. Consistent typing patterns and eye contact.",
+        authAgentNotes: "No suspicious behavior detected. Answers were consistent with each other.",
         recruiterAgentDecision: "STRONG HIRE",
       }
     ],
@@ -131,9 +131,9 @@ export const MOCK_SCENARIOS = {
       github: "github.com/alexc",
     },
     telemetry: [
-      { focusScore: 90, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 0 },
-      { focusScore: 85, stressLevel: "MODERATE", cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 300 },
-      { focusScore: 95, stressLevel: "LOW", cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 600 },
+      { focusScore: 90, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 0 },
+      { focusScore: 85, cheatingRisk: "LOW", eyeContact: "MEDIUM", readingSuspicion: "LOW", timestamp: 300 },
+      { focusScore: 95, cheatingRisk: "LOW", eyeContact: "HIGH", readingSuspicion: "LOW", timestamp: 600 },
     ],
     evaluations: [
       {

@@ -161,8 +161,7 @@ export async function middleware(request: NextRequest) {
     // costs real money. The previous list covered '/api/ai/', which does not
     // exist, and missed the entire /api/evaluation/* agent fan-out.
     const protectedRoutes = [
-        '/api/evaluat',            // /api/evaluate and /api/evaluation/* ("/api/evaluate" did not match "/api/evaluation")
-        '/api/generate',           // covers /api/generate and /api/generate/*
+        '/api/evaluation',
         '/api/resume',             // covers /api/resume and /api/resume-intelligence
         '/api/orchestration',
         '/api/execute-code',
@@ -170,7 +169,6 @@ export async function middleware(request: NextRequest) {
         '/api/reports',
         '/api/reporting',
         '/api/memory',
-        '/api/job-intelligence',
         '/api/integrity',
         '/api/auth/invite',
     ];

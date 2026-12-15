@@ -16,13 +16,13 @@ type Agent = {
 
 const agents: Agent[] = [
   { id: "tech", title: "Technical Agent", x: 20, y: 20, icon: <Code />, color: "#3b82f6", details: ["Code Analysis", "Problem Solving", "System Design"] },
-  { id: "behavior", title: "Behavioral Agent", x: 80, y: 20, icon: <UserCheck />, color: "#10b981", details: ["Communication", "Leadership", "Teamwork"] },
-  { id: "integrity", title: "Integrity Agent", x: 20, y: 80, icon: <Eye />, color: "#f59e0b", details: ["Eye Tracking", "Tab Switching", "Suspicious Behavior"] },
-  { id: "memory", title: "Memory Agent", x: 80, y: 80, icon: <Layers />, color: "#8b5cf6", details: ["Resume Memory", "Historical Responses", "Consistency Analysis"] },
+  { id: "behavior", title: "Behavioral Agent", x: 80, y: 20, icon: <UserCheck />, color: "#10b981", details: ["Communication", "Leadership", "Ownership"] },
+  { id: "integrity", title: "Telemetry Agent", x: 20, y: 80, icon: <Eye />, color: "#f59e0b", details: ["Eye Tracking", "Tab Switching", "Paste Attempts"] },
+  { id: "memory", title: "Memory Agent", x: 80, y: 80, icon: <Layers />, color: "#8b5cf6", details: ["Earlier Answers", "Strong and Weak Areas", "Contradictions"] },
   { id: "recruiter", title: "Recruiter Agent", x: 50, y: 15, icon: <Brain />, color: "#ec4899", details: ["Hiring Recommendation", "Candidate Fit", "Role Alignment"] },
 ];
 
-const coreEngine: Agent = { id: "core", title: "Core Consensus Engine", x: 50, y: 50, icon: <Zap />, color: "#00ff87", details: ["Final Consensus", "Weighted Scoring", "Decision Engine"] };
+const coreEngine: Agent = { id: "core", title: "Combined Result", x: 50, y: 50, icon: <Zap />, color: "#00ff87", details: ["Weighted Score", "AI Recommendation", "Human Decision"] };
 
 export default function AgentNetwork() {
   const [activeNode, setActiveNode] = useState<Agent | null>(coreEngine);

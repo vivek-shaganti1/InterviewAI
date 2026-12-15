@@ -23,7 +23,7 @@ export async function GET(req: Request) {
         const scores = [
             { technical_score: 1, communication_score: 5, authenticity_score: 90, final_rating: "Weak", semantic_analysis: { reasoning_quality: "Poor", hallucination_detected: false, contradiction_detected: false, buzzword_abuse: false } }
         ];
-        const telemetry = { focus_score: 40, cheating_risk: 80, stress_level: 90 };
+        const telemetry = { focus_score: 40, cheating_risk: 80 };
 
         const result = await generateRecruiterReport(transcript, scores, telemetry);
         

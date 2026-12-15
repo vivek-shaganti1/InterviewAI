@@ -9,7 +9,6 @@ import {
     codingReviews,
     behavioralTelemetry,
     hiringDecisions,
-    savedReports,
     assessmentIntegritySummary,
     auditTrail,
     emailLogs,
@@ -20,7 +19,6 @@ import { ShieldCheck, FileText, Code, Activity, Brain, FileCheck, CheckCircle2, 
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { and } from "drizzle-orm";
 import { BackButton } from "@/components/ui/BackButton";
 import { isConfirmedDelivered } from "@/lib/email/delivery-status";
@@ -40,14 +38,19 @@ import { DecisionPanel } from "@/components/enterprise/decision/DecisionPanel";
 import { DecisionHistory } from "@/components/enterprise/decision/DecisionHistory";
 import { StageBadge } from "@/components/enterprise/decision/StageBadge";
 import FlaggedClips from "@/components/enterprise/FlaggedClips";
-
-const PROCTORING_EVENT_TYPES = [
-    "fullscreen_exit", "returned_fullscreen", "entered_fullscreen", "tab_switch", "returned_tab",
-    "focus_loss", "focus_regained", "focus_loss_duration", "copy_attempt", "paste_attempt",
-    "cut_attempt", "right_click_attempt",
-    // Gaze flags from the in-browser eye tracker (lib/proctoring/gazeTracker.ts).
-    "gaze_away_sustained", "gaze_reading_pattern", "face_missing", "multiple_faces",
-];
+import {
+    answerAverages,
+    attentionEvents,
+    average,
+    codingAverage,
+    codingSubScores,
+    goodEyeContactShare,
+    integrityScoreOf,
+    isUnscoredAnswer,
+    isUnscoredReview,
+    NOT_MEASURED,
+    PROCTORING_EVENT_TYPES,
+} from "@/lib/reporting/metrics";
 
 export default async function CandidateCommandCenter({ params }: { params: Promise<{ candidateId: string }> }) {
     const { candidateId } = await params;
@@ -109,20 +112,16 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
     let codings: any[] = [];
     let telemetry: any[] = [];
     let decision = null;
-    let report = null;
-
-    let signedReportUrl = null;
 
     let integritySummary = null;
     let integrityEvents: any[] = [];
 
     if (sessionId) {
-        const [evalRows, codingRows, telemetryRows, decisions, reports, summaries, proctoringEvents] = await Promise.all([
+        const [evalRows, codingRows, telemetryRows, decisions, summaries, proctoringEvents] = await Promise.all([
             dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, sessionId)),
             dbClient.select().from(codingReviews).where(eq(codingReviews.sessionId, sessionId)),
             dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, sessionId)),
             dbClient.select().from(hiringDecisions).where(eq(hiringDecisions.sessionId, sessionId)).limit(1),
-            dbClient.select().from(savedReports).where(eq(savedReports.sessionId, sessionId)).orderBy(desc(savedReports.generatedAt)).limit(1),
             dbClient.select().from(assessmentIntegritySummary).where(eq(assessmentIntegritySummary.sessionId, sessionId)).limit(1),
             // Proctoring events are written to replay_events by the integrity
             // bus. This list used to read assessment_integrity_events, which
@@ -136,24 +135,25 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
         codings = codingRows;
         telemetry = telemetryRows;
         decision = decisions[0];
-        report = reports[0];
         integritySummary = summaries[0] || null;
         integrityEvents = proctoringEvents.map((e) => ({ ...e, eventData: e.metadata as any }));
-
-        if (report && report.reportPath) {
-            // Generate Signed URL for secure access
-            const supabase = await createClient();
-            // Assuming reportPath might be a full URL from previous runs, we need to extract path if so.
-            // If it's a full URL, we extract the object path.
-            let objectPath = report.reportPath;
-            if (objectPath.startsWith('http')) {
-                const parts = objectPath.split('/reports/');
-                if (parts.length > 1) objectPath = parts[1];
-            }
-            const { data } = await supabase.storage.from('reports').createSignedUrl(objectPath, 3600); // 1 hour expiry
-            if (data?.signedUrl) signedReportUrl = data.signedUrl;
-        }
     }
+
+    // Averages over scored answers only; null means nothing was measured.
+    const averages = answerAverages(evaluations);
+    const overallScore = averages.scoredCount > 0 || codingAverage(codings) !== null
+        ? session?.overallScore ?? decision?.confidenceScore ?? null
+        : null;
+    const avgFocus = average(telemetry.map((t) => t.focusScore));
+    const eyeContactShare = goodEyeContactShare(telemetry);
+    const integrityScore = integrityScoreOf(integritySummary, telemetry, integrityEvents);
+    const lookedAway = attentionEvents(integrityEvents, session?.startedAt).filter((e) => e.type === "gaze_away_sustained");
+    const suspicionCount = telemetry.filter((t) => t.readingSuspicion).length;
+    const scoreCards: Array<[string, number | null]> = [
+        ["Tech", averages.technical],
+        ["Comm", averages.communication],
+        ["Auth", averages.authenticity],
+    ];
 
     // Human decision layer: the room pipeline row, the decision history and
     // whether this user may decide. The AI's hiring_decisions row is read-only.
@@ -309,7 +309,9 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
             timelineEvents.push({
                 time: coding.createdAt,
                 title: "Coding Completed",
-                description: `Submitted solutions for coding. Score: ${coding.overallScore}/100`,
+                description: isUnscoredReview(coding) || coding.overallScore === null
+                    ? "Submitted solutions for coding. Not scored"
+                    : `Submitted solutions for coding. Score: ${coding.overallScore}/100`,
                 id: coding.id,
                 type: 'interview'
             });
@@ -321,7 +323,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
             timelineEvents.push({
                 time: ev.createdAt,
                 title: "AI Evaluation",
-                description: `AI evaluated answer for: "${ev.question.slice(0, 30)}..."`,
+                description: `${isUnscoredAnswer(ev) ? "Answer saved but not scored" : "AI evaluated answer"} for: "${ev.question.slice(0, 30)}..."`,
                 id: ev.id,
                 type: 'evaluation'
             });
@@ -333,7 +335,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
             timelineEvents.push({
                 time: decision.createdAt,
                 title: "Final Decision",
-                description: `Decision reached: ${decision.decision} (Confidence: ${decision.confidenceScore}%)`,
+                description: `Decision reached: ${decision.decision} (${overallScore === null ? "not scored" : `overall score: ${overallScore}/100`})`,
                 id: decision.id,
                 type: 'evaluation'
             });
@@ -342,14 +344,6 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
     timelineEvents.sort((a, b) => a.time.getTime() - b.time.getTime());
 
-    // Averages and summaries
-    const avgTech = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.technicalScore, 0) / evaluations.length) : 0;
-    const avgComm = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.communicationScore, 0) / evaluations.length) : 0;
-    const avgAuth = evaluations.length > 0 ? Math.round(evaluations.reduce((a, b) => a + b.authenticityScore, 0) / evaluations.length) : 0;
-
-    const avgFocus = telemetry.length > 0 ? Math.round(telemetry.reduce((a, b) => a + b.focusScore, 0) / telemetry.length) : 0;
-    const suspicionCount = telemetry.filter(t => t.readingSuspicion || t.stressLevel === 'High').length;
-
     return (
         <div className="space-y-8 pb-20">
             <BackButton fallbackRoute="/enterprise/candidates" />
@@ -357,9 +351,6 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                 <div>
                     <div className="flex items-center gap-3 mb-2">
                         <h1 className="text-3xl font-black">{candidate.fullName}</h1>
-                        <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-semibold tracking-wider flex items-center gap-1 border border-white/5">
-                            <ShieldCheck size={14} className="text-accent-green" /> IDENTITY VERIFIED
-                        </span>
                     </div>
                     <p className="text-brand-fg/50">{candidate.email} • {org?.name} • {session?.roleAppliedFor || "Candidate"}</p>
                 </div>
@@ -419,32 +410,32 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             </h2>
                             <div className="grid grid-cols-2 gap-4 mb-4">
                                 <div className="bg-white/5 p-4 rounded-xl text-center">
-                                    <div className="text-3xl font-black mb-1">{avgFocus}%</div>
+                                    <div className={avgFocus === null ? "text-sm text-brand-fg/50 py-2 mb-1" : "text-3xl font-black mb-1"}>{avgFocus === null ? NOT_MEASURED : `${avgFocus}%`}</div>
                                     <div className="text-xs text-brand-fg/40 uppercase">Avg Focus</div>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-xl text-center">
-                                    <div className="text-3xl font-black mb-1">
-                                        {integritySummary ? integritySummary.integrityScore : 100}
+                                    <div className={integrityScore === null ? "text-sm text-brand-fg/50 py-2 mb-1" : "text-3xl font-black mb-1"}>
+                                        {integrityScore ?? NOT_MEASURED}
                                     </div>
                                     <div className="text-xs text-brand-fg/40 uppercase">Integrity Score</div>
                                 </div>
                             </div>
 
                             {/* Eye Tracking Diagnostics */}
-                            {telemetry.length > 0 && (
+                            {(telemetry.length > 0 || lookedAway.length > 0) && (
                                 <div className="mt-3 mb-4 pt-3 border-t border-white/10 space-y-2 text-xs">
                                     <div className="text-[10px] text-brand-fg/40 uppercase font-semibold">Eye Tracking Diagnostics</div>
                                     <div className="flex justify-between text-brand-fg/70">
-                                        <span>Eye Contact Rate</span>
-                                        <span className="font-semibold text-brand-fg">
-                                            {Math.round(
-                                                telemetry.reduce((acc, t) => acc + (t.eyeContact === 'HIGH' ? 95 : t.eyeContact === 'MEDIUM' ? 70 : 35), 0) / telemetry.length
-                                            )}%
-                                        </span>
+                                        <span>Good Eye Contact (share of camera checks)</span>
+                                        <span className="font-semibold text-brand-fg">{eyeContactShare === null ? NOT_MEASURED : `${eyeContactShare}%`}</span>
                                     </div>
-                                    <div className="flex justify-between text-brand-fg/70">
-                                        <span>Gaze Focus Stability</span>
-                                        <span className="font-semibold text-brand-fg">{avgFocus}%</span>
+                                    <div className="flex justify-between gap-3 text-brand-fg/70">
+                                        <span>Looked Away</span>
+                                        <span className="font-semibold text-brand-fg text-right">
+                                            {lookedAway.length === 0
+                                                ? "None recorded"
+                                                : `${lookedAway.length}x at ${lookedAway.slice(0, 5).map((e) => e.time).join(", ")}${lookedAway.length > 5 ? ", ..." : ""}`}
+                                        </span>
                                     </div>
                                 </div>
                             )}
@@ -475,8 +466,8 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                 <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-lg text-sm flex items-start gap-2">
                                     <AlertTriangle size={16} className="mt-0.5 shrink-0" />
                                     <div>
-                                        <strong>{suspicionCount} Suspicious Events Detected.</strong>
-                                        <p className="opacity-80 text-xs mt-1">Review timeline for copy/paste or tab switches.</p>
+                                        <strong>{suspicionCount} of {telemetry.length} camera checks flagged possible reading.</strong>
+                                        <p className="opacity-80 text-xs mt-1">This is an estimate from the webcam. Review the clips and timeline before deciding.</p>
                                     </div>
                                 </div>
                             )}
@@ -524,7 +515,7 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                     })}
                                 </div>
                             ) : (
-                                <div className="text-zinc-500 text-xs italic">No security incidents recorded. Clean session.</div>
+                                <div className="text-zinc-500 text-xs italic">{integrityScore === null ? "No proctoring data was recorded." : "No security incidents recorded."}</div>
                             )}
                         </div>
 
@@ -549,8 +540,9 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             stage={pipelineStage}
                             ai={{
                                 decision: decision?.decision ?? null,
-                                score: session.overallScore ?? roomCandidate?.overallScore ?? null,
-                                confidence: decision?.confidenceScore ?? null,
+                                score: overallScore,
+                                // confidence_score stores the overall score, shown above; confidence itself is not measured.
+                                confidence: null,
                                 whyPassed: decision?.whyPassed || null,
                                 whyFailed: decision?.whyFailed || null,
                             }}
@@ -608,18 +600,12 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                             Interview Analysis
                         </h2>
                         <div className="grid grid-cols-4 gap-4 mb-6">
-                            <div className="bg-white/5 p-3 rounded-lg text-center">
-                                <div className="text-2xl font-bold">{avgTech}</div>
-                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Tech</div>
-                            </div>
-                            <div className="bg-white/5 p-3 rounded-lg text-center">
-                                <div className="text-2xl font-bold">{avgComm}</div>
-                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Comm</div>
-                            </div>
-                            <div className="bg-white/5 p-3 rounded-lg text-center">
-                                <div className="text-2xl font-bold">{avgAuth}</div>
-                                <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Auth</div>
-                            </div>
+                            {scoreCards.map(([label, value]) => (
+                                <div key={label} className="bg-white/5 p-3 rounded-lg text-center">
+                                    <div className={value === null ? "text-xs text-brand-fg/50 py-2" : "text-2xl font-bold"}>{value ?? NOT_MEASURED}</div>
+                                    <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">{label}{value !== null && " /100"}</div>
+                                </div>
+                            ))}
                             <div className="bg-white/5 p-3 rounded-lg text-center">
                                 <div className="text-2xl font-bold text-accent-green">{evaluations.length}</div>
                                 <div className="text-[10px] text-brand-fg/40 uppercase tracking-widest mt-1">Questions</div>
@@ -632,9 +618,15 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                     <div className="text-sm font-semibold mb-2">Q: {ev.question}</div>
                                     <div className="text-sm text-brand-fg/70 mb-3 pl-4 border-l-2 border-white/10">A: {ev.answer}</div>
                                     <div className="flex gap-3 text-xs font-mono text-brand-fg/50">
-                                        <span>Tech: {ev.technicalScore}</span>
-                                        <span>Comm: {ev.communicationScore}</span>
-                                        <span>Auth: {ev.authenticityScore}</span>
+                                        {isUnscoredAnswer(ev) ? (
+                                            <span>Not scored: the AI evaluation was unavailable for this answer.</span>
+                                        ) : (
+                                            <>
+                                                <span>Tech: {ev.technicalScore}/10</span>
+                                                <span>Comm: {ev.communicationScore}/10</span>
+                                                <span>Auth: {ev.authenticityScore}/100</span>
+                                            </>
+                                        )}
                                     </div>
                                 </div>
                             ))}
@@ -652,17 +644,23 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
                                 {codings.map((c, i) => {
                                     const review = (c.aiReview as any) || {};
                                     const plagReport = review.plagiarismReport;
+                                    const sub = codingSubScores(c.aiReview);
+                                    const subScores: Array<[string, number | null]> = [
+                                        ["Quality", sub.quality], ["Solving", sub.solving], ["Complexity", sub.complexity], ["Reasoning", sub.reasoning],
+                                    ];
                                     return (
                                         <div key={i} className="bg-white/5 p-4 rounded-xl border border-white/5">
                                             <div className="flex justify-between items-center mb-4">
                                                 <span className="font-bold">Attempt #{i+1}</span>
-                                                <span className="font-mono text-accent-green font-bold text-lg">{c.overallScore}/100</span>
+                                                <span className="font-mono text-accent-green font-bold text-lg">{isUnscoredReview(c) || c.overallScore === null ? "Not scored" : `${c.overallScore}/100`}</span>
                                             </div>
                                             <div className="grid grid-cols-4 gap-2 mb-3">
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.code_quality_score ?? review.codeQuality ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Quality</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.correctness_score ?? review.problemSolving ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Solving</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.time_complexity_score ?? review.complexity ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Complexity</div></div>
-                                                <div className="text-center bg-black/20 p-2 rounded"><div className="font-bold">{review.explanation_score ?? review.reasoning ?? 0}</div><div className="text-[10px] text-brand-fg/40 uppercase">Reasoning</div></div>
+                                                {subScores.map(([label, value]) => (
+                                                    <div key={label} className="text-center bg-black/20 p-2 rounded">
+                                                        <div className={value === null ? "text-xs text-brand-fg/50 py-1" : "font-bold"}>{value ?? NOT_MEASURED}</div>
+                                                        <div className="text-[10px] text-brand-fg/40 uppercase">{label}</div>
+                                                    </div>
+                                                ))}
                                             </div>
                                             <p className="text-sm text-brand-fg/70"><strong className="text-brand-fg/90">AI Notes:</strong> {review.correctness_details ?? review.reviewerNotes ?? "N/A"}</p>
                                             
@@ -801,19 +799,17 @@ export default async function CandidateCommandCenter({ params }: { params: Promi
 
                             <div className="pt-4 border-t border-accent-green/20 flex justify-between items-center">
                                 <div className="text-xs text-brand-fg/50">
-                                    Confidence: <span className="text-white font-bold">{decision.confidenceScore}%</span> | Growth Potential: <span className="text-white font-bold">{decision.growthPotential}</span>
+                                    Overall Score: <span className="text-white font-bold">{overallScore === null ? NOT_MEASURED : `${overallScore}/100`}</span> | Growth Potential: <span className="text-white font-bold">{decision.growthPotential}</span>
                                 </div>
-                                {signedReportUrl ? (
-                                    <a 
-                                        href={signedReportUrl} 
-                                        target="_blank"
-                                        className="flex items-center gap-2 bg-accent-green text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-accent-emerald transition-colors shadow-[0_0_15px_rgba(0,255,135,0.2)]"
-                                    >
-                                        <Download size={14} /> Download Secure Dossier (Signed)
-                                    </a>
-                                ) : (
-                                    <span className="text-xs text-brand-fg/40 italic">PDF not generated yet</span>
-                                )}
+                                {/* The route checks access, then opens a short-lived link. */}
+                                <a
+                                    href={`/api/reports/link?sessionId=${sessionId}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-2 bg-accent-green text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-accent-emerald transition-colors shadow-[0_0_15px_rgba(0,255,135,0.2)]"
+                                >
+                                    <Download size={14} /> Open PDF Report
+                                </a>
                             </div>
                         </section>
                     )}

@@ -2,16 +2,31 @@
 
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Mail, MessageSquare, Building2, Globe, ArrowRight, CheckCircle } from "lucide-react";
+import { MessageSquare, Building2, ShieldCheck, ArrowRight, CheckCircle } from "lucide-react";
 import Link from "next/link";
 import Navbar from "@/components/ui/Navbar";
+import { sendContactMessage } from "./actions";
 
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSubmitted(true);
+    const formData = new FormData(e.currentTarget);
+    setSending(true);
+    setError(null);
+    try {
+      const result = await sendContactMessage(formData);
+      if (result.ok) setSubmitted(true);
+      else setError(result.error);
+    } catch {
+      setError("Your message could not be sent. Please try again later.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -32,13 +47,13 @@ export default function ContactPage() {
             className="flex flex-col justify-center"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#00ff87]/20 bg-[#00ff87]/10 px-4 py-1.5 text-xs text-[#00ff87] mb-6 w-fit">
-              <span className="font-mono font-bold tracking-widest uppercase">Enterprise Sales</span>
+              <span className="font-mono font-bold tracking-widest uppercase">Contact</span>
             </div>
             <h1 className="text-5xl md:text-6xl font-black mb-6 leading-tight">
-              Scale your hiring with <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00ff87] to-[#34d399]">autonomous AI</span>.
+              Talk to us about <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00ff87] to-[#34d399]">AI interviews</span>.
             </h1>
             <p className="text-xl text-white/60 mb-10 leading-relaxed max-w-lg">
-              Book a live demo, request custom pricing, or speak to our enterprise architects about deploying InterviewAI on your infrastructure.
+              Ask for a demo, ask what it costs, or send a question about your account or your data.
             </p>
 
             <div className="space-y-6">
@@ -47,8 +62,8 @@ export default function ContactPage() {
                   <Building2 className="text-[#00ff87]" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold">Custom Deployments</h3>
-                  <p className="text-sm text-white/50">VPC peering, SAML SSO, and custom agent fine-tuning.</p>
+                  <h3 className="text-lg font-bold">Hiring teams</h3>
+                  <p className="text-sm text-white/50">Tell us about the roles you hire for and how you interview today.</p>
                 </div>
               </div>
               <div className="flex items-start gap-4">
@@ -56,17 +71,17 @@ export default function ContactPage() {
                   <MessageSquare className="text-[#00ff87]" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold">Priority Support</h3>
-                  <p className="text-sm text-white/50">Dedicated account manager and 24/7 technical support.</p>
+                  <h3 className="text-lg font-bold">Candidates</h3>
+                  <p className="text-sm text-white/50">For questions about an interview, contact the company that invited you first. They control the interview data.</p>
                 </div>
               </div>
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-                  <Globe className="text-[#00ff87]" />
+                  <ShieldCheck className="text-[#00ff87]" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold">Global Scale</h3>
-                  <p className="text-sm text-white/50">Evaluate 100,000+ candidates simultaneously with zero latency.</p>
+                  <h3 className="text-lg font-bold">Privacy requests</h3>
+                  <p className="text-sm text-white/50">If you cannot reach the hiring company, use this form and say which interview it is about.</p>
                 </div>
               </div>
             </div>
@@ -88,38 +103,33 @@ export default function ContactPage() {
                 className="h-full flex flex-col items-center justify-center text-center py-20"
               >
                 <CheckCircle className="text-[#00ff87] w-20 h-20 mb-6" />
-                <h3 className="text-2xl font-bold mb-2">Request Received</h3>
-                <p className="text-white/60 mb-8">Our enterprise team will contact you within 24 hours to schedule your demo.</p>
+                <h3 className="text-2xl font-bold mb-2">Message sent</h3>
+                <p className="text-white/60 mb-8">We will reply to the email address you gave.</p>
                 <button 
                   onClick={() => setSubmitted(false)}
                   className="px-6 py-3 bg-white/10 border border-white/20 rounded-full text-sm font-bold hover:bg-white/20 transition-colors"
                 >
-                  Submit Another Request
+                  Send another message
                 </button>
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-6 relative z-10">
-                <h3 className="text-2xl font-bold mb-6">Contact Sales</h3>
+                <h3 className="text-2xl font-bold mb-6">Send a message</h3>
                 
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-xs font-mono uppercase tracking-wider text-white/50">First Name</label>
-                    <input required type="text" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all" placeholder="John" />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-xs font-mono uppercase tracking-wider text-white/50">Last Name</label>
-                    <input required type="text" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all" placeholder="Doe" />
-                  </div>
+                <div className="space-y-2">
+                  <label htmlFor="contact-name" className="text-xs font-mono uppercase tracking-wider text-white/50">Name</label>
+                  <input id="contact-name" name="name" required maxLength={120} autoComplete="name" type="text" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all" />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-mono uppercase tracking-wider text-white/50">Work Email</label>
-                  <input required type="email" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all" placeholder="john@company.com" />
+                  <label htmlFor="contact-email" className="text-xs font-mono uppercase tracking-wider text-white/50">Email</label>
+                  <input id="contact-email" name="email" required maxLength={320} autoComplete="email" type="email" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all" placeholder="john@company.com" />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-mono uppercase tracking-wider text-white/50">Company Size</label>
-                  <select className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all appearance-none">
+                  <label htmlFor="contact-size" className="text-xs font-mono uppercase tracking-wider text-white/50">Company Size</label>
+                  <select id="contact-size" name="companySize" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all appearance-none">
+                    <option value="">Not a company / prefer not to say</option>
                     <option>1-50 employees</option>
                     <option>51-200 employees</option>
                     <option>201-1000 employees</option>
@@ -128,16 +138,20 @@ export default function ContactPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-mono uppercase tracking-wider text-white/50">How can we help?</label>
-                  <textarea required rows={4} className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all resize-none" placeholder="Tell us about your hiring challenges..."></textarea>
+                  <label htmlFor="contact-message" className="text-xs font-mono uppercase tracking-wider text-white/50">How can we help?</label>
+                  <textarea id="contact-message" name="message" required maxLength={4000} rows={4} className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#00ff87]/50 focus:ring-1 focus:ring-[#00ff87]/50 transition-all resize-none" placeholder="Your question or request"></textarea>
                 </div>
 
-                <button type="submit" className="w-full py-4 bg-[#00ff87] text-black font-bold rounded-xl hover:bg-[#34d399] transition-all flex items-center justify-center gap-2 group">
-                  Request Demo
+                <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
+
+                {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+
+                <button type="submit" disabled={sending} className="w-full disabled:opacity-60 py-4 bg-[#00ff87] text-black font-bold rounded-xl hover:bg-[#34d399] transition-all flex items-center justify-center gap-2 group">
+                  {sending ? "Sending..." : "Send message"}
                   <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
                 </button>
                 <p className="text-xs text-white/40 text-center">
-                  By submitting this form, you agree to our <Link href="/privacy" className="underline hover:text-white">Privacy Policy</Link>.
+                  Your message is sent to us by email. See our <Link href="/privacy" className="underline hover:text-white">privacy page</Link> and <Link href="/terms" className="underline hover:text-white">terms</Link>.
                 </p>
               </form>
             )}

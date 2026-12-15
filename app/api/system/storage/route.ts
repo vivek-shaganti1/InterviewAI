@@ -8,6 +8,11 @@ const supabaseAdmin = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
+// Small public images only: profile pictures and company logos.
+const ALLOWED_BUCKETS = new Set(['avatars', 'logos']);
+const ALLOWED_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+const MAX_BYTES = 5 * 1024 * 1024;
+
 export async function POST(req: Request) {
   const authResult = await verifyUserPermission('manage_settings');
   if (!authResult.authorized) {
@@ -23,10 +28,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing file or bucket' }, { status: 400 });
     }
 
-    const buffer = await file.arrayBuffer();
-    const fileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '')}`;
+    if (typeof file === 'string' || !ALLOWED_BUCKETS.has(bucket) || !ALLOWED_TYPES[file.type]) {
+      return NextResponse.json({ error: 'Please upload a PNG, JPEG or WebP image.' }, { status: 400 });
+    }
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json({ error: 'Please upload an image smaller than 5 MB.' }, { status: 413 });
+    }
 
-    console.log(`[Storage API] Attempting upload to bucket: '${bucket}' with path: '${fileName}'`);
+    const buffer = await file.arrayBuffer();
+    const fileName = `${Date.now()}-${crypto.randomUUID()}.${ALLOWED_TYPES[file.type]}`;
 
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
@@ -42,10 +52,8 @@ export async function POST(req: Request) {
         bucket,
         path: fileName
       });
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
     }
-
-    console.log(`[Storage API] Upload successful. Response data:`, data);
 
     const { data: publicUrlData } = supabaseAdmin.storage.from(bucket).getPublicUrl(data.path);
 

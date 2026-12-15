@@ -8,10 +8,20 @@ import {
     candidateResumes,
     evaluationReports,
     codingReviews,
-    codingAttempts,
     behavioralTelemetry,
+    replayEvents,
     users
 } from "@/lib/db/schema";
+import {
+    answerAverages,
+    attentionEvents,
+    average,
+    codingAverage,
+    codingSubScores,
+    isUnscoredAnswer,
+    isUnscoredReview,
+    NOT_MEASURED,
+} from "@/lib/reporting/metrics";
 import { notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 
@@ -66,8 +76,19 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
     const evaluations = await dbClient.select().from(evaluationReports).where(eq(evaluationReports.sessionId, session.id));
 
     // 4. Fetch Proctoring
-    const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, session.id));
-    const avgFocus = telemetry.length > 0 ? Math.round(telemetry.reduce((a, b) => a + b.focusScore, 0) / telemetry.length) : 0;
+    const telemetry = await dbClient.select().from(behavioralTelemetry).where(eq(behavioralTelemetry.sessionId, session.id)).orderBy(behavioralTelemetry.timestamp);
+    const events = await dbClient.select().from(replayEvents).where(eq(replayEvents.sessionId, session.id));
+    const avgFocus = average(telemetry.map((t) => t.focusScore));
+    const lookedAway = attentionEvents(events, session.startedAt);
+
+    const averages = answerAverages(evaluations);
+    const overallScore = averages.scoredCount > 0 || codingAverage(coding) !== null ? session.overallScore ?? decision.confidenceScore : null;
+    const scoreCards: Array<[string, number | null]> = [
+        ["Technical", averages.technical],
+        ["Communication", averages.communication],
+        ["Architecture", averages.architecture],
+        ["Authenticity", averages.authenticity],
+    ];
 
     return (
         <div className="bg-white text-black min-h-screen p-12 font-sans max-w-4xl mx-auto printable-report">
@@ -113,8 +134,10 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                         </span>
                     </div>
                     <div className="report-card flex flex-col items-center justify-center py-12">
-                        <span className="text-gray-500 text-sm mb-2 block uppercase tracking-wider font-semibold">AI Confidence</span>
-                        <span className="text-6xl font-extrabold">{decision.confidenceScore}%</span>
+                        <span className="text-gray-500 text-sm mb-2 block uppercase tracking-wider font-semibold">Overall AI Score</span>
+                        {overallScore === null
+                            ? <span className="text-2xl font-bold text-gray-400">{NOT_MEASURED}</span>
+                            : <span className="text-6xl font-extrabold">{overallScore}<span className="text-2xl text-gray-400">/100</span></span>}
                     </div>
                 </div>
             </div>
@@ -153,10 +176,12 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
             <div className="page-break mt-12">
                 <h2 className="report-header">Interview Performance</h2>
                 <div className="grid grid-cols-4 gap-4 mb-8">
-                    <div className="report-card text-center"><div className="text-3xl font-bold">{Math.round(evaluations.reduce((a, b) => a + b.technicalScore, 0) / (evaluations.length || 1))}</div><div className="text-xs text-gray-500 uppercase">Technical</div></div>
-                    <div className="report-card text-center"><div className="text-3xl font-bold">{Math.round(evaluations.reduce((a, b) => a + b.communicationScore, 0) / (evaluations.length || 1))}</div><div className="text-xs text-gray-500 uppercase">Communication</div></div>
-                    <div className="report-card text-center"><div className="text-3xl font-bold">{Math.round(evaluations.reduce((a, b) => a + b.architectureScore, 0) / (evaluations.length || 1))}</div><div className="text-xs text-gray-500 uppercase">Architecture</div></div>
-                    <div className="report-card text-center"><div className="text-3xl font-bold">{Math.round(evaluations.reduce((a, b) => a + b.authenticityScore, 0) / (evaluations.length || 1))}</div><div className="text-xs text-gray-500 uppercase">Authenticity</div></div>
+                    {scoreCards.map(([label, value]) => (
+                        <div key={label} className="report-card text-center">
+                            <div className={value === null ? "text-sm py-2 text-gray-400" : "text-3xl font-bold"}>{value === null ? NOT_MEASURED : `${value}/100`}</div>
+                            <div className="text-xs text-gray-500 uppercase">{label}</div>
+                        </div>
+                    ))}
                 </div>
 
                 <div className="space-y-4">
@@ -165,10 +190,16 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                             <div className="font-semibold text-gray-700 mb-2">Q: {ev.question}</div>
                             <div className="text-gray-600 text-sm mb-3">A: {ev.answer}</div>
                             <div className="text-xs bg-gray-100 p-2 rounded flex gap-4">
-                                <span>Tech: {ev.technicalScore}</span>
-                                <span>Comm: {ev.communicationScore}</span>
-                                <span>Arch: {ev.architectureScore}</span>
-                                <span>Auth: {ev.authenticityScore}</span>
+                                {isUnscoredAnswer(ev) ? (
+                                    <span>Not scored: the AI evaluation was unavailable for this answer.</span>
+                                ) : (
+                                    <>
+                                        <span>Tech: {ev.technicalScore}/10</span>
+                                        <span>Comm: {ev.communicationScore}/10</span>
+                                        <span>Arch: {ev.architectureScore}/10</span>
+                                        <span>Auth: {ev.authenticityScore}/100</span>
+                                    </>
+                                )}
                             </div>
                         </div>
                     ))}
@@ -181,21 +212,27 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                 {coding.length > 0 ? (
                     coding.map((code, i) => {
                         const review = code.aiReview as any || {};
+                        const sub = codingSubScores(code.aiReview);
+                        const subScores: Array<[string, number | null]> = [
+                            ["Quality", sub.quality], ["Problem Solving", sub.solving], ["Complexity", sub.complexity], ["Reasoning", sub.reasoning],
+                        ];
                         return (
                             <div key={i} className="report-card mb-6">
                                 <div className="flex justify-between items-center mb-4 pb-2 border-b">
                                     <div className="font-bold text-xl">Attempt #{i+1}</div>
-                                    <div className="text-2xl font-bold bg-green-accent px-3 py-1 rounded">{code.overallScore}/100</div>
+                                    <div className="text-2xl font-bold bg-green-accent px-3 py-1 rounded">{isUnscoredReview(code) || code.overallScore === null ? "Not scored" : `${code.overallScore}/100`}</div>
                                 </div>
                                 <div className="grid grid-cols-4 gap-2 mb-4 text-center">
-                                    <div className="bg-gray-50 p-2 rounded"><div className="text-xl font-bold">{review.codeQuality || 0}</div><div className="text-xs text-gray-500">Quality</div></div>
-                                    <div className="bg-gray-50 p-2 rounded"><div className="text-xl font-bold">{review.problemSolving || 0}</div><div className="text-xs text-gray-500">Problem Solving</div></div>
-                                    <div className="bg-gray-50 p-2 rounded"><div className="text-xl font-bold">{review.complexity || 0}</div><div className="text-xs text-gray-500">Complexity</div></div>
-                                    <div className="bg-gray-50 p-2 rounded"><div className="text-xl font-bold">{review.reasoning || 0}</div><div className="text-xs text-gray-500">Reasoning</div></div>
+                                    {subScores.map(([label, value]) => (
+                                        <div key={label} className="bg-gray-50 p-2 rounded">
+                                            <div className={value === null ? "text-xs py-1 text-gray-400" : "text-xl font-bold"}>{value ?? NOT_MEASURED}</div>
+                                            <div className="text-xs text-gray-500">{label}</div>
+                                        </div>
+                                    ))}
                                 </div>
                                 <div>
                                     <span className="text-sm font-semibold">Reviewer Notes:</span>
-                                    <p className="text-sm text-gray-700 mt-1">{review.reviewerNotes || 'No notes provided.'}</p>
+                                    <p className="text-sm text-gray-700 mt-1">{review.correctness_details || review.reviewerNotes || 'No notes provided.'}</p>
                                 </div>
                             </div>
                         );
@@ -211,12 +248,26 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                 <div className="grid grid-cols-2 gap-6 mb-6">
                     <div className="report-card text-center py-8">
                         <div className="text-sm text-gray-500 uppercase tracking-wider mb-2 font-semibold">Average Focus Score</div>
-                        <div className="text-5xl font-bold">{avgFocus}%</div>
+                        <div className={avgFocus === null ? "text-2xl text-gray-400" : "text-5xl font-bold"}>{avgFocus === null ? NOT_MEASURED : `${avgFocus}%`}</div>
                     </div>
                     <div className="report-card text-center py-8">
                         <div className="text-sm text-gray-500 uppercase tracking-wider mb-2 font-semibold">Total Telemetry Events</div>
                         <div className="text-5xl font-bold">{telemetry.length}</div>
                     </div>
+                </div>
+
+                <div className="report-card">
+                    <h3 className="font-bold mb-4">Camera Attention Events</h3>
+                    {lookedAway.length > 0 ? (
+                        <ul className="text-sm space-y-1">
+                            {lookedAway.slice(0, 20).map((e, i) => (
+                                <li key={i}><span className="font-mono text-gray-500 mr-3">{e.time}</span>{e.label}</li>
+                            ))}
+                            {lookedAway.length > 20 && <li className="text-gray-500">and {lookedAway.length - 20} more</li>}
+                        </ul>
+                    ) : (
+                        <p className="text-sm text-gray-500 italic">{telemetry.length > 0 ? "None recorded." : NOT_MEASURED}</p>
+                    )}
                 </div>
 
                 <div className="report-card">
@@ -226,7 +277,6 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                             <tr className="border-b text-gray-500">
                                 <th className="pb-2">Time</th>
                                 <th className="pb-2">Focus</th>
-                                <th className="pb-2">Stress</th>
                                 <th className="pb-2">Suspicion</th>
                             </tr>
                         </thead>
@@ -235,7 +285,6 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
                                 <tr key={i} className="border-b last:border-0">
                                     <td className="py-2">{new Date(t.timestamp).toLocaleTimeString()}</td>
                                     <td className="py-2">{t.focusScore}</td>
-                                    <td className="py-2">{t.stressLevel}</td>
                                     <td className="py-2">{t.readingSuspicion ? 'Yes' : 'No'}</td>
                                 </tr>
                             ))}
@@ -288,7 +337,7 @@ export default async function ReportPDFPage({ params }: { params: Promise<{ id: 
             </div>
 
             <div className="text-center text-xs text-gray-400 mt-12 pt-4 border-t">
-                Generated securely by Enterprise InterviewAI. Supabase Document Signature verified.
+                Generated securely by Enterprise InterviewAI.
             </div>
         </div>
     );

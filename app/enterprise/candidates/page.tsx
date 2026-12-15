@@ -110,7 +110,7 @@ export default async function CandidatesPipelinePage({
           .from(behavioralTelemetry)
           .where(and(
             inArray(behavioralTelemetry.sessionId, latestSessionIds),
-            or(eq(behavioralTelemetry.readingSuspicion, true), eq(behavioralTelemetry.stressLevel, "High")),
+            eq(behavioralTelemetry.readingSuspicion, true),
           )),
         dbClient.select({ sessionId: assessmentIntegritySummary.sessionId, riskLevel: assessmentIntegritySummary.riskLevel })
           .from(assessmentIntegritySummary)

@@ -13,7 +13,6 @@ import { eq, sql } from "drizzle-orm";
 export interface TelemetryPayload {
   sessionId: string;
   focusScore?: number;
-  stressLevel?: string;
   cheatingRisk?: string;
   eyeContact?: string;
   readingSuspicion?: boolean;
@@ -35,7 +34,8 @@ export class InterviewIntelligenceBus {
       await db.insert(behavioralTelemetry).values({
         sessionId: payload.sessionId,
         focusScore: payload.focusScore ?? 100,
-        stressLevel: payload.stressLevel ?? "LOW",
+        // Stress is not measured; the column is required by the schema.
+        stressLevel: "Not measured",
         cheatingRisk: payload.cheatingRisk ?? "NONE",
         eyeContact: payload.eyeContact ?? "HIGH",
         readingSuspicion: payload.readingSuspicion ?? false

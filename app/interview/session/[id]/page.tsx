@@ -1,11 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
-import {
-    syncSessionStateAction,
-    recordQuestionIssuedAction,
-    getIssuedQuestionsAction,
-} from "@/app/interview/actions/sync";
+import { syncSessionStateAction } from "@/app/interview/actions/sync";
 import AnswerBox from "@/components/ui/AnswerBox";
 import FeedbackCard from "@/components/ui/FeedbackCard";
 import QuestionCard from "@/components/ui/QuestionCard";
@@ -13,11 +9,10 @@ import VoiceButton from "@/components/ui/VoiceButton";
 import WebcamAnalyzer from "@/components/ui/WebcamAnalyzer";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 import Navbar from "@/components/ui/Navbar";
-import CodeEditorPanel, { ExecutionResult } from "@/components/ui/CodeEditorPanel";
+import CodeEditorPanel from "@/components/ui/CodeEditorPanel";
 import { RuntimeErrorBoundary } from "@/components/system/RuntimeErrorBoundary";
 import type { CandidateIntelligence } from "@/lib/resume/types";
 import { type InterviewSession, InterviewState } from "@/lib/orchestration/types";
-import type { InterviewBlueprint } from "@/lib/agents/plannerAgent";
 import { motion } from "framer-motion";
 import { useConversationalVoice } from "@/hooks/useConversationalVoice";
 import StatCard from "@/components/ui/StatCard";
@@ -44,55 +39,38 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     // Track integrity events and calculate score
     const integrity = useAssessmentIntegrity({ sessionId, userId: candidateId });
 
-    // Records the question currently displayed to the candidate so a refresh can
-    // restore it instead of leaving the UI on an out-of-range index.
-    const persistIssuedQuestion = useCallback((index: number, next: any) => {
-        if (!sessionId || !next) return;
-        const questionText = typeof next === "string" ? next : next.question_text;
-        if (!questionText) return;
-        recordQuestionIssuedAction(sessionId, {
-            index,
-            questionText,
-            questionType: typeof next === "string" ? "text" : (next.question_type || "text"),
-            codingMetadata: typeof next === "string" ? null : (next.coding_metadata ?? null),
-        }).catch((err) => console.error("Failed to persist issued question:", err));
-    }, [sessionId]);
-
     useEffect(() => {
         if (!sessionId) return;
         let cancelled = false;
 
-        const requestQuestion = async (
-            sessionState: InterviewSession,
-            activeBlueprint: any,
-            index: number
-        ) => {
+        // The server decides which question this is. If one is already waiting
+        // for an answer (a refresh, a second tab) it sends that one again.
+        const requestQuestion = async (): Promise<"shown" | "time_up"> => {
             const qResponse = await fetch("/api/orchestration/next-question", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session: sessionState, blueprint: activeBlueprint }),
+                body: JSON.stringify({ sessionId }),
             });
             const qData = await qResponse.json();
+            if (qData.error === "TIME_UP") return "time_up";
             if (!qData.success) {
-                throw new Error(
-                    typeof qData.error === "object" ? JSON.stringify(qData.error) : (qData.error || "Failed to generate a question")
-                );
+                throw new Error(typeof qData.error === "string" ? qData.error : "Failed to generate a question");
             }
             const next = qData.nextQuestion;
-            if (cancelled) return;
+            if (cancelled) return "shown";
             setQuestions(prev => {
                 const copy = [...prev];
-                copy[index] = next.question_text;
+                copy[next.index] = next.question_text;
                 return copy;
             });
             setQuestionMeta(prev => {
                 const copy = [...prev];
-                copy[index] = { question_type: next.question_type || "text", coding_metadata: next.coding_metadata ?? null };
+                copy[next.index] = { question_type: next.question_type || "text", coding_metadata: next.coding_metadata ?? null };
                 return copy;
             });
             setSession(prev => ({ ...prev, state: next.current_state }));
-            setCurrentQuestion(index);
-            persistIssuedQuestion(index, next);
+            setCurrentQuestion(next.index);
+            return "shown";
         };
 
         const loadSessionInfo = async () => {
@@ -139,11 +117,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     if (persona in interviewerStyles) setInterviewerMode(persona);
                 }
 
-                // The blueprint is returned for every session, answered or not.
-                // Gating it behind "has history" is what left new candidates on a
-                // permanent spinner.
-                const loadedBlueprint = data.blueprint ?? null;
-                setBlueprint(loadedBlueprint);
+                setHasPlan(!!data.hasPlan);
 
                 const duration = data.roomConfig?.interviewDuration || 45;
                 const maxDurationSeconds = duration * 60;
@@ -165,13 +139,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
                 if (history.length > 0) {
                     setQuestions(data.questions || history.map((h: any) => h.question));
-                    if (data.evaluations) {
-                        setAllEvaluations(data.evaluations);
-                        setAllScores(data.evaluations.map((e: any) => e.technical_score || 0));
-                    }
                 }
 
-                if (!loadedBlueprint) {
+                if (!data.hasPlan) {
                     setSessionLoadError(
                         "We could not build your interview plan. This usually means the job description or resume is missing for this room."
                     );
@@ -179,38 +149,16 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     return;
                 }
 
-                // Restore the in-flight (unanswered) question if one was issued
-                // before the reload; otherwise ask for the next one.
-                let restored = false;
-                try {
-                    const issued = await getIssuedQuestionsAction(sessionId);
-                    if (cancelled) return;
-                    const pending = issued.questions?.filter((q: any) => q.index >= history.length).pop();
-                    if (pending) {
-                        setQuestions(prev => {
-                            const copy = [...prev];
-                            copy[pending.index] = pending.questionText;
-                            return copy;
-                        });
-                        setQuestionMeta(prev => {
-                            const copy = [...prev];
-                            copy[pending.index] = {
-                                question_type: pending.questionType || "text",
-                                coding_metadata: pending.codingMetadata ?? null,
-                            };
-                            return copy;
-                        });
-                        setCurrentQuestion(pending.index);
-                        restored = true;
-                    }
-                } catch (restoreErr) {
-                    console.error("Failed to restore pending question:", restoreErr);
-                }
-
-                if (!restored) {
-                    // No unanswered question was in flight: ask for the next one and
-                    // land on it (index === history.length).
-                    await requestQuestion(restoredSession, loadedBlueprint, history.length);
+                if ((await requestQuestion()) === "time_up" && !cancelled) {
+                    // The time ran out while the candidate was away: close the
+                    // interview with the answers already saved.
+                    hasClosedRef.current = true;
+                    await fetch("/api/evaluation/decision", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ sessionId }),
+                    }).catch((e) => console.error("Failed to close the interview:", e));
+                    setInterviewFinished(true);
                 }
 
                 if (!cancelled) setSessionLoading(false);
@@ -225,7 +173,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         loadSessionInfo();
 
         return () => { cancelled = true; };
-    }, [sessionId, persistIssuedQuestion]);
+    }, [sessionId]);
 
     const [candidateName, setCandidateName] = useState("Candidate");
     const [role, setRole] = useState("");
@@ -235,7 +183,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [resumeText, setResumeText] = useState("");
     const [candidateIntelligence, setCandidateIntelligence] = useState<CandidateIntelligence | null>(null);
     const [isCodingMode, setIsCodingMode] = useState(false);
-    const [blueprint, setBlueprint] = useState<InterviewBlueprint | null>(null);
+    const [hasPlan, setHasPlan] = useState(false);
     const [session, setSession] = useState<InterviewSession>({
         id: sessionId,
         state: InterviewState.INTRODUCTION,
@@ -247,11 +195,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [answer, setAnswer] = useState("");
     const answerRef = useRef("");
     answerRef.current = answer;
-    const [score, setScore] = useState("");
     const [evaluating, setEvaluating] = useState(false);
     const [currentQuestion, setCurrentQuestion] = useState(0);
     const [pendingNextQuestion, setPendingNextQuestion] = useState<any>(null);
-    const [pendingNextState, setPendingNextState] = useState<any>(null);
     const [hasEvaluatedCurrent, setHasEvaluatedCurrent] = useState(false);
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState("");
@@ -262,11 +208,6 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [difficulty] = useState("medium");
-    const [voiceConfidence, setVoiceConfidence] =
-        useState("Moderate");
-
-    const [allScores, setAllScores] = useState<number[]>([]);
-    const [allEvaluations, setAllEvaluations] = useState<any[]>([]);
 
     const [interviewFinished, setInterviewFinished] =
         useState(false);
@@ -355,7 +296,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         // Post telemetry to backend in real time. Values are mapped from what
         // WebcamAnalyzer actually emits ("Excellent"/"Good"/..., "Centered"/
         // "Slight Tilt"/...). The old checks for "High" and "Unstable" never
-        // matched, so eye contact was always LOW and stress always Low. A frame
+        // matched, so eye contact was always LOW. A frame
         // without an attention score is skipped instead of recorded as 100.
         // The analyzer emits every second; sending each frame used the whole
         // per-user API budget and wrote 3,600 rows an hour. Send every 5 s.
@@ -364,15 +305,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             lastTelemetrySentRef.current = now;
             const eyeContact =
                 data.eyeContact === "Excellent" ? "HIGH" : data.eyeContact === "Good" ? "MEDIUM" : "LOW";
-            const stressLevel =
-                data.headPosition === "Looking Sideways" || data.headPosition === "No Face" ? "Medium" : "Low";
             fetch("/api/integrity/telemetry", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     sessionId: session.id,
                     focusScore: Math.round(data.attentionScore),
-                    stressLevel,
                     cheatingRisk: data.readingSuspicion ? "High" : "Low",
                     eyeContact,
                     readingSuspicion: data.readingSuspicion ?? false
@@ -453,6 +391,56 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         setAiMood("Interview completed successfully");
     };
 
+    /** Ask the server for the next question once an answer has been saved. */
+    const loadNextQuestion = async (answered: InterviewSession["history"][number]): Promise<InterviewState> => {
+        // Updates the interviewer's notes in the background. The next question
+        // does not wait for it, and a failure does not stop the interview.
+        fetch("/api/memory/compress", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: session.id }),
+        }).catch((memErr) => console.error("Memory update failed:", memErr));
+
+        const qData = await fetch("/api/orchestration/next-question", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: session.id }),
+        }).then((r) => r.json());
+        if (!qData.success) throw new Error(typeof qData.error === "string" ? qData.error : "Failed to generate a question");
+
+        const history = [...session.history];
+        history[currentQuestion] = answered;
+        setSession({ ...session, history, question_count: history.length, state: qData.nextQuestion.current_state });
+        setPendingNextQuestion(qData.nextQuestion);
+        setHasEvaluatedCurrent(true);
+        setAiMood("Ready for next question");
+        return qData.nextQuestion.current_state;
+    };
+
+    /** Errors that end the attempt rather than ask for a retry. True if handled. */
+    const handleSubmitError = (errorMsg: string): boolean => {
+        if (errorMsg.includes("ROOM_PAUSED")) {
+            setRoomPaused(true);
+            return true;
+        }
+        if (errorMsg.includes("INTERVIEW_COMPLETED")) {
+            setInterviewFinished(true);
+            return true;
+        }
+        if (errorMsg.includes("TIME_UP")) {
+            if (!hasClosedRef.current) {
+                hasClosedRef.current = true;
+                forceCloseSession();
+            }
+            return true;
+        }
+        if (errorMsg.includes("QUESTION_NOT_ISSUED") || errorMsg.includes("WRONG_TYPE")) {
+            setNotice("This interview has moved on in another tab. Please refresh the page to continue.");
+            return true;
+        }
+        return false;
+    };
+
     const evaluateAnswer = async (submittedAnswer?: string) => {
         if (isEvaluatingRef.current) return;
         // Only the newest, not-yet-scored question can be answered. Voice
@@ -464,8 +452,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             setNotice("The next question is still being prepared. Please wait a moment.");
             return;
         }
-        if (!currentAnswer || !blueprint || !session) {
+        if (!currentAnswer || !hasPlan || !session) {
             setNotice("Please provide an answer before submitting.");
+            return;
+        }
+        if (currentQuestionMeta?.question_type === "coding") {
+            setNotice("This is a coding question. Use Submit Code in the editor; what you type in this box is sent with it as your explanation.");
             return;
         }
         setNotice(null);
@@ -476,7 +468,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             try {
                 setEvaluating(true);
                 setAiMood("Wrapping up interview...");
-                const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: 10 }];
+                const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: null }];
                 const finalSession = { ...session, history: newHistory, state: InterviewState.CLOSING };
                 setSession(finalSession);
                 if (!hasClosedRef.current) {
@@ -500,105 +492,26 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             const evalResponse = await fetch("/api/evaluation", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ 
-                    question: questions[currentQuestion], 
-                    answer: currentAnswer, 
-                    blueprint, 
-                    history: session.history,
-                    telemetry: {
-                        focus_score: eyeContactScore,
-                        cheating_risk: cheatingRisk,
-                        stress_level: "Medium"
-                    },
-                    sessionId: session.id
-                }),
+                // The server already knows the question; this says which one the
+                // answer belongs to.
+                body: JSON.stringify({ sessionId: session.id, questionIndex: currentQuestion, answer: currentAnswer }),
             });
             const evalData = await evalResponse.json();
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
-            const evaluation = evalData.evaluation;
 
-            setFeedback(evaluation.semantic_analysis.reasoning_quality + (evaluation.semantic_analysis.hallucination_detected ? " (Hallucination Detected!)" : ""));
-            setScore(evaluation.technical_score + "/10");
-            setAllEvaluations(prev => [...prev, evaluation]);
-            setAllScores(prev => [...prev, evaluation.technical_score]);
-            
-            const newHistory = [...session.history, { question: questions[currentQuestion], answer: currentAnswer, score: evaluation.technical_score }];
-            
-            // Memory agent update runs in the background alongside the next
-            // question. The generator reads the stored memory snapshot plus the
-            // evaluation just saved, so it does not need to wait for this, and
-            // a memory failure no longer blocks the interview.
-            const memoryTask = fetch("/api/memory/compress", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    previousState: session.candidate_memory,
-                    latestQuestion: questions[currentQuestion],
-                    latestAnswer: currentAnswer,
-                    latestEvaluation: evaluation,
-                    sessionId: session.id,
-                }),
-            })
-                .then((r) => r.json())
-                .then((memData) => (memData?.success ? memData.memory : session.candidate_memory))
-                .catch((memErr) => {
-                    console.error("Memory compression failed:", memErr);
-                    return session.candidate_memory;
-                });
-
-            const updatedSession: InterviewSession = {
-                ...session,
-                question_count: session.question_count + 1,
-                history: newHistory,
-                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + (evaluation.technical_score - 5) * 4)),
-            };
-
+            setFeedback("Your answer was saved.");
             recordResponseTime();
-
-            if (evaluation.verification_question) {
-                setAiMood("Verifying suspicious claim...");
-                setSession({ ...updatedSession, candidate_memory: await memoryTask });
-                setPendingNextQuestion({
-                    question_text: evaluation.verification_question!,
-                    question_type: "text",
-                    coding_metadata: null,
-                    current_state: updatedSession.state,
-                });
-                setPendingNextState(updatedSession.state);
-                setHasEvaluatedCurrent(true);
-            } else {
-                setAiMood("Routing next question...");
-
-                // Phase 3: Adaptive Orchestration
-                const [qData, latestMemory] = await Promise.all([
-                    fetch("/api/orchestration/next-question", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ session: updatedSession, blueprint }),
-                    }).then((r) => r.json()),
-                    memoryTask,
-                ]);
-                if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
-
-                const finalSession = { ...updatedSession, candidate_memory: latestMemory, state: qData.nextQuestion.current_state };
-                setSession(finalSession);
-
-                setPendingNextQuestion(qData.nextQuestion);
-                setPendingNextState(qData.nextQuestion.current_state);
-                setHasEvaluatedCurrent(true);
-                setAiMood("Ready for next question");
-            }
+            setAiMood("Routing next question...");
+            await loadNextQuestion({ question: questions[currentQuestion], answer: currentAnswer, score: null });
             setRetryAnswer(null);
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[EVALUATION_ERROR]", errorMsg);
-            if (errorMsg.includes("ROOM_PAUSED")) {
-                setRoomPaused(true);
-            } else {
+            if (!handleSubmitError(errorMsg)) {
                 // Keep the answer so the candidate does not lose it, and let them retry.
                 setAnswer(currentAnswer);
                 setRetryAnswer(currentAnswer);
-                setFeedback("We could not score that answer (temporary service issue). Your answer has been kept — press Retry to submit it again.");
+                setFeedback("We could not continue (temporary service issue). Your answer has been kept. Press Retry to submit it again.");
             }
         } finally {
             setEvaluating(false);
@@ -606,12 +519,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         }
     };
 
-    const evaluateCode = async (submittedCode: string, language: string, executionResult: ExecutionResult | null) => {
+    const evaluateCode = async (submittedCode: string, language: string) => {
         if (isEvaluatingRef.current) return;
         // One submission per coding question (the button stayed live after a
         // review came back, so a second click scored the question twice).
         if (currentQuestion !== questions.length - 1 || hasEvaluatedCurrent) return;
-        if (!blueprint || !session) {
+        if (!hasPlan || !session) {
             setNotice("The interview session is still loading. Please wait a moment and try again.");
             return;
         }
@@ -625,29 +538,14 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             const evalResponse = await fetch("/api/evaluation/code", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ 
-                    question: questions[currentQuestion], 
-                    code: submittedCode,
-                    source_code: submittedCode,
-                    language,
-                    executionResult,
-                    execution: executionResult,
-                    problemStatement: currentCodingProblem?.description || questions[currentQuestion],
-                    // The server grades against the problem issued to this
-                    // session (hidden tests never reach the browser).
-                    problemId: (currentCodingProblem as { problemId?: string } | null)?.problemId,
-                    sessionId: session.id,
-                    candidateId: candidateId
-                }),
+                // The server grades against the problem it issued (hidden tests
+                // never reach the browser) and runs the tests itself.
+                body: JSON.stringify({ sessionId: session.id, questionIndex: currentQuestion, source_code: submittedCode, language, explanation: answerRef.current }),
             });
             const evalData = await evalResponse.json();
             if (!evalData.success) throw new Error(typeof evalData.error === 'object' ? JSON.stringify(evalData.error) : evalData.error);
-            // Candidates receive only their test results (visible per-test, hidden
-            // count) and a 0-10 pass-rate value for the adaptive flow; no scores.
+            // Candidates receive only their test results, no scores.
             const testSummary = evalData.testSummary;
-            const historyScore: number = typeof evalData.historyScore === "number" ? evalData.historyScore : 0;
-            const finalScoreVal = historyScore * 10;
-
             setFeedback(
                 !testSummary?.harnessAvailable
                     ? "Your code was submitted."
@@ -655,66 +553,21 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                         ? testSummary.compileError
                         : `Example tests: ${testSummary.visiblePassed}/${testSummary.visibleTotal} passed | Hidden tests: ${testSummary.hiddenPassed}/${testSummary.hiddenTotal} passed`
             );
-            setScore("");
-            const evaluation = { testSummary };
-            setAllEvaluations(prev => [...prev, evaluation]);
-            setAllScores(prev => [...prev, historyScore]);
-            
-            const newHistory = [...session.history, { question: questions[currentQuestion], answer: `[Code Submission: ${language}]\n${submittedCode}`, score: historyScore }];
-            
-            setAiMood("Compressing memory state...");
-            const memResponse = await fetch("/api/memory/compress", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ 
-                    previousState: session.candidate_memory,
-                    sessionId: session.id,
-                    latestQuestion: questions[currentQuestion],
-                    latestAnswer: testSummary?.harnessAvailable
-                        ? `[Code Submission: ${language}] Tests passed: ${testSummary.visiblePassed + testSummary.hiddenPassed}/${testSummary.visibleTotal + testSummary.hiddenTotal}.`
-                        : `[Code Submission: ${language}]`,
-                    latestEvaluation: evaluation
-                }),
-            });
-            const memData = await memResponse.json();
-            if (!memData.success) throw new Error(typeof memData.error === 'object' ? JSON.stringify(memData.error) : memData.error);
-
-            const updatedSession: InterviewSession = {
-                ...session,
-                question_count: session.question_count + 1,
-                history: newHistory,
-                candidate_performance_score: Math.min(100, Math.max(0, session.candidate_performance_score + ((finalScoreVal / 10) - 5) * 4)),
-                candidate_memory: memData.memory
-            };
-
-            setAiMood("Routing next question...");
-
-            const qResponse = await fetch("/api/orchestration/next-question", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session: updatedSession, blueprint }),
-            });
-            const qData = await qResponse.json();
-            if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
-            
-            const finalSession = { ...updatedSession, state: qData.nextQuestion.current_state };
-            setSession(finalSession);
             recordResponseTime();
-
-            setPendingNextQuestion(qData.nextQuestion);
-            setPendingNextState(qData.nextQuestion.current_state);
-            setHasEvaluatedCurrent(true);
-            setAiMood("Ready for next question");
-            if (finalSession.state === InterviewState.CLOSING) {
+            setAiMood("Routing next question...");
+            const nextState = await loadNextQuestion({
+                question: questions[currentQuestion],
+                answer: `[Code Submission: ${language}]\n${submittedCode}`,
+                score: null,
+            });
+            if (nextState === InterviewState.CLOSING) {
                 setIsCodingMode(false); // Exit coding mode on closing
             }
         } catch (error: any) {
             const errorMsg = error instanceof Error ? error.message : (typeof error === 'object' ? JSON.stringify(error) : String(error));
             console.error("[CODE_EVALUATION_ERROR]", errorMsg);
-            if (errorMsg.includes("ROOM_PAUSED")) {
-                setRoomPaused(true);
-            } else {
-                setFeedback("Failed to evaluate code. Your code is still in the editor — please try submitting again.");
+            if (!handleSubmitError(errorMsg)) {
+                setFeedback("Failed to submit your code. It is still in the editor, so please try again.");
             }
         } finally {
             setEvaluating(false);
@@ -779,71 +632,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
     useEffect(() => {
         setSpeechPace(telemetry.speechPace > 120 ? "Fast" : telemetry.speechPace > 60 ? "Normal" : "Slow");
-        setVoiceConfidence(telemetry.voiceConfidenceScore > 80 ? "Strong" : telemetry.voiceConfidenceScore > 50 ? "Moderate" : "Nervous");
-    }, [telemetry.speechPace, telemetry.voiceConfidenceScore]);
-
-    const generateQuestions = async () => {
-        if (!jobDescription) {
-            setNotice("Please paste a job description before generating questions.");
-            return;
-        }
-        setNotice(null);
-
-        try {
-            setLoading(true);
-
-            const bpResponse = await fetch("/api/job-intelligence", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    jdText: jobDescription,
-                    candidateIntelligence,
-                    sessionId: sessionId,
-                }),
-            });
-            const bpData = await bpResponse.json();
-            if (!bpData.success) throw new Error(typeof bpData.error === 'object' ? JSON.stringify(bpData.error) : bpData.error);
-            const fetchedBlueprint = bpData.blueprint;
-            setBlueprint(fetchedBlueprint);
-            setRole(fetchedBlueprint.role_classification);
-
-            // Phase 3: Start Interview Orchestration
-            const initialSession: InterviewSession = {
-                id: sessionId,
-                state: InterviewState.INTRODUCTION,
-                question_count: 0,
-                time_elapsed_seconds: 0,
-                candidate_performance_score: 50,
-                history: []
-            };
-
-            const qResponse = await fetch("/api/orchestration/next-question", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    session: initialSession,
-                    blueprint: fetchedBlueprint,
-                }),
-            });
-            const qData = await qResponse.json();
-            if (!qData.success) throw new Error(typeof qData.error === 'object' ? JSON.stringify(qData.error) : qData.error);
-
-            setQuestions([qData.nextQuestion.question_text]);
-            setQuestionMeta([{
-                question_type: qData.nextQuestion.question_type || "text",
-                coding_metadata: qData.nextQuestion.coding_metadata ?? null,
-            }]);
-            setCurrentQuestion(0);
-            setSession({ ...initialSession, state: qData.nextQuestion.current_state }); // Sync state
-            persistIssuedQuestion(0, qData.nextQuestion);
-
-        } catch (error: any) {
-            console.error("Orchestration Error:", error);
-            setFeedback("Failed to start orchestration: " + error.message);
-        } finally {
-            setLoading(false);
-        }
-    };
+    }, [telemetry.speechPace]);
 
 
     const nextQuestion = () => {
@@ -853,8 +642,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             const nextIdx = currentQuestion + 1;
             setCurrentQuestion(nextIdx);
             setAnswer(session.history[nextIdx]?.answer || "");
-            setFeedback(allEvaluations[nextIdx]?.semantic_analysis?.reasoning_quality || "");
-            setScore((allScores[nextIdx] ? allScores[nextIdx] * 10 : 0) + "/100");
+            setFeedback("");
         } else if (hasEvaluatedCurrent && pendingNextQuestion) {
             // Move to newly generated question
             const nextIndex = questions.length;
@@ -868,13 +656,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                 return copy;
             });
             setCurrentQuestion(nextIndex);
-            persistIssuedQuestion(nextIndex, pendingNextQuestion);
             setPendingNextQuestion(null);
-            setPendingNextState(null);
             setHasEvaluatedCurrent(false);
             setAnswer("");
             setFeedback("");
-            setScore("");
             setRetryAnswer(null);
             // NOTE: the countdown is interview-level (room duration). It must never
             // be reset per question, or a long interview ends after one question.
@@ -887,8 +672,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             const prevIdx = currentQuestion - 1;
             setCurrentQuestion(prevIdx);
             setAnswer(session.history[prevIdx]?.answer || "");
-            setFeedback(allEvaluations[prevIdx]?.semantic_analysis?.reasoning_quality || "");
-            setScore((allScores[prevIdx] ? allScores[prevIdx] * 10 : 0) + "/100");
+            setFeedback("");
         }
     };
     // Single interview-level countdown. It is only ever ticked down here; the
@@ -1017,15 +801,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     const buildLiveSnapshotRef = useRef<() => any>(() => null);
     buildLiveSnapshotRef.current = () => {
         if (!session) return null;
-                const confidenceVal = voiceConfidence === "Strong" ? 90 : voiceConfidence === "Moderate" ? 70 : 40;
-                
                 const speakingSeconds = telemetry.speakingSeconds;
                 const elapsedSeconds = interviewDurationSeconds > 0 && timeLeft !== null
                     ? Math.max(1, interviewDurationSeconds - timeLeft)
                     : Math.max(1, speakingSeconds);
 
                 const telemetryPayload = {
-                    overallConfidence: confidenceVal,
                     visualFocus: eyeContactScore ?? 0,
                     suspicionIndex: cheatingRisk === "High" ? 80 : 10,
                     phase: session.state,
@@ -1466,13 +1247,9 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
 
                             {/* Speech Stats */}
                             <div className="grid grid-cols-2 gap-4">
-                                <motion.div whileHover={{ y: -4, boxShadow: "0 0 20px rgba(0,255,135,0.15)" }} className="rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-5 shadow-[0_0_10px_rgba(0,255,135,0.03)] transition-all duration-300">
+                                <motion.div whileHover={{ y: -4, boxShadow: "0 0 20px rgba(0,255,135,0.15)" }} className="col-span-2 rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-5 shadow-[0_0_10px_rgba(0,255,135,0.03)] transition-all duration-300">
                                     <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70 drop-shadow-[0_0_5px_rgba(0,255,135,0.3)]">Pace</p>
                                     <h3 className="mt-2 text-xl font-bold tracking-tight">{speechPace}</h3>
-                                </motion.div>
-                                <motion.div whileHover={{ y: -4, boxShadow: "0 0 20px rgba(0,255,135,0.15)" }} className="rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-5 shadow-[0_0_10px_rgba(0,255,135,0.03)] transition-all duration-300">
-                                    <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70 drop-shadow-[0_0_5px_rgba(0,255,135,0.3)]">Confidence</p>
-                                    <h3 className="mt-2 text-xl font-bold tracking-tight">{voiceConfidence}</h3>
                                 </motion.div>
                                 <motion.div whileHover={{ y: -4, boxShadow: "0 0 20px rgba(0,255,135,0.15)" }} className="col-span-2 rounded-3xl glass-panel bg-brand-bg/40 border border-accent-green/10 p-5 shadow-[0_0_10px_rgba(0,255,135,0.03)] transition-all duration-300">
                                     <p className="text-xs font-bold uppercase tracking-wider text-brand-fg/70 drop-shadow-[0_0_5px_rgba(0,255,135,0.3)]">Filler Words Detected</p>
@@ -1512,6 +1289,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                                 <div className="flex-1 mt-4 min-h-[400px]">
                                     <RuntimeErrorBoundary fallbackMessage="The code editor experienced a fatal crash. Click Try Again.">
                                         <CodeEditorPanel
+                                            sessionId={sessionId}
                                             onTelemetryUpdate={handleTelemetryUpdate}
                                             onSubmit={evaluateCode}
                                             isEvaluating={evaluating}

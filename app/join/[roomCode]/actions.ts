@@ -1,11 +1,13 @@
 "use server";
 
 import { db } from "@/lib/db/adapters/postgres";
-import { candidateInvitations, roomCandidates, interviewRooms, candidates, interviewSessions } from "@/lib/db/schema";
-import { eq, and, inArray } from "drizzle-orm";
+import { auditTrail, candidateInvitations, roomCandidates, interviewRooms, candidates, interviewSessions } from "@/lib/db/schema";
+import { eq, and, inArray, sql } from "drizzle-orm";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { CONSENT_TEXT, CONSENT_VERSION } from "@/lib/interviewConsent";
 
-export async function joinRoomAction(roomCode: string, token: string) {
+export async function joinRoomAction(roomCode: string, token: string, consentVersion?: string): Promise<{ success: boolean; sessionId?: string; error?: string }> {
     try {
         const supabase = await createClient();
         const { data: { user } } = await supabase.auth.getUser();
@@ -16,6 +18,12 @@ export async function joinRoomAction(roomCode: string, token: string) {
 
         if (!token) {
             return { success: false, error: "Invalid invitation link. Missing token." };
+        }
+
+        // Checked here as well as on the page: no interview without consent to
+        // the wording the candidate was shown.
+        if (consentVersion !== CONSENT_VERSION) {
+            return { success: false, error: "Please refresh this page, read the consent text and tick the box to continue." };
         }
 
         // Verify token in candidateInvitations. `accepted` is allowed through as
@@ -33,7 +41,6 @@ export async function joinRoomAction(roomCode: string, token: string) {
         }
 
         const invite = invites[0];
-        const isReEntry = invite.status === 'accepted';
 
         if (invite.expiresAt && new Date(invite.expiresAt) < new Date()) {
             await db.update(candidateInvitations).set({ status: 'expired' }).where(eq(candidateInvitations.id, invite.id));
@@ -55,17 +62,39 @@ export async function joinRoomAction(roomCode: string, token: string) {
         }
         
         const room = rooms[0];
+        const requestHeaders = await headers();
+
+        // One transaction under one lock: a double click or a second tab waits
+        // here and then resumes the session the first one created.
+        return await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`join:${room.id}:${invite.candidateEmail.toLowerCase()}`}, 0))`);
+        const [freshInvite] = await tx.select({ status: candidateInvitations.status }).from(candidateInvitations).where(eq(candidateInvitations.id, invite.id));
+        if (!freshInvite || !['pending', 'accepted'].includes(freshInvite.status)) {
+            return { success: false, error: "Invitation not found, expired, or already used." };
+        }
+        const isReEntry = freshInvite.status === 'accepted';
+        const recordConsent = (candidate: string, sessionId: string) => tx.insert(auditTrail).values({
+            candidateId: candidate,
+            candidateEmail: invite.candidateEmail,
+            organizationId: room.organizationId,
+            roomId: room.id,
+            inviteId: invite.id,
+            action: 'interview_consent',
+            metadata: { sessionId, consentVersion: CONSENT_VERSION, consentText: CONSENT_TEXT },
+            ipAddress: requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || null,
+            userAgent: requestHeaders.get('user-agent')?.slice(0, 500) || null,
+        });
 
         // Ensure candidate exists in `candidates` table (create if not)
         let candidateId: string;
-        const existingCandidates = await db.select().from(candidates).where(
+        const existingCandidates = await tx.select().from(candidates).where(
             and(eq(candidates.email, invite.candidateEmail), eq(candidates.organizationId, room.organizationId))
         );
 
         if (existingCandidates.length > 0) {
             candidateId = existingCandidates[0].id;
         } else {
-            const newCandidate = await db.insert(candidates).values({
+            const newCandidate = await tx.insert(candidates).values({
                 email: invite.candidateEmail,
                 fullName: invite.candidateName,
                 organizationId: room.organizationId
@@ -75,7 +104,7 @@ export async function joinRoomAction(roomCode: string, token: string) {
 
         // Create Room Candidate (if they don't already exist for this room)
         let roomCandidateId: string;
-        const existingRoomCand = await db.select().from(roomCandidates).where(
+        const existingRoomCand = await tx.select().from(roomCandidates).where(
             and(eq(roomCandidates.roomId, room.id), eq(roomCandidates.candidateEmail, invite.candidateEmail))
         );
 
@@ -92,13 +121,13 @@ export async function joinRoomAction(roomCode: string, token: string) {
             // The invite flow always pre-creates this row, so this is the normal
             // path. Without these fields the recruiter's live SSE feed (which
             // filters on pipelineStatus) never shows the candidate.
-            await db.update(roomCandidates).set({
+            await tx.update(roomCandidates).set({
                 status: 'joined',
                 pipelineStatus: 'interview_in_progress',
                 joinedAt: existingRoomCand[0].joinedAt ?? new Date()
             }).where(eq(roomCandidates.id, roomCandidateId));
         } else {
-            const newRoomCand = await db.insert(roomCandidates).values({
+            const newRoomCand = await tx.insert(roomCandidates).values({
                 roomId: room.id,
                 candidateEmail: invite.candidateEmail,
                 candidateName: invite.candidateName,
@@ -114,17 +143,18 @@ export async function joinRoomAction(roomCode: string, token: string) {
         if (isReEntry) {
             const existingSessionId = existingRoomCand[0]?.sessionId;
             if (existingSessionId) {
-                const existingSessions = await db.select().from(interviewSessions).where(
+                const existingSessions = await tx.select().from(interviewSessions).where(
                     eq(interviewSessions.id, existingSessionId)
                 );
                 const existingSession = existingSessions[0];
                 if (existingSession && existingSession.status === "in_progress") {
-                    await db.update(roomCandidates).set({
+                    await tx.update(roomCandidates).set({
                         status: 'joined',
                         pipelineStatus: 'interview_in_progress',
                         joinedAt: existingRoomCand[0].joinedAt ?? new Date()
                     }).where(eq(roomCandidates.id, roomCandidateId));
 
+                    await recordConsent(candidateId, existingSession.id);
                     return { success: true, sessionId: existingSession.id };
                 }
                 if (existingSession && existingSession.status !== "in_progress") {
@@ -134,7 +164,7 @@ export async function joinRoomAction(roomCode: string, token: string) {
         }
 
         // Create Interview Session
-        const session = await db.insert(interviewSessions).values({
+        const session = await tx.insert(interviewSessions).values({
             candidateId,
             organizationId: room.organizationId,
             status: "in_progress",
@@ -143,17 +173,19 @@ export async function joinRoomAction(roomCode: string, token: string) {
         }).returning();
 
         // Update RoomCandidate with sessionId and mark invite as accepted
-        await db.update(roomCandidates).set({
+        await tx.update(roomCandidates).set({
             sessionId: session[0].id,
             status: 'joined',
             pipelineStatus: 'interview_in_progress',
             joinedAt: new Date()
         }).where(eq(roomCandidates.id, roomCandidateId));
-        await db.update(candidateInvitations).set({ status: 'accepted' }).where(eq(candidateInvitations.id, invite.id));
+        await tx.update(candidateInvitations).set({ status: 'accepted' }).where(eq(candidateInvitations.id, invite.id));
 
+        await recordConsent(candidateId, session[0].id);
         return { success: true, sessionId: session[0].id };
-    } catch (error: any) {
+        });
+    } catch (error) {
         console.error("Failed to join room:", error);
-        return { success: false, error: error.message || "Failed to join room" };
+        return { success: false, error: "We could not open your interview. Please try again." };
     }
 }

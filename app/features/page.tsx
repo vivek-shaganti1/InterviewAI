@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
+import Footer from "@/components/ui/Footer";
 import BackgroundEffects from "@/components/ui/BackgroundEffects";
 
 import AgentNetwork from "@/components/features-showcase/AgentNetwork";
@@ -43,15 +44,14 @@ export default function FeaturesPage() {
             transition={{ duration: 0.8, ease: "easeOut" }}
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-accent-green/20 bg-accent-green/10 px-4 py-1.5 text-xs text-accent-green shadow-[0_0_15px_rgba(0,255,135,0.15)] mb-8">
-              <span className="font-mono font-bold tracking-widest uppercase">The Next Evolution of Hiring</span>
+              <span className="font-mono font-bold tracking-widest uppercase">AI-led technical interviews</span>
             </div>
             
             <h1 className="text-5xl md:text-7xl font-black tracking-tighter mb-6 leading-[1.1]">
-              The World's First <br className="hidden md:block" />
-              <span className="bg-gradient-to-r from-accent-green via-emerald-300 to-teal-400 bg-clip-text text-transparent italic font-serif pr-2">Multi-Agent</span> Consensus Engine.
+              A <span className="bg-gradient-to-r from-accent-green via-emerald-300 to-teal-400 bg-clip-text text-transparent italic font-serif pr-2">Multi-Agent</span> Interview Panel.
             </h1>
             <p className="text-brand-fg/60 max-w-2xl mx-auto text-lg md:text-xl mb-16 leading-relaxed">
-              We replaced the brittle, bias-prone single interviewer with a distributed, high-availability intelligence mesh operating at edge speeds.
+              Several AI agents ask, score and cross-check each answer. A person on your team reads the result and decides.
             </p>
           </motion.div>
 
@@ -73,8 +73,8 @@ export default function FeaturesPage() {
         <section>
           <FadeInScroll>
             <div className="text-center mb-16">
-              <h2 className="text-3xl md:text-5xl font-black mb-4">Autonomous Pipeline</h2>
-              <p className="text-brand-fg/60 max-w-2xl mx-auto">From resume ingestion to final hiring recommendation with zero human intervention.</p>
+              <h2 className="text-3xl md:text-5xl font-black mb-4">From invitation to decision</h2>
+              <p className="text-brand-fg/60 max-w-2xl mx-auto">The AI runs the interview and writes a recommendation. A person makes the hiring decision.</p>
             </div>
             <PipelineJourney />
           </FadeInScroll>
@@ -84,8 +84,8 @@ export default function FeaturesPage() {
         <section>
           <FadeInScroll>
             <div className="text-center mb-16">
-              <h2 className="text-3xl md:text-5xl font-black mb-4">Modular Intelligence</h2>
-              <p className="text-brand-fg/60 max-w-2xl mx-auto">Explore the dedicated subsystems powering the InterviewAI core engine.</p>
+              <h2 className="text-3xl md:text-5xl font-black mb-4">What is inside</h2>
+              <p className="text-brand-fg/60 max-w-2xl mx-auto">The main parts of the product and what each one does.</p>
             </div>
             <ExpandableModules />
           </FadeInScroll>
@@ -95,14 +95,10 @@ export default function FeaturesPage() {
         <section className="grid lg:grid-cols-2 gap-12 items-center">
           <FadeInScroll>
             <div className="mb-10 lg:mb-0 pr-0 lg:pr-10">
-              <h2 className="text-3xl md:text-5xl font-black mb-6">Real-Time Telemetry</h2>
+              <h2 className="text-3xl md:text-5xl font-black mb-6">Integrity signals</h2>
               <p className="text-brand-fg/60 text-lg leading-relaxed mb-8">
-                Edge-based browser tracking continuously monitors eye movement, tab switching, and micro-expressions to flag potential integrity violations instantly with zero-latency streaming.
+                Software in the candidate&apos;s browser estimates where they are looking and notes tab switches, fullscreen exits and paste attempts. Flags are signals to review, not proof of cheating.
               </p>
-              <div className="flex items-center gap-4 text-sm font-mono text-accent-green uppercase tracking-widest border border-accent-green/20 bg-accent-green/5 px-4 py-2 rounded-lg w-fit">
-                <div className="w-2 h-2 rounded-full bg-accent-green animate-ping" />
-                Live Feed Active
-              </div>
             </div>
           </FadeInScroll>
           <FadeInScroll delay={0.2}>
@@ -116,9 +112,9 @@ export default function FeaturesPage() {
           </FadeInScroll>
           <FadeInScroll delay={0.2} className="order-1 lg:order-2">
             <div className="mb-10 lg:mb-0 pl-0 lg:pl-10">
-              <h2 className="text-3xl md:text-5xl font-black mb-6">Explainable AI Audit</h2>
+              <h2 className="text-3xl md:text-5xl font-black mb-6">Interview replay</h2>
               <p className="text-brand-fg/60 text-lg leading-relaxed mb-8">
-                Every score is backed by a transparent audit log. The interactive Replay Engine allows you to scrub the timeline and jump exactly to the moment the AI detected an issue.
+                Each score comes with the agents&apos; written comments. The replay timeline shows when events such as a tab switch happened during the interview.
               </p>
             </div>
           </FadeInScroll>
@@ -129,10 +125,10 @@ export default function FeaturesPage() {
           <FadeInScroll>
             <div className="text-center mb-16">
               <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/20 bg-blue-500/10 px-4 py-1.5 text-xs text-blue-400 mb-6">
-                <span className="font-mono font-bold tracking-widest uppercase">Enterprise Dashboard</span>
+                <span className="font-mono font-bold tracking-widest uppercase">Recruiter dashboard</span>
               </div>
-              <h2 className="text-3xl md:text-5xl font-black mb-4">Command Center for Scale</h2>
-              <p className="text-brand-fg/60 max-w-2xl mx-auto">Manage thousands of concurrent interviews globally from a single pane of glass.</p>
+              <h2 className="text-3xl md:text-5xl font-black mb-4">One place for your team</h2>
+              <p className="text-brand-fg/60 max-w-2xl mx-auto">Create rooms, invite candidates, compare results and record decisions.</p>
             </div>
             <RecruiterDashboardMock />
           </FadeInScroll>
@@ -153,7 +149,7 @@ export default function FeaturesPage() {
 
           <FadeInScroll>
             <div className="inline-flex items-center gap-2 rounded-full border border-accent-green/20 bg-accent-green/10 px-4 py-1.5 text-xs text-accent-green mb-8">
-              <span className="font-mono font-bold tracking-widest uppercase">Start Scaling Today</span>
+              <span className="font-mono font-bold tracking-widest uppercase">Get started</span>
             </div>
             
             <h2 className="text-5xl md:text-7xl font-black mb-6 tracking-tight">
@@ -162,13 +158,13 @@ export default function FeaturesPage() {
             </h2>
             
             <p className="text-xl md:text-2xl text-brand-fg/60 max-w-3xl mx-auto mb-12 leading-relaxed">
-              Deploy autonomous AI interview infrastructure, eliminate screening bottlenecks, and scale hiring globally.
+              Try the demo with sample data, or ask us to show you around.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
               <Link href="/contact">
                 <button className="px-10 py-5 bg-accent-green text-black font-bold rounded-full hover:bg-accent-emerald hover:scale-105 transition-all duration-300 shadow-[0_0_40px_-10px_rgba(0,255,135,0.6)] flex items-center gap-2">
-                  Book Enterprise Demo
+                  Ask for a demo
                   <ArrowRight size={20} />
                 </button>
               </Link>
@@ -182,6 +178,7 @@ export default function FeaturesPage() {
         </section>
 
       </div>
+      <Footer />
     </main>
   );
 }

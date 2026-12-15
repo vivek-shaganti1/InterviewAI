@@ -100,9 +100,9 @@ export default function Hero() {
         variants={itemVariants} 
         className="text-[10px] font-mono tracking-widest text-brand-fg/40 uppercase mb-5 flex gap-3.5 items-center justify-center cursor-default select-none"
       >
-        <span>/ VERCEL EDGE COMPATIBLE</span>
+        <span>/ Adaptive questions</span>
         <span className="h-1.5 w-1.5 rounded-full bg-accent-green/30" />
-        <span>/ LPU INFERENCE READY</span>
+        <span>/ Live coding</span>
       </motion.div>
 
       {/* Main Heading with Premium Typography (Pairing Bold Sans & Editorial Serif Italic) */}
@@ -124,7 +124,7 @@ export default function Hero() {
         variants={itemVariants}
         className="mt-8 max-w-2xl text-base md:text-lg leading-relaxed text-brand-fg/60 font-medium"
       >
-        Deploy a distributed Multi-Agent hiring panel that conducts adaptive technical interviews, catches cheating, and generates executive recruiter reports in real-time.
+        AI agents run an adaptive technical interview, score each answer, flag integrity signals and write a report. Your team makes the decision.
       </motion.p>
 
       {/* Action Buttons (Double-layered Premium CTAs) & Waitlist */}
@@ -151,7 +151,7 @@ export default function Hero() {
           </div>
           {waitlistCount !== null && (
             <p className="text-xs text-brand-fg/50 font-medium mt-1">
-              Join {waitlistCount} recruiters already on the waitlist
+              {waitlistCount} {waitlistCount === 1 ? "person" : "people"} on the waitlist
             </p>
           )}
         </form>

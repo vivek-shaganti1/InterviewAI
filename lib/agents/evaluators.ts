@@ -282,12 +282,11 @@ export async function runTelemetryAgent(telemetryData: any, cheatingSensitivity:
         risk = "Medium";
         anomalies.push(`Intermittent gaze drift: focus ${focus}%.`);
     }
-    const stressRaw = String(telemetryData?.stress_level ?? "Low");
-    const stress = (["Low", "Medium", "High"].includes(stressRaw) ? stressRaw : "Low") as "Low" | "Medium" | "High";
     return TelemetryAgentSchema.parse({
         focus_score: focus,
         cheating_risk: risk,
-        stress_level: stress,
+        // Not measured: nothing the camera reports is evidence of stress.
+        stress_level: "Unknown",
         confidence_trend: "Stable",
         behavioral_anomalies: anomalies,
     });

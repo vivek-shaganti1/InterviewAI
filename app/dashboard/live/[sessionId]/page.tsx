@@ -15,7 +15,6 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
     const [isAuditMode, setIsAuditMode] = useState(false);
     
     // Live Stats
-    const [confidence, setConfidence] = useState(100);
     const [focus, setFocus] = useState(100);
     const [cheating, setCheating] = useState(0);
     const [phase, setPhase] = useState("INTRODUCTION");
@@ -64,7 +63,6 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
                     }
                     if (res.data) {
                         const state = res.data;
-                        setConfidence(state.overallConfidence ?? 100);
                         setFocus(state.visualFocus ?? 100);
                         setCheating(state.suspicionIndex ?? 0);
                         setPhase(state.phase ?? "TECHNICAL");
@@ -164,20 +162,6 @@ export default function LiveCommandCenter({ params }: { params: Promise<{ sessio
                             <h3 className="text-sm font-semibold uppercase tracking-widest text-brand-fg/50 flex items-center gap-2 mb-4">
                                 <HeartPulse size={16} /> Candidate Telemetry
                             </h3>
-
-                            <div className="space-y-2">
-                                <div className="flex justify-between text-xs">
-                                    <span className="text-brand-fg/80">Overall Confidence</span>
-                                    <span className="font-mono">{confidence}%</span>
-                                </div>
-                                <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
-                                    <motion.div 
-                                        className="h-full bg-accent-green"
-                                        animate={{ width: `${confidence}%` }}
-                                        transition={{ ease: "linear", duration: 1 }}
-                                    />
-                                </div>
-                            </div>
 
                             <div className="space-y-2">
                                 <div className="flex justify-between text-xs">

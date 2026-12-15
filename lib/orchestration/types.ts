@@ -50,6 +50,6 @@ export interface InterviewSession {
     history: Array<{
         question: string;
         answer: string;
-        score: number; // 0-10
+        score: number | null; // 0-10, null when it could not be scored
     }>;
 }

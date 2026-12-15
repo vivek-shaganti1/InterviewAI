@@ -1,167 +1,68 @@
 # InterviewAI
 
-### Enterprise AI Hiring OS
+InterviewAI runs AI-led technical interviews. A recruiter creates a room for a role and invites candidates by email. AI agents ask questions and score the answers, and a person on the hiring team makes the decision.
 
-InterviewAI is a next-generation AI-powered hiring platform that conducts adaptive technical interviews, evaluates candidates in real time, detects suspicious behavior, and generates recruiter-ready hiring intelligence reports.
+Live site: https://interviewai.qzz.io
 
-Built to simulate a complete enterprise recruitment workflow, InterviewAI combines multi-agent AI orchestration, real-time assessment pipelines, candidate analytics, and executive hiring dashboards into a single platform.
+## What it does
 
----
+- Adaptive questions based on the job description and earlier answers
+- Spoken or typed answers, using the browser's own speech recognition
+- A coding round in Python, JavaScript, Java and C++, run against test cases
+- Gaze, tab-switch and paste signals, with short silent clips around flagged events
+- A scored report with an AI recommendation, PDF export and a replay timeline
+- Rooms, invitations, team roles and a decision audit trail for hiring teams
 
-## Features
+AI scores and integrity signals can be wrong. They are there to support a reviewer, not replace one.
 
-### AI Interview Engine
+## Stack
 
-- Adaptive technical questioning
-- Dynamic difficulty adjustment
-- Context-aware follow-up questions
-- Real-time response evaluation
-- Multi-round interview workflows
+| Part | Used |
+| --- | --- |
+| App | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Database, sign-in, file storage | Supabase, with Drizzle ORM |
+| AI | Groq (`openai/gpt-oss-120b`) |
+| Code execution | Judge0 |
+| Face and gaze tracking | MediaPipe, in the browser |
+| Email | Resend |
+| Rate limiting | Upstash Redis |
+| Hosting | Vercel |
 
-### RecruiterOS Dashboard
-
-- Enterprise command center
-- Candidate pipeline management
-- Interview room creation
-- Team management
-- Hiring intelligence dashboard
-
-### AI Evaluation System
-
-- Technical skill assessment
-- Communication scoring
-- Problem-solving analysis
-- Confidence estimation
-- Hiring recommendation engine
-
-### Anti-Cheating Detection
-
-- Behavioral anomaly tracking
-- Suspicious activity monitoring
-- Interview integrity scoring
-- Recruiter risk alerts
-
-### Executive Reports
-
-- Candidate dossiers
-- Hiring summaries
-- Evaluation breakdowns
-- Recruiter decision support
-- Automated report generation
-
----
-
-## Tech Stack
-
-### Frontend
-
-- Next.js 15
-- React
-- TypeScript
-- Tailwind CSS
-- Framer Motion
-
-### Backend
-
-- Next.js Server Actions
-- API Routes
-- Supabase
-
-### Database
-
-- PostgreSQL
-- Supabase
-
-### AI Infrastructure
-
-- OpenAI
-- Anthropic Claude
-- Gemini
-- Multi-Agent Architecture
-
-### Deployment
-
-- Vercel
-
----
-
-## Architecture
-
-InterviewAI follows a multi-agent architecture:
-
-Candidate → Interview Agent → Evaluation Agent → Analysis Agent → Recruiter Intelligence Layer → Hiring Decision
-
-Each layer contributes specialized reasoning and evaluation capabilities to create a complete hiring workflow.
-
----
-
-## Key Highlights
-
-- Enterprise-grade UI
-- Dark cyber aesthetic design
-- AI-powered recruiter workflow
-- Real-time analytics
-- Multi-agent decision making
-- Adaptive interview orchestration
-- Modern SaaS architecture
-- Production-ready deployment
-
----
-
-## Local Development
-
-Clone repository:
+## Setup
 
 ```bash
-git clone https://github.com/vivek-shaganti1/InterviewAI.git 
+git clone https://github.com/vivek-shaganti1/InterviewAI.git
+cd InterviewAI
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
-Install dependencies:
+Fill in `.env.local` before starting:
+
+| Variable | For |
+| --- | --- |
+| `NEXT_PUBLIC_APP_URL` | Address of the site, used in links |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase |
+| `DATABASE_URL` | Postgres connection |
+| `DB_PROVIDER` | Database adapter, normally `postgres` |
+| `GROQ_API_KEY` | AI |
+| `RESEND_API_KEY` | Email |
+| `FOUNDER_NOTIFY_EMAIL` | Receives contact form messages and waitlist notices |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Rate limiting |
+| `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` | Analytics, optional |
+| `NEXT_PUBLIC_SENTRY_DSN` | Error reports, optional |
+
+The database schema is in `lib/db/schema.ts` and the migrations are in `drizzle/`.
+
+## Tests and checks
 
 ```bash
-npm install 
+npm test
+npm run lint
+npx tsc --noEmit
 ```
 
-Configure environment variables:
+## Documentation
 
-```env
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-DATABASE_URL=
-OPENAI_API_KEY=
-RESEND_API_KEY=
-```
-
-Run locally:
-
-```bash
-npm run dev 
-```
-
-Build production:
-
-```bash
-npm run build 
-```
-
----
-
-## Future Roadmap
-
-- Voice interviews
-- Live coding interviews
-- Resume intelligence
-- AI interviewer avatars
-- Hiring prediction models
-- Enterprise integrations
-- Interview replay analytics
-- Custom recruiter agents
-
----
-
-## Author
-
-Vivek Shaganti
-
-Building intelligent systems that transform recruitment through AI.
+Product documentation is at [/docs](https://interviewai.qzz.io/docs). The files in the `docs/` folder are working notes from earlier stages and may be out of date.

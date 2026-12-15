@@ -47,9 +47,9 @@ export default function ReportsPage() {
       <div className="glass-panel p-4 rounded-2xl border border-accent-green/20 bg-accent-green/5 flex items-start gap-3">
         <AlertCircle size={20} className="text-accent-green shrink-0 mt-0.5" />
         <div className="text-sm">
-          <p className="font-semibold text-accent-green mb-1">LaTeX Compilation Engine Active</p>
+          <p className="font-semibold text-accent-green mb-1">Generated on our own servers</p>
           <p className="text-brand-fg/70">
-            Reports are compiled into single-page PDF dossiers with pdfLaTeX via an external compilation service. The output includes rendered chart images, telemetry data, and AI consensus recommendations.
+            Each PDF contains the charts, proctoring data and AI recommendation for one interview. Report data is not sent to an outside service to make the PDF. Anything that was not recorded is shown as &quot;Not measured&quot;.
           </p>
         </div>
       </div>

@@ -15,7 +15,8 @@ import {
     interviewRooms,
     roomCandidates,
     agentConsensusLogs,
-    candidateMemoryStates
+    candidateMemoryStates,
+    replayEvents
 } from "@/lib/db/schema";
 
 function tallyVotes(votes: (string | null)[]): Record<string, number> {
@@ -116,7 +117,7 @@ export async function POST(req: Request) {
 
         // 1 & 2. Every input to the decision, in one round of parallel queries
         // (these were nine sequential round trips).
-        const [sessionRes, candidateRes, resumeRes, allEvaluations, allCoding, telemetry, integritySummaryRes, roomRes, orgRes, consensusLogs, memoryRows] = await Promise.all([
+        const [sessionRes, candidateRes, resumeRes, allEvaluations, allCoding, telemetry, integritySummaryRes, roomRes, orgRes, consensusLogs, memoryRows, monitorRows] = await Promise.all([
             dbClient.select().from(interviewSessions).where(eq(interviewSessions.id, sessionId)).limit(1),
             dbClient.select().from(candidates).where(eq(candidates.id, candidateId)).limit(1),
             dbClient.select().from(candidateResumes).where(eq(candidateResumes.candidateId, candidateId)).limit(1),
@@ -138,6 +139,10 @@ export async function POST(req: Request) {
                 .from(candidateMemoryStates)
                 .where(and(eq(candidateMemoryStates.sessionId, sessionId), gt(candidateMemoryStates.iteration, 0)))
                 .orderBy(desc(candidateMemoryStates.iteration))
+                .limit(1),
+            // Sent by the interview page as soon as monitoring starts.
+            dbClient.select({ id: replayEvents.id }).from(replayEvents)
+                .where(and(eq(replayEvents.sessionId, sessionId), eq(replayEvents.eventType, "entered_fullscreen")))
                 .limit(1),
         ]);
         if (sessionRes.length === 0) return NextResponse.json({ error: "Session not found" }, { status: 404 });
@@ -164,7 +169,13 @@ export async function POST(req: Request) {
         const hasEvidence = evaluations.length > 0 || coding.length > 0;
 
         // 3. Compute mathematical metrics
-        const integrityScore = integritySummaryRes.length > 0 ? integritySummaryRes[0].integrityScore : 100;
+        // "Monitored with no violations" is a clean 100. "Never monitored" is not
+        // a score at all: it stays null, is left out of the total, and is shown
+        // to the hiring team as not checked.
+        const wasMonitored = integritySummaryRes.length > 0 || telemetry.length > 0 || monitorRows.length > 0;
+        const integrityScore: number | null = integritySummaryRes.length > 0
+            ? integritySummaryRes[0].integrityScore
+            : wasMonitored ? 100 : null;
 
         const techScores = evaluations.map(e => e.technicalScore);
         const avgTechScore = techScores.length > 0 ? (techScores.reduce((a, b) => a + b, 0) / techScores.length) * 10 : 0;
@@ -198,9 +209,7 @@ export async function POST(req: Request) {
             { value: clamp100(avgTechScore),         weight: 0.40, present: evaluations.length > 0 },
             { value: clamp100(avgCodingScore),       weight: 0.30, present: coding.length > 0 },
             { value: clamp100(avgCommScore),         weight: 0.10, present: evaluations.length > 0 },
-            // No integrity summary means no violations were recorded, which is a
-            // genuine clean signal rather than a missing measurement.
-            { value: clamp100(integrityScore),       weight: 0.10, present: true },
+            { value: clamp100(integrityScore ?? 0),  weight: 0.10, present: integrityScore !== null },
             { value: clamp100(avgFocusScore),        weight: 0.05, present: telemetry.length > 0 },
             { value: clamp100(avgAuthenticityScore), weight: 0.05, present: evaluations.length > 0 },
         ];
@@ -247,8 +256,8 @@ export async function POST(req: Request) {
                 technical: avgTechScore,
                 coding: avgCodingScore,
                 communication: avgCommScore,
-                integrity: integrityScore,
-                focus: avgFocusScore,
+                integrity: integrityScore ?? "not checked (monitoring did not run)",
+                focus: telemetry.length > 0 ? avgFocusScore : "not checked (no camera data)",
                 professionalism: avgAuthenticityScore
             },
             calibrationProfile,
@@ -261,7 +270,7 @@ export async function POST(req: Request) {
                 behavioral_agent_notes: consensusLogs.map(l => l.behavioralAgentNotes).filter(Boolean).slice(-5),
                 memory_agent_profile: memoryProfile(memoryRows[0]?.compressedState),
                 integrity_agent: {
-                    integrity_score: integrityScore,
+                    integrity_score: integrityScore ?? "not checked",
                     high_risk_telemetry_frames: telemetry.filter(t => t.cheatingRisk === "High" || t.readingSuspicion).length,
                     telemetry_frames: telemetry.length,
                 },
@@ -276,6 +285,8 @@ ${JSON.stringify(contextData, null, 2)}
 CRITICAL REQUIREMENT:
 The candidate may have abandoned or completed only part of the interview. Do NOT evaluate, estimate, or hallucinate strengths, weaknesses, or recommendations for parts of the interview that the candidate did not perform. Base your summary, strengths, weaknesses, and decisions STRICTLY on the submitted_answers evidence list. If only one answer was submitted, evaluate only that single answer.
 Weigh agent_panel as corroborating evidence: the recruiter agent's per-answer votes, the memory agent's verified and weak domains and contradictions, and the integrity agent's signals. Mention in the executive summary where the agents agree or disagree with the weighted scores.
+
+Anything marked "not checked" was not measured. Do not treat it as good or bad; say it was not checked.
 
 Return strictly valid JSON matching this structure:
 {
@@ -364,7 +375,12 @@ Return strictly valid JSON matching this structure:
         // 5. Save Decision & mark the session completed atomically. These were two
         // independent statements, so a failure between them left a session that the
         // UI reported as completed with no decision row (or vice versa).
-        await dbClient.transaction(async (tx) => {
+        const finalized = await dbClient.transaction(async (tx) => {
+            // Two tabs finishing together: only the first one writes.
+            const [current] = await tx.select({ status: interviewSessions.status }).from(interviewSessions)
+                .where(eq(interviewSessions.id, sessionId)).for("update");
+            if (current?.status === "completed") return false;
+
             await tx.insert(hiringDecisions).values({
                 sessionId,
                 candidateId,
@@ -382,7 +398,7 @@ Return strictly valid JSON matching this structure:
                     coding: avgCodingScore,
                     communication: avgCommScore,
                     integrity: integrityScore,
-                    focus: avgFocusScore,
+                    focus: telemetry.length > 0 ? avgFocusScore : null,
                     professionalism: avgAuthenticityScore,
                     overall: finalOverallScore
                 },
@@ -412,7 +428,9 @@ Return strictly valid JSON matching this structure:
                     completedAt: new Date(),
                 })
                 .where(eq(roomCandidates.sessionId, sessionId));
+            return true;
         });
+        if (!finalized) return NextResponse.json({ success: true, alreadyCompleted: true });
 
         // 6. Send emails after the response: the candidate's browser waits on
         // this route before showing the finished screen, and email delivery

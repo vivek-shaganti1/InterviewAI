@@ -8,6 +8,10 @@ import { getSessionNotes, addCandidateNote } from "@/app/enterprise/actions/note
 import { RecruiterNoteData, TelemetryData } from "@/lib/db/interfaces/database.interface";
 import { getReplaySessionAction } from "@/app/actions/replay";
 import { BackButton } from "@/components/ui/BackButton";
+import { ATTENTION_EVENT_LABELS, NOT_MEASURED } from "@/lib/reporting/metrics";
+
+/** A camera reading older than this says nothing about the current moment. */
+const FOCUS_READING_MAX_AGE_SECONDS = 30;
 
 export default function ReplayEnginePage({ params }: { params: Promise<{ sessionId: string }> }) {
     const { sessionId } = use(params);
@@ -101,7 +105,7 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
         const timeSec = toRelativeSeconds(e.eventTimestamp);
         
         let type = "system";
-        if (e.eventType.includes("switch") || e.eventType.includes("exit") || e.eventType.includes("copy") || e.eventType.includes("paste")) {
+        if (e.eventType.includes("switch") || e.eventType.includes("exit") || e.eventType.includes("copy") || e.eventType.includes("paste") || e.eventType in ATTENTION_EVENT_LABELS) {
             type = "telemetry";
         } else if (e.eventType.includes("code") || e.eventType.includes("coding")) {
             type = "code";
@@ -113,7 +117,8 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
             time: timeSec,
             timestamp: `${Math.floor(timeSec / 60)}:${(timeSec % 60).toString().padStart(2, '0')}`,
             type,
-            msg: e.metadata?.message || e.eventType.replace(/_/g, ' '),
+            eventType: e.eventType,
+            msg: ATTENTION_EVENT_LABELS[e.eventType] || e.metadata?.message || e.eventType.replace(/_/g, ' '),
             alert: type === "telemetry" || e.eventType.includes("exit") || e.eventType.includes("warning"),
             highlight: e.eventType.includes("completed") || e.eventType.includes("started")
         };
@@ -130,49 +135,37 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
     // Calculate visible events based on scrub time
     const visibleEvents = replayEvents.filter(e => e.time <= currentTime);
     
-    // Find closest telemetry record to scrub time
-    let focus = 95;
-    let confidence = 85;
-    
-    if (telemetry.length > 0) {
-        // Map stressLevel to confidence
-        const getConfidenceFromStress = (stress: string) => {
-            if (stress === 'High') return 40;
-            if (stress === 'Medium') return 70;
-            return 90;
-        };
-
-        // Distribute telemetry records evenly over the duration of the interview
-        const index = Math.min(
-            telemetry.length - 1,
-            Math.floor((currentTime / maxTime) * telemetry.length)
-        );
-        const record = telemetry[index];
-        if (record) {
-            focus = record.focusScore;
-            confidence = getConfidenceFromStress(record.stressLevel);
+    // Seconds into the interview for a stored row, or null when it has no usable time.
+    const secondsOf = (raw: unknown): number | null => {
+        if (!raw || sessionStartMs === null) return null;
+        const seconds = (new Date(raw as string).getTime() - sessionStartMs) / 1000;
+        return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+    };
+    const latestAt = <T,>(rows: T[], timeOf: (row: T) => unknown): { row: T; seconds: number } | null => {
+        let best: { row: T; seconds: number } | null = null;
+        for (const row of rows) {
+            const seconds = secondsOf(timeOf(row));
+            if (seconds !== null && seconds <= currentTime && (!best || seconds >= best.seconds)) best = { row, seconds };
         }
-    }
+        return best;
+    };
 
-    // Live synced audio transcript stream based on evaluations
-    let activeQuestion = "Welcome. The candidate is introducing themselves.";
-    let activeAnswer = "[Awaiting candidate response...]";
-    
-    if (evaluations.length > 0) {
-        const index = Math.min(
-            evaluations.length - 1,
-            Math.floor((currentTime / maxTime) * evaluations.length)
-        );
-        const currentEval = evaluations[index];
-        if (currentEval) {
-            activeQuestion = currentEval.question;
-            activeAnswer = currentEval.answer;
-        }
-    }
+    // Focus at the scrub position, only if the camera took a reading around then.
+    const reading = latestAt(telemetry, (t) => t.timestamp);
+    const focus: number | null =
+        reading && currentTime - reading.seconds <= FOCUS_READING_MAX_AGE_SECONDS && typeof reading.row.focusScore === "number"
+            ? reading.row.focusScore
+            : null;
+    const lookedAway = visibleEvents.filter((e) => e.eventType === "gaze_away_sustained");
+    const lastLookedAway = lookedAway[lookedAway.length - 1];
 
-    // Live synced code attempts
-    const activeCode = codingAttempts[0]?.sourceCode || "// Code sandbox loading...";
-    const activeLanguage = codingAttempts[0]?.language || "javascript";
+    // The answer submitted most recently at the scrub position. Without stored
+    // times the answers are listed instead of being placed at a guessed moment.
+    const answersTimed = evaluations.length > 0 && evaluations.every((e) => secondsOf(e.createdAt) !== null);
+    const currentAnswer = answersTimed ? latestAt(evaluations, (e) => e.createdAt)?.row : null;
+    const shownAnswers = answersTimed ? (currentAnswer ? [currentAnswer] : []) : evaluations;
+
+    const attempt = latestAt(codingAttempts, (c) => c.createdAt)?.row ?? null;
 
     if (loading) {
         return (
@@ -193,10 +186,10 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                 <div className="flex justify-between items-center bg-black/40 p-5 rounded-3xl border border-white/5">
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-3">
-                            Interview Replay Engine - {candidateData?.fullName || "Sarah Connor"}
+                            Interview Replay Engine - {candidateData?.fullName || "Unknown candidate"}
                             <span className="px-3 py-1 rounded-full bg-accent-green/20 text-accent-green text-xs font-mono tracking-widest uppercase">Archive</span>
                         </h1>
-                        <p className="text-xs text-brand-fg/50 font-mono mt-1">Session: {sessionId} ({sessionData?.roleAppliedFor || "Software Engineer"})</p>
+                        <p className="text-xs text-brand-fg/50 font-mono mt-1">Session: {sessionId} ({sessionData?.roleAppliedFor || "Role not recorded"})</p>
                     </div>
                 </div>
 
@@ -216,33 +209,47 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
                                 {/* Webcam Simulator with audio transcript sync */}
                                 <div className="w-full md:w-1/2 border-b md:border-b-0 md:border-r border-white/10 flex flex-col bg-black/40 p-6 relative justify-between">
                                     <div className="flex justify-between items-start">
-                                        <span className="text-[10px] text-accent-green bg-accent-green/10 border border-accent-green/20 px-2 py-0.5 rounded font-mono uppercase tracking-widest">Webcam Feed</span>
+                                        <span className="text-[10px] text-accent-green bg-accent-green/10 border border-accent-green/20 px-2 py-0.5 rounded font-mono uppercase tracking-widest">Candidate</span>
                                         <Mic size={18} className="text-white/40 animate-pulse" />
                                     </div>
                                     <div className="my-8 flex items-center justify-center flex-1">
                                         <div className="w-24 h-24 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/20">
-                                            {candidateData?.fullName?.split(" ").map((n: string) => n[0]).join("") || "SC"}
+                                            {candidateData?.fullName?.split(" ").map((n: string) => n[0]).join("") || "?"}
                                         </div>
                                     </div>
                                     <div className="text-xs font-mono text-brand-fg/70 bg-black/60 p-4 rounded-xl border border-white/5 space-y-2">
-                                        <div className="text-[9px] uppercase tracking-widest text-brand-fg/40 font-bold">Candidate Audio (Live Sync):</div>
-                                        <div className="text-white font-sans italic">"{activeAnswer}"</div>
+                                        <div className="text-[9px] uppercase tracking-widest text-brand-fg/40 font-bold">
+                                            {answersTimed ? "Latest submitted answer" : "Submitted answers"}
+                                        </div>
+                                        <div className="max-h-[160px] overflow-y-auto space-y-3 font-sans">
+                                            {shownAnswers.length === 0 && (
+                                                <div className="text-brand-fg/50 italic">
+                                                    {evaluations.length === 0 ? "No answers were recorded in this session." : "No answer submitted yet at this point."}
+                                                </div>
+                                            )}
+                                            {shownAnswers.map((e, i) => (
+                                                <div key={i}>
+                                                    <div className="text-brand-fg/50">{e.question}</div>
+                                                    <div className="text-white italic">&ldquo;{e.answer}&rdquo;</div>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
                                 </div>
 
                                 {/* Code Editor Simulator */}
                                 <div className="w-full md:w-1/2 bg-[#1b1c24] p-6 text-xs font-mono text-gray-300 relative flex flex-col justify-between">
                                     <div className="flex justify-between items-center border-b border-white/5 pb-2 mb-4">
-                                        <span className="text-[10px] text-purple-400 font-bold uppercase tracking-widest">Coding Sandbox ({activeLanguage})</span>
+                                        <span className="text-[10px] text-purple-400 font-bold uppercase tracking-widest">Coding Sandbox{attempt ? ` (${attempt.language})` : ""}</span>
                                         <span className="w-2 h-2 rounded-full bg-purple-500 animate-pulse" />
                                     </div>
                                     
                                     <div className="flex-1 overflow-y-auto max-h-[220px] font-mono leading-relaxed text-gray-200">
-                                        {codingAttempts.length > 0 ? (
-                                            <pre className="whitespace-pre-wrap">{activeCode}</pre>
+                                        {attempt ? (
+                                            <pre className="whitespace-pre-wrap">{attempt.sourceCode}</pre>
                                         ) : (
                                             <div className="flex items-center justify-center h-full text-brand-fg/20 italic">
-                                                No code was submitted in this session.
+                                                {codingAttempts.length > 0 ? "No code submitted yet at this point." : "No code was submitted in this session."}
                                             </div>
                                         )}
                                     </div>
@@ -307,13 +314,15 @@ export default function ReplayEnginePage({ params }: { params: Promise<{ session
 
                                 <div className="flex gap-4">
                                     <div className="text-right">
-                                        <div className="text-[10px] uppercase text-brand-fg/50 tracking-widest mb-1">Confidence</div>
-                                        <div className="font-mono text-lg text-white">{confidence.toFixed(0)}%</div>
+                                        <div className="text-[10px] uppercase text-brand-fg/50 tracking-widest mb-1">Looked Away</div>
+                                        <div className="font-mono text-lg text-white">
+                                            {lastLookedAway ? `${lookedAway.length}x, last ${lastLookedAway.timestamp}` : telemetry.length > 0 ? "None so far" : NOT_MEASURED}
+                                        </div>
                                     </div>
                                     <div className="h-10 w-[1px] bg-white/10" />
                                     <div className="text-right">
                                         <div className="text-[10px] uppercase text-brand-fg/50 tracking-widest mb-1">Focus</div>
-                                        <div className={`font-mono text-lg ${focus < 50 ? 'text-amber-500' : 'text-white'}`}>{focus.toFixed(0)}%</div>
+                                        <div className={`font-mono text-lg ${focus !== null && focus < 50 ? 'text-amber-500' : 'text-white'}`}>{focus === null ? NOT_MEASURED : `${focus.toFixed(0)}%`}</div>
                                     </div>
                                 </div>
                             </div>

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Play, Pause, AlertTriangle, CheckCircle, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle, ShieldAlert } from "lucide-react";
 
 type TimelineEvent = {
   id: string;
@@ -16,12 +16,12 @@ type TimelineEvent = {
 };
 
 const events: TimelineEvent[] = [
-  { id: "e1", time: "00:14", seconds: 14, label: "Normal Baseline", reason: "Candidate established baseline metrics.", impact: "None", metric: "Confidence: 95%", type: "normal" },
-  { id: "e2", time: "01:43", seconds: 103, label: "Confidence Drop", reason: "Speech hesitation detected on system design question.", impact: "-3 Behavioral Score", metric: "Confidence: 87%", type: "warning" },
-  { id: "e3", time: "02:18", seconds: 138, label: "Eye Contact Warning", reason: "Gaze diverted to secondary monitor for 4 seconds.", impact: "-5 Integrity Score", metric: "Focus: 72%", type: "critical" },
-  { id: "e4", time: "03:31", seconds: 211, label: "Tab Switch Detected", reason: "Browser lost focus.", impact: "-10 Integrity Score", metric: "Risk: HIGH", type: "critical" },
-  { id: "e5", time: "04:12", seconds: 252, label: "Recovered", reason: "Candidate returned to active window and resumed coding.", impact: "+2 Focus Score", metric: "Focus: 92%", type: "success" },
-  { id: "e6", time: "05:44", seconds: 344, label: "Final Recommendation", reason: "Consensus reached among all 5 agents.", impact: "None", metric: "Result: HIRE", type: "success" },
+  { id: "e1", time: "00:14", seconds: 14, label: "Interview started", reason: "First question asked.", impact: "None", metric: "Focus: 95%", type: "normal" },
+  { id: "e2", time: "01:43", seconds: 103, label: "Answer scored", reason: "The agents scored a system design answer.", impact: "Scores added", metric: "Focus: 93%", type: "normal" },
+  { id: "e3", time: "02:18", seconds: 138, label: "Looked away", reason: "Gaze was off the screen for 4 seconds.", impact: "Clip saved", metric: "Focus: 72%", type: "warning" },
+  { id: "e4", time: "03:31", seconds: 211, label: "Tab switch", reason: "The candidate left the interview tab.", impact: "Integrity lowered", metric: "For review", type: "critical" },
+  { id: "e5", time: "04:12", seconds: 252, label: "Returned", reason: "The candidate came back to the interview tab.", impact: "None", metric: "Focus: 92%", type: "success" },
+  { id: "e6", time: "05:44", seconds: 344, label: "Interview submitted", reason: "The report is ready for the hiring team.", impact: "None", metric: "AI label: Hire", type: "success" },
 ];
 
 export default function ReplayTimeline() {
@@ -52,12 +52,9 @@ export default function ReplayTimeline() {
     <div className="w-full dark:bg-black/40 bg-black/5 backdrop-blur-md rounded-3xl border dark:border-white/10 border-black/10 p-8">
       <div className="flex justify-between items-center mb-12">
         <div className="flex items-center gap-4">
-          <button className="w-10 h-10 rounded-full dark:bg-white/10 bg-black/10 flex items-center justify-center hover:bg-white/20 transition-colors">
-            <Play size={16} className="dark:text-white text-black ml-1" />
-          </button>
           <div>
-            <h4 className="text-sm font-bold dark:text-white text-black uppercase tracking-widest font-mono">Replay Engine</h4>
-            <div className="text-xs text-brand-fg/50 font-mono mt-0.5">Scrub timeline to inspect AI reasoning</div>
+            <h4 className="text-sm font-bold dark:text-white text-black uppercase tracking-widest font-mono">Example timeline</h4>
+            <div className="text-xs text-brand-fg/50 font-mono mt-0.5">Sample data. Hover over a point to read it.</div>
           </div>
         </div>
       </div>

@@ -1,11 +1,10 @@
 export default function CandidateExperiencePage() {
   const steps = [
-    ["Join", "The candidate opens the invite link or enters a room code at /join. No account is required to sit an interview."],
-    ["Resume upload", "A text-based PDF up to 10 MB. Text is extracted, then parsed into structured skills, projects, and experience. If parsing fails the candidate is told — the interview never proceeds on an unparsed resume."],
-    ["Device check", "Camera and microphone permissions are requested up front so the session is not interrupted later."],
-    ["Adaptive interview", "Phases move through resume, technical, system design, and behavioural. Difficulty follows the candidate's performance — strong answers escalate, weak answers get probed."],
-    ["Coding round", "Problems are solved in an in-browser Monaco editor and executed server-side against test cases. Language, runtime, and output are captured with the submission."],
-    ["Wrap-up", "Answers are scored across technical depth, communication, architecture, confidence, authenticity, leadership, and reasoning."],
+    ["Join", "The candidate opens the link in the invitation email and signs in, or creates an account, with the invited email address."],
+    ["Device check", "Camera and microphone access is checked before the interview starts, and the candidate is asked to consent to proctoring."],
+    ["Adaptive interview", "Questions cover experience, technical skills, behaviour and system design, depending on the length. Answers can be spoken or typed. Difficulty follows the candidate's performance."],
+    ["Coding round", "If the room includes one, problems are solved in an in-browser editor and run on Judge0 against test cases, in Python, JavaScript, Java or C++."],
+    ["Wrap-up", "The interview is submitted to the hiring team, who review it and contact the candidate. Candidates are not shown their scores."],
   ];
 
   return (
@@ -37,19 +36,21 @@ export default function CandidateExperiencePage() {
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold text-white">Interruptions and connection loss</h2>
         <p className="text-gray-400 leading-relaxed">
-          Session state is persisted continuously. If the connection drops, the candidate resumes at
-          the same question with the same elapsed context rather than restarting. A recruiter can
-          also pause a room, which blocks further input until it is resumed.
+          Each answer is saved when it is scored. If the connection drops, the candidate can open the
+          invitation link again and continue from the saved answers, as long as the invitation and
+          room are still open. Text that was not submitted may be lost. A recruiter can also pause a
+          room, which stops new questions and scoring until it is resumed.
         </p>
       </section>
 
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold text-white">What is recorded</h2>
         <p className="text-gray-400 leading-relaxed">
-          Transcripts, code submissions, and behavioural telemetry are stored against the session and
-          scoped to the organisation that owns the room. Resume text sent for analysis has contact
-          details, raw text, and identifiers removed first — the model receives skills, projects, and
-          experience only.
+          Answers, code submissions and activity records are stored with the session for the
+          organisation that owns the room. Short silent webcam clips are stored only around flagged
+          events. When a resume is added, its full text is sent to the AI provider once to be read;
+          later questions use the skills, projects and experience found in it. See the{" "}
+          <a href="/privacy" className="text-[#00ff87] underline">privacy page</a> for details.
         </p>
       </section>
     </div>

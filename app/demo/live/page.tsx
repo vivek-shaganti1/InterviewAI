@@ -9,11 +9,11 @@ export default function DemoLiveMonitoringPage() {
     
     useEffect(() => {
         const stream = [
-            { t: 1000, e: { time: "14:02:11", msg: "Candidate connected WebRTC stream.", type: "info" as const } },
-            { t: 3000, e: { time: "14:02:14", msg: "Technical Agent deployed: React Hooks Architecture.", type: "info" as const } },
-            { t: 6000, e: { time: "14:02:17", msg: "Candidate eye tracking lost. Suspicion flag +1.", type: "alert" as const } },
-            { t: 8000, e: { time: "14:02:19", msg: "Candidate recovered visual focus.", type: "success" as const } },
-            { t: 12000, e: { time: "14:02:23", msg: "Perfect system design response detected.", type: "success" as const } },
+            { t: 1000, e: { time: "14:02:11", msg: "Candidate started the interview.", type: "info" as const } },
+            { t: 3000, e: { time: "14:02:14", msg: "Question asked: React hooks.", type: "info" as const } },
+            { t: 6000, e: { time: "14:02:17", msg: "Candidate looked away from the screen. Flagged for review.", type: "alert" as const } },
+            { t: 8000, e: { time: "14:02:19", msg: "Candidate is looking at the screen again.", type: "success" as const } },
+            { t: 12000, e: { time: "14:02:23", msg: "System design answer scored.", type: "success" as const } },
         ];
 
         stream.forEach(({t, e}) => {
@@ -30,11 +30,11 @@ export default function DemoLiveMonitoringPage() {
                 <header className="flex items-center justify-between border-b border-white/10 pb-4">
                     <div className="flex items-center gap-3">
                         <Activity className="text-red-500 animate-pulse" size={24} />
-                        <h1 className="text-2xl font-bold tracking-tight">Live Command Center</h1>
-                        <span className="px-3 py-1 bg-red-500/20 text-red-500 rounded-full text-xs font-bold uppercase tracking-widest border border-red-500/30">Live Demo</span>
+                        <h1 className="text-2xl font-bold tracking-tight">Example interview</h1>
+                        <span className="px-3 py-1 bg-red-500/20 text-red-500 rounded-full text-xs font-bold uppercase tracking-widest border border-red-500/30">Sample data</span>
                     </div>
                     <div className="text-xs font-mono text-brand-fg/40 uppercase">
-                        SESSION ID: DEMO-9912-LIVE
+                        Not a real candidate
                     </div>
                 </header>
 
@@ -43,7 +43,7 @@ export default function DemoLiveMonitoringPage() {
                     <div className="col-span-2 glass-panel p-1 rounded-[24px] border border-white/10 bg-black overflow-hidden relative h-[500px]">
                         <div className="absolute inset-0 bg-brand-bg/80 flex flex-col items-center justify-center">
                             <Video size={48} className="text-brand-fg/20 mb-4" />
-                            <p className="font-mono text-brand-fg/40 tracking-widest text-sm uppercase">Simulated WebRTC Video Stream</p>
+                            <p className="font-mono text-brand-fg/40 tracking-widest text-sm uppercase">Illustration only. No video.</p>
                             
                             {/* Bounding Box Simulation */}
                             <motion.div 
@@ -51,7 +51,7 @@ export default function DemoLiveMonitoringPage() {
                                 transition={{ repeat: Infinity, duration: 4, ease: "linear" }}
                                 className="absolute w-48 h-64 border-2 border-accent-green/50 rounded-lg top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
                             >
-                                <div className="absolute -top-6 left-0 text-[10px] font-mono text-accent-green bg-accent-green/10 px-2 py-0.5 rounded">Face Tracking: ACTIVE</div>
+                                <div className="absolute -top-6 left-0 text-[10px] font-mono text-accent-green bg-accent-green/10 px-2 py-0.5 rounded">Face visible</div>
                             </motion.div>
                         </div>
                     </div>
@@ -59,7 +59,7 @@ export default function DemoLiveMonitoringPage() {
                     {/* AI Event Stream */}
                     <div className="glass-panel p-6 rounded-[24px] border border-white/10 flex flex-col h-[500px]">
                         <div className="flex items-center justify-between mb-4 pb-4 border-b border-white/10">
-                            <h2 className="text-sm font-bold uppercase tracking-widest text-brand-fg/70">Orchestration Stream</h2>
+                            <h2 className="text-sm font-bold uppercase tracking-widest text-brand-fg/70">Event list</h2>
                             <BrainCircuit size={16} className="text-accent-green" />
                         </div>
                         
@@ -80,7 +80,7 @@ export default function DemoLiveMonitoringPage() {
                                 </motion.div>
                             ))}
                             {events.length === 0 && (
-                                <div className="text-center text-brand-fg/30 text-xs py-10 font-mono">Waiting for orchestration events...</div>
+                                <div className="text-center text-brand-fg/30 text-xs py-10 font-mono">Sample events will appear here.</div>
                             )}
                         </div>
                     </div>

@@ -19,7 +19,9 @@ export async function generateNextQuestion(
 
         // 1. Question Count Enforcer
         const questionLimit = roomConfig?.questionCount ?? 10;
-        if (historyLength >= questionLimit) {
+        // The last slot is the closing question. Its answer is not scored, so it
+        // must never be a real interview question.
+        if (historyLength >= Math.max(1, questionLimit - 1)) {
             return {
                 current_state: InterviewState.CLOSING,
                 question_text: "Thank you for taking the time to interview with us today. Do you have any questions for me about the role, the team, or next steps?",

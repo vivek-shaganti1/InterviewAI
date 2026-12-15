@@ -29,6 +29,13 @@
       "when": 1787681236367,
       "tag": "0004_indexes_constraints_cascades",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787681237367,
+      "tag": "0005_enable_row_level_security",
+      "breakpoints": true
     }
   ]
 }

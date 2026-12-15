@@ -10,8 +10,7 @@ import {
   TrendingUp,
   User,
   MessageSquareCode,
-  Check,
-  ChevronRight
+  Check
 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Hero from "@/components/ui/Hero";
@@ -23,7 +22,7 @@ import BladeLogoBackground from "@/components/ui/BladeLogoBackground";
 export default function Home() {
   const [activeChartBar, setActiveChartBar] = useState<number | null>(null);
 
-  // Mock weekly score data
+  // Sample figures for the illustration; the panel is labelled "Sample data".
   const WEEKLY_DATA = [
     { day: "Mon", score: 65, height: "40%" },
     { day: "Tue", score: 75, height: "60%" },
@@ -66,11 +65,11 @@ export default function Home() {
               <div className="flex h-3 w-3 rounded-full bg-red-400" />
               <div className="flex h-3 w-3 rounded-full bg-yellow-400" />
               <div className="flex h-3 w-3 rounded-full bg-green-400" />
-              <span className="text-xs font-black text-brand-fg/40 ml-2 tracking-widest uppercase">AI_Analysis_Preview.log</span>
+              <span className="text-xs font-black text-brand-fg/40 ml-2 tracking-widest uppercase">Example report</span>
             </div>
 
             <div className="flex items-center gap-2 rounded-full bg-brand-fg/5 dark:bg-white/5 border border-brand-fg/5 dark:border-white/5 px-4 py-1.5 text-[10px] font-black tracking-widest text-accent-green uppercase">
-              ✦ Session #422
+              Sample data
             </div>
           </div>
 
@@ -83,7 +82,7 @@ export default function Home() {
             >
               <div className="w-full flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/50">Interview Score</span>
-                <span className="text-[10px] font-black text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full">Passed</span>
+                <span className="text-[10px] font-black text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full">Hire</span>
               </div>
 
               {/* Radial Circle Indicator */}
@@ -164,7 +163,7 @@ export default function Home() {
                   </div>
                   <div className="text-xs font-medium leading-relaxed text-brand-fg/80">
                     <span className="font-bold text-accent-green block mb-0.5">Strong Technical Logic</span>
-                    Excellent description of spatial complexities and database design models.
+                    Clear explanation of space complexity and database design.
                   </div>
                 </motion.div>
 
@@ -180,8 +179,8 @@ export default function Home() {
                     <Sparkles size={10} />
                   </div>
                   <div className="text-xs font-medium leading-relaxed text-brand-fg/80">
-                    <span className="font-bold text-accent-emerald block mb-0.5">Delivery Pace</span>
-                    Increase presentation clarity by maintaining confidence while speaking.
+                    <span className="font-bold text-accent-emerald block mb-0.5">Communication</span>
+                    Structured answers, though some examples could be more specific.
                   </div>
                 </motion.div>
               </div>
@@ -189,7 +188,7 @@ export default function Home() {
               {/* Status Tags */}
               <div className="flex items-center gap-2">
                 <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md border border-green-500/20 bg-green-500/5 text-green-500">Clarity: High</span>
-                <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md border border-green-500/20 bg-green-500/5 text-accent-green">Logic: Perfect</span>
+                <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md border border-green-500/20 bg-green-500/5 text-accent-green">Logic: Strong</span>
               </div>
             </motion.div>
 
@@ -200,7 +199,7 @@ export default function Home() {
               className="glass-panel bg-brand-bg/40 rounded-3xl p-6 border-brand-fg/5 dark:border-white/5 flex flex-col justify-between h-[340px] shadow-sm hover:shadow-md transition-all duration-300"
             >
               <div className="w-full flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/50">Weekly Analysis</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-brand-fg/50">Average score by day</span>
                 <TrendingUp size={14} className="text-accent-green" />
               </div>
 
@@ -252,9 +251,9 @@ export default function Home() {
 
               {/* Weekly Insight Summary */}
               <div className="w-full rounded-2xl bg-brand-fg/[0.02] dark:bg-white/[0.02] border border-brand-fg/5 dark:border-white/5 p-3.5 flex items-center justify-between text-xs font-semibold">
-                <span className="text-brand-fg/60">Weekly Growth</span>
+                <span className="text-brand-fg/60">Average this week</span>
                 <span className="text-green-500 font-bold flex items-center gap-0.5">
-                  +12.4% <ChevronRight size={12} />
+                  81%
                 </span>
               </div>
             </motion.div>

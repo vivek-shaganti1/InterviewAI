@@ -10,7 +10,9 @@ export type CodingProblem = PublicCodingProblem;
 
 interface CodeEditorPanelProps {
     onTelemetryUpdate: (data: { pasteCount: number; keystrokes: number }) => void;
-    onSubmit: (code: string, language: string, executionResult: ExecutionResult | null) => void;
+    onSubmit: (code: string, language: string) => void;
+    /** The interview this editor belongs to; needed to run code. */
+    sessionId: string;
     initialCode?: string;
     isEvaluating?: boolean;
     /** Structured coding problem returned by the question generator. */
@@ -49,7 +51,7 @@ const STATUS_LABEL: Record<string, string> = {
     not_run: "Not run",
 };
 
-const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate, onSubmit, initialCode, isEvaluating, problemStatement, questionText }: CodeEditorPanelProps) {
+const CodeEditorPanel = React.memo(function CodeEditorPanel({ sessionId, onTelemetryUpdate, onSubmit, initialCode, isEvaluating, problemStatement, questionText }: CodeEditorPanelProps) {
     const starterFor = useCallback((lang: string) => {
         const fromProblem = problemStatement?.starterCode?.[lang as keyof NonNullable<CodingProblem["starterCode"]>];
         return fromProblem || LANGUAGES.find(l => l.id === lang)?.defaultCode || "";
@@ -139,7 +141,7 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 // With a problemId the server runs the visible tests through the harness.
-                body: JSON.stringify({ language, code, problemId: problemStatement?.problemId })
+                body: JSON.stringify({ sessionId, language, code, problemId: problemStatement?.problemId })
             });
             
             let data;
@@ -181,7 +183,7 @@ const CodeEditorPanel = React.memo(function CodeEditorPanel({ onTelemetryUpdate,
     };
 
     const handleSubmit = () => {
-        onSubmit(code, language, output);
+        onSubmit(code, language);
     };
 
     return (

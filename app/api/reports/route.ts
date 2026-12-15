@@ -23,7 +23,7 @@ export async function GET() {
         id: hiringDecisions.sessionId,
         candidateName: candidates.fullName,
         roleAppliedFor: interviewSessions.roleAppliedFor,
-        score: hiringDecisions.confidenceScore,
+        score: interviewSessions.overallScore,
         decision: hiringDecisions.decision,
         createdAt: hiringDecisions.createdAt,
       })
@@ -38,8 +38,8 @@ export async function GET() {
       data: reportsList.map(r => ({
         id: r.id,
         candidate: r.candidateName,
-        role: r.roleAppliedFor || "Software Engineer",
-        score: r.score || 0,
+        role: r.roleAppliedFor,
+        score: r.score,
         date: r.createdAt.toLocaleDateString(),
         status: r.decision
       }))

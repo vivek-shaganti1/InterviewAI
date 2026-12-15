@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Camera, Mic, ShieldCheck, PlayCircle, Loader2, Video, CheckCircle2, Lock } from "lucide-react";
+import { FileCode, ShieldCheck, PlayCircle, Loader2, Video, CheckCircle2, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export default function PublicDemoPage() {
@@ -111,16 +111,16 @@ export default function PublicDemoPage() {
                     >
                         <Lock size={28} className="text-blue-500" />
                     </motion.div>
-                    <h1 className="text-3xl font-bold tracking-tight">Public Demo Initialization</h1>
-                    <p className="text-brand-fg/50">Experience the <span className="font-mono text-blue-400 tracking-widest">Enterprise OS</span></p>
+                    <h1 className="text-3xl font-bold tracking-tight">Product demo</h1>
+                    <p className="text-brand-fg/50">A walk-through with sample data. The candidates are invented, and your camera and microphone are not used.</p>
                 </div>
 
                 <div className="glass-panel p-6 rounded-[32px] border border-white/10 space-y-4 shadow-2xl bg-black/40 backdrop-blur-xl relative overflow-hidden">
                     <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
-                    <CheckItem label="Mounting Sandbox" icon={<Camera size={18} />} status={checks.camera} delay={0.1} />
-                    <CheckItem label="Connecting Groq LPU" icon={<Mic size={18} />} status={checks.mic} delay={0.2} />
-                    <CheckItem label="Validating Telemetry" icon={<ShieldCheck size={18} />} status={checks.network} delay={0.3} />
-                    <CheckItem label="Launching Replay Matrix" icon={<PlayCircle size={18} />} status={checks.ai} delay={0.4} />
+                    <CheckItem label="Sample interview" icon={<Video size={18} />} status={checks.camera} delay={0.1} />
+                    <CheckItem label="Sample answers and code" icon={<FileCode size={18} />} status={checks.mic} delay={0.2} />
+                    <CheckItem label="Sample integrity signals" icon={<ShieldCheck size={18} />} status={checks.network} delay={0.3} />
+                    <CheckItem label="Replay timeline" icon={<PlayCircle size={18} />} status={checks.ai} delay={0.4} />
                 </div>
 
                 <motion.div
@@ -145,11 +145,11 @@ export default function PublicDemoPage() {
                         {joining ? (
                             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2">
                                 <Loader2 size={24} className="animate-spin" />
-                                Booting Simulation...
+                                Opening demo...
                             </motion.div>
                         ) : (
                             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2">
-                                Launch Public Demo
+                                Open the demo
                                 <CheckCircle2 size={24} />
                             </motion.div>
                         )}

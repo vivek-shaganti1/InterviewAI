@@ -15,28 +15,28 @@ interface Feature {
 const FEATURES: Feature[] = [
   {
     title: "Multi-Agent Panel",
-    description: "Deploy technical, behavioral, and authenticity agents that simultaneously evaluate candidates in real-time.",
+    description: "Separate technical, behavioral, authenticity and recruiter agents each score an answer.",
     icon: Mic,
     color: "from-green-400 to-emerald-500",
     shadow: "rgba(16, 185, 129, 0.15)",
   },
   {
-    title: "Semantic Reasoning",
-    description: "Move beyond keyword matching. Our AI understands deep architectural reasoning and logic structures.",
+    title: "Adaptive Questions",
+    description: "Each question builds on the job description and earlier answers, and difficulty follows how the candidate is doing.",
     icon: BrainCircuit,
     color: "from-emerald-400 to-teal-500",
     shadow: "rgba(20, 184, 166, 0.15)",
   },
   {
-    title: "Live Telemetry",
-    description: "Track candidate stress levels, focus drift, and cheating risks via browser-side edge analytics.",
+    title: "Integrity Signals",
+    description: "Gaze tracking in the browser, tab switches and paste attempts are flagged for a person to review.",
     icon: Activity,
     color: "from-teal-400 to-cyan-500",
     shadow: "rgba(6, 182, 212, 0.15)",
   },
   {
-    title: "Executive Reports",
-    description: "Generate comprehensive, bias-free hiring recommendations with exact transcript replay and audit logs.",
+    title: "Interview Reports",
+    description: "Scores, answers, code and an AI recommendation in one report, with the hiring decision left to your team.",
     icon: Trophy,
     color: "from-emerald-500 to-green-600",
     shadow: "rgba(5, 150, 105, 0.15)",
@@ -155,7 +155,6 @@ function Card3D({ feature }: { feature: Feature }) {
           <div className={`p-3 rounded-2xl bg-gradient-to-br ${feature.color} text-white shadow-md shadow-black/5`}>
             <IconComponent size={20} />
           </div>
-          <span className="text-[10px] uppercase tracking-widest font-black text-brand-fg/30">System v4</span>
         </div>
 
         {/* Card Header & Text content */}

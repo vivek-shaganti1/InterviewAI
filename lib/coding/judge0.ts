@@ -33,7 +33,7 @@ export class Judge0Error extends Error {
   }
 }
 
-export async function runOnJudge0(opts: {
+interface RunOptions {
   language: HarnessLanguage;
   source: string;
   stdin?: string;
@@ -41,7 +41,33 @@ export async function runOnJudge0(opts: {
   wallTimeLimitSec: number;
   memoryLimitKb?: number;
   requestTimeoutMs: number;
-}): Promise<Judge0Result> {
+}
+
+export const EXECUTION_BUSY = "The code runner is busy right now. Your code is safe; please try again in a minute.";
+const RETRY_DELAY_MS = 1500;
+
+/** Temporary service trouble (not a problem with the submitted code). */
+function isTemporary(e: unknown): boolean {
+  return e instanceof Judge0Error && (e.httpStatus === 429 || e.httpStatus === 502 || e.httpStatus === 503);
+}
+
+/** One run, retried once when the service itself is busy or unreachable. */
+export async function runOnJudge0(opts: RunOptions): Promise<Judge0Result> {
+  try {
+    return await runOnce(opts);
+  } catch (e) {
+    if (!isTemporary(e)) throw e;
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    try {
+      return await runOnce(opts);
+    } catch (again) {
+      if (isTemporary(again)) throw new Judge0Error(EXECUTION_BUSY, 503);
+      throw again;
+    }
+  }
+}
+
+async function runOnce(opts: RunOptions): Promise<Judge0Result> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.requestTimeoutMs);
   let res: Response;

@@ -40,8 +40,10 @@ export async function login(formData: FormData) {
     // `user_metadata` is client-writable, so it is only safe as the role for a
     // brand-new row. Overwriting an existing user's role from it on every login
     // let anyone re-promote themselves after being demoted.
-    const claimedRole = user.user_metadata?.role || 'candidate';
-    const allowedSelfAssignedRoles = new Set(['candidate', 'manager', 'admin']);
+    // Admin is only ever given by creating a workspace or by a team invite.
+    const metaRole = user.user_metadata?.role || 'candidate';
+    const claimedRole = metaRole === 'admin' || metaRole === 'owner' ? 'manager' : metaRole;
+    const allowedSelfAssignedRoles = new Set(['candidate', 'manager']);
     const seedRole = allowedSelfAssignedRoles.has(claimedRole) ? claimedRole : 'candidate';
 
     await db.insert(users).values({

@@ -264,7 +264,10 @@ export default function SignupPage() {
                 </button>
               </div>
 
-              <div className="mt-8 text-center">
+              <div className="mt-8 text-center space-y-3">
+                <p className="text-xs text-brand-fg/60">
+                  By creating an account you agree to the <Link href="/terms" className="underline hover:text-brand-fg">terms</Link>. Read how we use data on the <Link href="/privacy" className="underline hover:text-brand-fg">privacy page</Link>.
+                </p>
                 <p className="text-xs text-brand-fg/60">
                   Already have an account? <Link href={withNext("/login", nextUrl)} className="font-bold text-accent-green hover:underline">Sign In</Link>
                 </p>
